@@ -1,0 +1,105 @@
+- id: javascript-sequelize-resource-access
+  version: 1
+  title: JavaScript structured object resource access
+  language: javascript
+  kind: sink
+  capability: resource_access
+  confidence: medium
+  cwe: [CWE-639]
+  match: &sequelize_resource_access
+    any:
+      - pattern: '$MODEL.findOne({ where: $FILTER })'
+        captures: { model: MODEL, filter: FILTER }
+      - pattern: '$MODEL.findOne({ where: $FILTER, $$$OPTIONS })'
+        captures: { model: MODEL, filter: FILTER }
+      - pattern: '$MODEL.destroy({ where: $FILTER })'
+        captures: { model: MODEL, filter: FILTER }
+      - pattern: '$MODEL.destroy({ where: $FILTER, $$$OPTIONS })'
+        captures: { model: MODEL, filter: FILTER }
+  tags: [authorization, idor, object-level-authorization]
+  ai: &resource_access_guidance
+    investigate:
+      - the actual receiver API and application contract; method and option syntax alone does not establish a framework
+      - whether a request-selected resource identifier reaches the lookup filter
+      - whether the same filter enforces an owner, account, or tenant constraint
+      - whether identity constraints come from authenticated server-side context rather than caller-controlled data
+      - whether nearby challenge, audit, or telemetry hooks actually block unauthorized access
+  provenance: &sequelize_resource_access_provenance
+    note: Structured single-resource read and delete syntax mapped to bounded object-level authorization review. The receiver may be an ORM or an application query wrapper; this match does not establish package identity or missing authorization.
+    references:
+      - https://cwe.mitre.org/data/definitions/639.html
+      - https://sequelize.org/docs/v6/core-concepts/model-querying-basics/
+
+- id: typescript-sequelize-resource-access
+  version: 1
+  title: TypeScript structured object resource access
+  language: typescript
+  kind: sink
+  capability: resource_access
+  confidence: medium
+  cwe: [CWE-639]
+  match: *sequelize_resource_access
+  tags: [authorization, idor, object-level-authorization]
+  ai: *resource_access_guidance
+  provenance: *sequelize_resource_access_provenance
+
+- id: tsx-sequelize-resource-access
+  version: 1
+  title: TSX structured object resource access
+  language: tsx
+  kind: sink
+  capability: resource_access
+  confidence: medium
+  cwe: [CWE-639]
+  match: *sequelize_resource_access
+  tags: [authorization, idor, object-level-authorization]
+  ai: *resource_access_guidance
+  provenance: *sequelize_resource_access_provenance
+
+- id: javascript-sequelize-primary-key-resource-access
+  version: 1
+  title: JavaScript primary-key resource access
+  language: javascript
+  kind: sink
+  capability: resource_access
+  confidence: medium
+  cwe: [CWE-639]
+  match: &primary_key_resource_access
+    any:
+      - pattern: '$MODEL.findByPk($ID)'
+        captures: { model: MODEL, resource_id: ID }
+      - pattern: '$MODEL.findByPk($ID, $OPTIONS)'
+        captures: { model: MODEL, resource_id: ID, options: OPTIONS }
+  tags: &primary_key_resource_tags [authorization, idor, object-level-authorization, sequelize, 'review:source-flow-required']
+  ai: *resource_access_guidance
+  provenance: &primary_key_resource_provenance
+    note: Primary-key lookup syntax is a resource-access lead, not proof of Sequelize identity or missing authorization. Review requires a bounded source-to-key path; unbound occurrences remain inventory evidence. Actor options may preload policy context rather than filter the selected row.
+    references:
+      - https://sequelize.org/docs/v6/core-concepts/model-querying-finders/
+      - https://cwe.mitre.org/data/definitions/639.html
+
+- id: typescript-sequelize-primary-key-resource-access
+  version: 1
+  title: TypeScript primary-key resource access
+  language: typescript
+  kind: sink
+  capability: resource_access
+  confidence: medium
+  cwe: [CWE-639]
+  match: *primary_key_resource_access
+  tags: *primary_key_resource_tags
+  ai: *resource_access_guidance
+  provenance: *primary_key_resource_provenance
+
+- id: tsx-sequelize-primary-key-resource-access
+  version: 1
+  title: TSX primary-key resource access
+  language: tsx
+  kind: sink
+  capability: resource_access
+  confidence: medium
+  cwe: [CWE-639]
+  match: *primary_key_resource_access
+  tags: *primary_key_resource_tags
+  ai: *resource_access_guidance
+  provenance: *primary_key_resource_provenance

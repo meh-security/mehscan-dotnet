@@ -1,0 +1,59 @@
+- id: javascript-jwt-token-generation
+  version: 2
+  title: JavaScript JWT token generation
+  language: javascript
+  kind: security_configuration
+  capability: token_generation
+  cwe: [CWE-613, CWE-347]
+  match: &jwt_sign_match
+    any:
+      - pattern: '$JWT.sign($PAYLOAD, $KEY)'
+        captures: { payload: PAYLOAD, key: KEY }
+      - pattern: '$JWT.sign($PAYLOAD, $KEY, $$$OPTIONS)'
+        captures: { payload: PAYLOAD, key: KEY }
+  symbols: &jwt_sign_symbols
+    - canonical: jsonwebtoken.sign
+      captures: { payload: 0, key: 1 }
+  tags: [jwt, signing, token-lifecycle, exact-symbol-ownership]
+  ai: &jwt_guidance
+    investigate:
+      - What lifetime and signing policy does the token's credential consumer require?
+      - Does signing key material come from an operational secret boundary?
+    verify:
+      - resolve the effective expiry, signing algorithm, and key origin for the emitted token
+      - confirm the token is accepted as a security credential and that its verification policy matches the signing policy
+    exclude:
+      - do not report token-generation syntax alone without identifying a concrete weak lifecycle, algorithm, or key-management decision
+      - missing exp or an omitted explicit algorithm is not a defect by itself; check the effective SDK policy and credential contract
+      - do not expose signing key material in the review response; report only its provenance and security properties
+  provenance: &jwt_provenance
+    note: JWT signing configuration mapped to bounded token-lifecycle review.
+    references:
+      - https://cwe.mitre.org/data/definitions/613.html
+      - https://cwe.mitre.org/data/definitions/347.html
+
+- id: typescript-jwt-token-generation
+  version: 2
+  title: TypeScript JWT token generation
+  language: typescript
+  kind: security_configuration
+  capability: token_generation
+  cwe: [CWE-613, CWE-347]
+  match: *jwt_sign_match
+  symbols: *jwt_sign_symbols
+  tags: [jwt, signing, token-lifecycle, exact-symbol-ownership]
+  ai: *jwt_guidance
+  provenance: *jwt_provenance
+
+- id: tsx-jwt-token-generation
+  version: 2
+  title: TSX JWT token generation
+  language: tsx
+  kind: security_configuration
+  capability: token_generation
+  cwe: [CWE-613, CWE-347]
+  match: *jwt_sign_match
+  symbols: *jwt_sign_symbols
+  tags: [jwt, signing, token-lifecycle, exact-symbol-ownership]
+  ai: *jwt_guidance
+  provenance: *jwt_provenance

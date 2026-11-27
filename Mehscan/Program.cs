@@ -1,0 +1,170 @@
+using AstGrep;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Mehscan;
+
+internal static class Program
+{
+    const string Help = """
+        mehscan (.NET 11 port)
+
+        mehscan scan [ROOT] [--format text|matches] [--include-tests] [--jobs N]
+        mehscan investigate structural [ROOT] --language LANG --pattern PATTERN [--path FILE] [--limit N]
+        mehscan investigate outline [ROOT] --path FILE
+        mehscan investigate enclosing-at [ROOT] --path FILE --line N
+        mehscan investigate symbol [ROOT] --name NAME [--path FILE | --path-prefix DIR] [--limit N]
+        mehscan investigate references [ROOT] --symbol NAME [--path FILE | --path-prefix DIR] [--limit N] [--summary true|false]
+        mehscan investigate paths [ROOT] --name TEXT [--limit N]
+        mehscan investigate imports [ROOT] --name NAME [--limit N]
+        mehscan investigate source [ROOT] --path FILE --start-line N --end-line N
+
+        Source queries accept --journal FILE.
+        scan reports raw declarative rule matches. The Rust CLI provides the semantic scan and review reports.
+        """;
+
+    static int Main(string[] args)
+    {
+        try
+        {
+            if (args.Length == 0 || args[0] is "help" or "--help" or "-h")
+                Console.WriteLine(Help);
+            else if (args is ["version" or "--version" or "-V"])
+                Console.WriteLine("mehscan 0.19.0 (C# port)");
+            else Run(args);
+            return 0;
+        }
+        catch (Exception e) when (e is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException
+            or InsufficientExecutionStackException)
+        {
+            Console.Error.WriteLine($"error: {e.Message}");
+            return 2;
+        }
+    }
+
+    private static void Run(string[] args)
+    {
+        bool scan = args[0] == "scan";
+        string command = scan ? "scan" : args.Length >= 2 && args[0] == "investigate" ? args[1] : "";
+        if (args[0] == "investigate" && (args.Length == 1 || command is "--help" or "-h" or "help"))
+        {
+            Console.WriteLine(Help);
+            return;
+        }
+        string? root = null;
+        var options = new Dictionary<string, string>(StringComparer.Ordinal);
+        string[] allowed = command switch
+        {
+            "scan" => ["--format", "--include-tests", "--jobs"],
+            "source" => ["--path", "--start-line", "--end-line"],
+            "outline" => ["--path"],
+            "enclosing-at" => ["--path", "--line"],
+            "imports" or "paths" => ["--name", "--limit"],
+            "references" => ["--symbol", "--path", "--path-prefix", "--limit", "--summary"],
+            "symbol" => ["--name", "--limit", "--path", "--path-prefix"],
+            "structural" => ["--path", "--pattern", "--limit", "--language"],
+            _ => throw new ArgumentException("Unknown command. Run mehscan --help for supported commands")
+        };
+        for (int i = scan ? 1 : 2; i < args.Length; i++)
+        {
+            string arg = args[i];
+            if (arg is "--help" or "-h") { Console.WriteLine(Help); return; }
+            if (!arg.StartsWith('-') && root == null) { root = arg; continue; }
+            if (!allowed.Contains(arg) && (scan || arg != "--journal")) throw new ArgumentException($"Unexpected argument {arg}");
+            if (arg == "--include-tests") options.Add(arg, "true");
+            else if (++i < args.Length) options.Add(arg, args[i]);
+            else throw new ArgumentException($"Missing value for {arg}");
+        }
+        string Required(string name) => options.TryGetValue(name, out string? value) ? value : throw new ArgumentException($"Expected {name}");
+        int Number(string name, int? fallback = null) => !options.ContainsKey(name) && fallback.HasValue ? fallback.Value :
+            int.TryParse(Required(name), out int n) && n > 0 ? n : throw new ArgumentException($"Expected a positive integer for {name}");
+
+        root ??= ".";
+        QueryJournal? journal = options.Remove("--journal", out var journalPath) ? new(journalPath, command, root, options) : null;
+
+        void Emit<T>(Func<T> query, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> info)
+        {
+            T value;
+            try { value = query(); }
+            catch (Exception e) when (journal != null)
+            {
+                journal.Append(null, e.Message);
+                throw;
+            }
+            journal?.Append(JsonSerializer.SerializeToElement(value, info), null);
+            Write(value, info);
+        }
+
+        var repo = new Repository(root);
+        if (scan)
+        {
+            var format = options.GetValueOrDefault("--format", "text");
+            if (format is not ("text" or "matches")) throw new ArgumentException("The C# scanner supports text and matches output");
+            var result = Scanner.Run(repo, options.ContainsKey("--include-tests"), Number("--jobs", Environment.ProcessorCount));
+            if (format == "matches") Write(result, OutputContext.Default.MatchReport);
+            else
+            {
+                foreach (var file in result.Files)
+                {
+                    if (file.Status != "scanned") Console.WriteLine($"{file.Path}: {file.Status} {file.Detail}".TrimEnd());
+                    foreach (var match in file.Matches)
+                        Console.WriteLine($"{file.Path}:{match.Location.Start.Line}:{match.Location.Start.Column} {match.RuleId}");
+                }
+                Console.WriteLine($"{result.Files.Sum(f => f.Matches.Count)} declarative pattern matches across {result.Files.Length} selected files");
+            }
+        }
+        else if (command == "paths")
+            Emit(() => TextQueries.Paths(repo, Required("--name"), Number("--limit", 200)), OutputContext.Default.QueryListString);
+        else if (command == "references")
+        {
+            if (!bool.TryParse(options.GetValueOrDefault("--summary", "false"), out bool summary))
+                throw new ArgumentException("--summary requires true or false");
+            Query<List<SourceMatch>> Find() => TextQueries.References(repo, Required("--symbol"), options.GetValueOrDefault("--path"),
+                options.GetValueOrDefault("--path-prefix"), Number("--limit", 20));
+            if (summary) Emit(() => TextQueries.Summarize(Find()), OutputContext.Default.QueryListReferenceGroup);
+            else Emit(Find, OutputContext.Default.QueryListSourceMatch);
+        }
+        else if (command == "outline")
+            Emit(() => Symbols.File(repo, Required("--path")), OutputContext.Default.QueryFileOutline);
+        else if (command == "enclosing-at")
+            Emit(() => Symbols.At(repo, Required("--path"), Number("--line")), OutputContext.Default.QueryEnclosing);
+        else if (command is "imports" or "symbol")
+            Emit(() => Symbols.Find(repo, Required("--name"), options.GetValueOrDefault("--path"), options.GetValueOrDefault("--path-prefix"),
+                Number("--limit", 200), command == "imports"), OutputContext.Default.QueryListSymbol);
+        else if (args[1] == "source")
+            Emit(() => Queries.Source(repo, Required("--path"), Number("--start-line"), Number("--end-line")), OutputContext.Default.QuerySourceMatch);
+        else
+            Emit(() => Queries.Structural(repo, options.GetValueOrDefault("--path"), ParseLanguage(Required("--language")),
+                Required("--pattern"), Number("--limit", 200)), OutputContext.Default.QueryListSourceMatch);
+    }
+
+    private static void Write<T>(T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> info)
+    {
+        using var stdout = Console.OpenStandardOutput();
+        JsonSerializer.Serialize(stdout, value, info);
+        stdout.WriteByte((byte)'\n');
+    }
+
+    private static Language ParseLanguage(string value) => value.ToLowerInvariant() switch
+    {
+        "c" => Language.C, "cpp" or "c++" => Language.Cpp, "cs" or "c#" or "csharp" => Language.Csharp,
+        "java" => Language.Java, "kt" or "kts" or "kotlin" => Language.Kotlin,
+        "js" or "javascript" => Language.Javascript, "ts" or "typescript" => Language.Typescript,
+        "tsx" => Language.Tsx, "py" or "python" => Language.Python, "php" => Language.Php,
+        "go" or "golang" => Language.Go, "rs" or "rust" => Language.Rust, "rb" or "ruby" => Language.Ruby,
+        _ => throw new ArgumentException($"Unsupported language '{value}'")
+    };
+}
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, WriteIndented = true)]
+[JsonSerializable(typeof(Query<List<SourceMatch>>))]
+[JsonSerializable(typeof(Query<SourceMatch>))]
+[JsonSerializable(typeof(MatchReport))]
+[JsonSerializable(typeof(CompilationCommand[]))]
+[JsonSerializable(typeof(Query<List<string>>))]
+[JsonSerializable(typeof(Query<List<ReferenceGroup>>))]
+[JsonSerializable(typeof(Query<FileOutline>))]
+[JsonSerializable(typeof(Query<Enclosing>))]
+[JsonSerializable(typeof(Query<List<Symbol>>))]
+internal partial class OutputContext : JsonSerializerContext;

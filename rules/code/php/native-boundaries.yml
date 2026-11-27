@@ -1,0 +1,987 @@
+- id: php-http-request-data
+  version: 1
+  title: HTTP request superglobal read
+  language: php
+  kind: source
+  capability: http_request_data
+  cwe:
+  - CWE-20
+  match:
+    any:
+    - pattern: $SOURCE[$KEY]
+      context: <?php $SOURCE[$KEY];
+      selector: subscript_expression
+      captures:
+        field: KEY
+  tags:
+  - php
+  ai:
+    investigate:
+    - Identify the exact request field, lexical scope, reassignment, and consumer boundary.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/20.html
+- id: php-http-json-field
+  version: 1
+  title: Native PHP JSON request-body field
+  language: php
+  kind: source
+  capability: http_request_data
+  cwe: [CWE-20]
+  match:
+    any:
+    - pattern: $SOURCE[$KEY]
+      context: <?php $SOURCE[$KEY];
+      selector: subscript_expression
+      captures: {field: KEY}
+  tags: [php, request, json]
+  ai:
+    investigate:
+    - Inspect the exact native associative JSON-body producer and field consumer; decoding is not validation.
+    verify:
+    - Confirm the same owner and value and any operation-specific control.
+    exclude:
+    - Local JSON files, replaced arrays, helper-mutated arrays and unknown callable identities are outside this source contract.
+  provenance:
+    note: Unique same-owner native json_decode(file_get_contents('php://input'), true) producer, without intervening replacement or helper mutation.
+    references:
+    - https://www.php.net/manual/en/wrappers.php.php
+    - https://www.php.net/manual/en/function.json-decode.php
+- id: php-http-json-property
+  version: 1
+  title: Native PHP JSON request-body property
+  language: php
+  kind: source
+  capability: http_request_data
+  cwe: [CWE-20]
+  match:
+    any:
+    - pattern: $SOURCE->$FIELD
+      context: <?php $SOURCE->$FIELD;
+      selector: member_access_expression
+      captures: {field: FIELD}
+  tags: [php, request, json]
+  ai:
+    investigate:
+    - Inspect the native object-mode JSON-body producer and exact static property consumer; decoding is not validation.
+    verify:
+    - Confirm the same owner and value and any operation-specific control.
+    exclude:
+    - Other object identities, associative-array mode, dynamic properties, replaced values and unknown body readers are outside this source contract.
+  provenance:
+    note: Unique same-owner native object-mode json_decode of php://input, directly or through one unmutated raw-body binding; no intervening replacement or helper mutation.
+    references:
+    - https://www.php.net/manual/en/function.json-decode.php
+    - https://www.php.net/manual/en/wrappers.php.php
+- id: php-command-execution
+  version: 2
+  title: PHP process or shell execution
+  language: php
+  kind: sink
+  capability: process_execution
+  cwe:
+  - CWE-78
+  match:
+    any:
+    - pattern: $FUNCTION($COMMAND)
+      context: <?php $FUNCTION($COMMAND);
+      selector: function_call_expression
+      captures: &id001
+        command: COMMAND
+    - pattern: $FUNCTION($COMMAND, $$$REST)
+      context: <?php $FUNCTION($COMMAND, $$$REST);
+      selector: function_call_expression
+      captures: *id001
+  tags:
+  - php
+  - shell
+  - command
+  ai:
+    investigate:
+    - Confirm the command argument's origin, shell interpretation, and any exact argument allowlist.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/78.html
+- id: php-shell-command-operator
+  version: 1
+  title: PHP shell execution operator
+  language: php
+  kind: sink
+  capability: process_execution
+  cwe:
+  - CWE-78
+  match:
+    any:
+    - pattern: "`$COMMAND`"
+      context: "<?php `$COMMAND`;"
+      selector: shell_command_expression
+      captures:
+        command: COMMAND
+  tags:
+  - php
+  - shell
+  - command
+  - language-operator
+  ai:
+    investigate:
+    - Confirm the interpolated shell command's origin and exact shell grammar.
+    verify:
+    - Check whether attacker-controlled values enter command text or executable selection.
+    exclude:
+    - Fixed command text and unrelated string interpolation are not vulnerability proof.
+  provenance:
+    note: PHP backtick syntax executes its contents through the shell and is retained as an explicit command boundary.
+    references:
+    - https://www.php.net/manual/en/language.operators.execution.php
+    - https://cwe.mitre.org/data/definitions/78.html
+- id: php-mysqli-query
+  version: 1
+  title: mysqli SQL query
+  language: php
+  kind: sink
+  capability: database_query
+  cwe:
+  - CWE-89
+  match:
+    any:
+    - pattern: $FUNCTION($CONNECTION, $QUERY)
+      context: <?php $FUNCTION($CONNECTION, $QUERY);
+      selector: function_call_expression
+      captures: &id002
+        query: QUERY
+    - pattern: $FUNCTION($CONNECTION, $QUERY, $$$REST)
+      context: <?php $FUNCTION($CONNECTION, $QUERY, $$$REST);
+      selector: function_call_expression
+      captures: *id002
+  tags:
+  - php
+  - sql
+  ai:
+    investigate:
+    - Check whether request values enter SQL syntax rather than separately bound driver parameters.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/89.html
+- id: php-pdo-query
+  version: 1
+  title: PDO SQL query or preparation
+  language: php
+  kind: sink
+  capability: database_query
+  cwe:
+  - CWE-89
+  match:
+    any:
+    - pattern: $DATABASE->$METHOD($QUERY)
+      context: <?php $DATABASE->$METHOD($QUERY);
+      selector: member_call_expression
+      captures: &id003
+        query: QUERY
+    - pattern: $DATABASE->$METHOD($QUERY, $$$REST)
+      context: <?php $DATABASE->$METHOD($QUERY, $$$REST);
+      selector: member_call_expression
+      captures: *id003
+  tags:
+  - php
+  - sql
+  - pdo
+  ai:
+    investigate:
+    - Verify the exact PDO receiver and SQL construction. Preparing interpolated SQL does not protect
+      it.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only. A unique unconditional constructor assignment identifies exact same-class database properties.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/89.html
+- id: php-mysqli-method-query
+  version: 1
+  title: mysqli method SQL query or preparation
+  language: php
+  kind: sink
+  capability: database_query
+  cwe:
+  - CWE-89
+  match:
+    any:
+    - pattern: $DATABASE->$METHOD($QUERY)
+      context: <?php $DATABASE->$METHOD($QUERY);
+      selector: member_call_expression
+      captures: &mysqli_method_query
+        query: QUERY
+    - pattern: $DATABASE->$METHOD($QUERY, $$$REST)
+      context: <?php $DATABASE->$METHOD($QUERY, $$$REST);
+      selector: member_call_expression
+      captures: *mysqli_method_query
+  tags:
+  - php
+  - sql
+  - mysqli
+  ai:
+    investigate:
+    - Verify the exact mysqli receiver and SQL construction. Preparing interpolated SQL does not protect
+      it.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven native database identity; bounded source review
+      only. A unique unconditional constructor assignment identifies exact same-class database properties.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/89.html
+- id: php-mysqli-parameterization
+  version: 1
+  title: mysqli separately bound query values
+  language: php
+  kind: validation
+  capability: sql_parameterization
+  cwe:
+  - CWE-89
+  match:
+    any:
+    - pattern: $FUNCTION($CONNECTION, $QUERY, $PARAMETERS)
+      context: <?php $FUNCTION($CONNECTION, $QUERY, $PARAMETERS);
+      selector: function_call_expression
+      captures:
+        query: QUERY
+        parameters: PARAMETERS
+  tags:
+  - php
+  - sql
+  - parameters
+  - control
+  ai:
+    investigate:
+    - Fixed SQL and separate driver parameters protect values; dynamic identifiers or interpolated SQL
+      remain distinct.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/89.html
+- id: php-pdo-statement-parameters
+  version: 1
+  title: Native PDO statement with separately supplied values
+  language: php
+  kind: validation
+  capability: sql_parameterization
+  cwe: [CWE-89]
+  match:
+    any:
+    - pattern: $STATEMENT->$METHOD($PARAMETERS)
+      context: <?php $STATEMENT->$METHOD($PARAMETERS);
+      selector: member_call_expression
+      captures: {parameters: PARAMETERS}
+  tags: [php, pdo, parameters, control]
+  ai:
+    investigate:
+    - Inspect the exact native PDO prepare owner, fixed SQL template and separately supplied execute values.
+    verify:
+    - Protection applies to values in this statement; interpolated SQL, dynamic identifiers and unrelated queries remain separate.
+    exclude:
+    - Unknown or helper-replaced statement identities and dynamic SQL cannot establish parameter protection.
+  provenance:
+    note: One mandatory same-owner statement assignment from verified native PDO prepare with literal SQL; exact template and producer are supplied as captures.
+    references:
+    - https://www.php.net/manual/en/pdostatement.execute.php
+    - https://cwe.mitre.org/data/definitions/89.html
+- id: php-html-output
+  version: 1
+  title: PHP emitted response content
+  language: php
+  kind: sink
+  capability: html_output
+  cwe:
+  - CWE-79
+  match:
+    any:
+    - pattern: echo $CONTENT;
+      context: <?php echo $CONTENT;
+      selector: echo_statement
+      captures:
+        content: CONTENT
+    - pattern: print $CONTENT;
+      context: <?php print $CONTENT;
+      selector: print_intrinsic
+      captures:
+        content: CONTENT
+  tags:
+  - php
+  - html
+  - response
+  ai:
+    investigate:
+    - Verify browser response/output context and the exact emitted value; JSON, logs, and static text
+      are different boundaries.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/79.html
+- id: php-html-encoding
+  version: 1
+  title: PHP HTML entity encoding
+  language: php
+  kind: sanitizer
+  capability: html_encoding
+  cwe:
+  - CWE-79
+  match:
+    any:
+    - pattern: $FUNCTION($VALUE)
+      context: <?php $FUNCTION($VALUE);
+      selector: function_call_expression
+      captures: &id004
+        value: VALUE
+    - pattern: $FUNCTION($VALUE, $$$REST)
+      context: <?php $FUNCTION($VALUE, $$$REST);
+      selector: function_call_expression
+      captures: *id004
+  tags:
+  - php
+  - html
+  - encoding
+  - control
+  ai:
+    investigate:
+    - Encoding protects only compatible HTML text or quoted attributes, not script, style, URL, or arbitrary
+      template contexts.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/79.html
+- id: php-shell-argument-quoting
+  version: 1
+  title: PHP shell argument quoting
+  language: php
+  kind: validation
+  capability: process_argument_separation
+  cwe:
+  - CWE-78
+  match:
+    any:
+    - pattern: $FUNCTION($VALUE)
+      context: <?php $FUNCTION($VALUE);
+      selector: function_call_expression
+      captures:
+        value: VALUE
+  tags:
+  - php
+  - shell
+  - argument
+  - control
+  ai:
+    investigate:
+    - Argument quoting alone does not authorize or constrain the executable and is not a complete command-level
+      control.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/78.html
+- id: php-filesystem-read
+  version: 1
+  title: PHP filesystem read
+  language: php
+  kind: sink
+  capability: filesystem_read
+  cwe:
+  - CWE-22
+  match:
+    any:
+    - pattern: $FUNCTION($PATH)
+      context: <?php $FUNCTION($PATH);
+      selector: function_call_expression
+      captures: &id005
+        path: PATH
+    - pattern: $FUNCTION($PATH, $$$REST)
+      context: <?php $FUNCTION($PATH, $$$REST);
+      selector: function_call_expression
+      captures: *id005
+  tags:
+  - php
+  - filesystem
+  ai:
+    investigate:
+    - Inspect decoded path selection, containment, symlinks, and any remote stream-wrapper behavior.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/22.html
+- id: php-filesystem-write
+  version: 2
+  title: PHP filesystem write
+  language: php
+  kind: sink
+  capability: filesystem_write
+  cwe:
+  - CWE-22
+  match:
+    any:
+    - pattern: rename($SOURCE, $PATH)
+      context: <?php rename($SOURCE, $PATH);
+      selector: function_call_expression
+      captures:
+        source: SOURCE
+        filesystem_source: SOURCE
+        path: PATH
+    - pattern: unlink($PATH)
+      context: <?php unlink($PATH);
+      selector: function_call_expression
+      captures:
+        path: PATH
+    - pattern: rmdir($PATH)
+      context: <?php rmdir($PATH);
+      selector: function_call_expression
+      captures:
+        path: PATH
+    - pattern: touch($PATH, $$$REST)
+      context: <?php touch($PATH, $$$REST);
+      selector: function_call_expression
+      captures:
+        path: PATH
+    - pattern: $FUNCTION($PATH, $CONTENT)
+      context: <?php $FUNCTION($PATH, $CONTENT);
+      selector: function_call_expression
+      captures: &id006
+        path: PATH
+        content: CONTENT
+    - pattern: $FUNCTION($PATH, $CONTENT, $$$REST)
+      context: <?php $FUNCTION($PATH, $CONTENT, $$$REST);
+      selector: function_call_expression
+      captures: *id006
+  tags:
+  - php
+  - filesystem
+  ai:
+    investigate:
+    - Inspect the exact destination path and boundary; writing fixed server-owned files is not path traversal.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/22.html
+- id: php-filesystem-copy-read
+  version: 1
+  title: PHP filesystem copy source
+  language: php
+  kind: sink
+  capability: filesystem_read
+  cwe:
+  - CWE-22
+  match:
+    any:
+    - pattern: copy($PATH, $DESTINATION)
+      context: <?php copy($PATH, $DESTINATION);
+      selector: function_call_expression
+      captures:
+        path: PATH
+        destination: DESTINATION
+  tags: [php, filesystem, copy, source]
+  ai:
+    investigate:
+    - Inspect source path selection, containment, symlinks, and any remote stream-wrapper behavior.
+    verify:
+    - Verify that the captured source is the file read by the native copy operation.
+    exclude:
+    - Exclude fixed paths, namespaced lookalikes, and paths already constrained to an authorized root.
+  provenance:
+    note: Native PHP copy source mapped separately from its destination.
+    references:
+    - https://www.php.net/manual/en/function.copy.php
+    - https://cwe.mitre.org/data/definitions/22.html
+- id: php-filesystem-copy-write
+  version: 1
+  title: PHP filesystem copy destination
+  language: php
+  kind: sink
+  capability: filesystem_write
+  cwe:
+  - CWE-22
+  match:
+    any:
+    - pattern: copy($SOURCE, $PATH)
+      context: <?php copy($SOURCE, $PATH);
+      selector: function_call_expression
+      captures:
+        source: SOURCE
+        path: PATH
+  tags: [php, filesystem, copy, destination]
+  ai:
+    investigate:
+    - Inspect destination path selection, containment, overwrite behavior, symlinks, and authorization.
+    verify:
+    - Verify that the captured path is the destination mutated by the native copy operation.
+    exclude:
+    - Exclude fixed paths, namespaced lookalikes, and destinations already constrained to an authorized root.
+  provenance:
+    note: Native PHP copy destination mapped separately from its source.
+    references:
+    - https://www.php.net/manual/en/function.copy.php
+    - https://cwe.mitre.org/data/definitions/22.html
+- id: php-path-canonicalization
+  version: 1
+  title: PHP realpath normalization
+  language: php
+  kind: validation
+  capability: path_canonicalization
+  cwe:
+  - CWE-22
+  match:
+    any:
+    - pattern: $FUNCTION($PATH)
+      context: <?php $FUNCTION($PATH);
+      selector: function_call_expression
+      captures:
+        path: PATH
+  tags:
+  - php
+  - filesystem
+  - normalization
+  - control
+  ai:
+    investigate:
+    - realpath normalizes an existing path; it does not independently enforce an allowed directory or
+      no-follow policy.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/22.html
+- id: php-deserialization
+  version: 1
+  title: PHP native unserialization
+  language: php
+  kind: sink
+  capability: deserialization
+  cwe:
+  - CWE-502
+  match:
+    any:
+    - pattern: $FUNCTION($PAYLOAD)
+      context: <?php $FUNCTION($PAYLOAD);
+      selector: function_call_expression
+      captures: &id007
+        payload: PAYLOAD
+    - pattern: $FUNCTION($PAYLOAD, $$$REST)
+      context: <?php $FUNCTION($PAYLOAD, $$$REST);
+      selector: function_call_expression
+      captures: *id007
+  tags:
+  - php
+  - serialization
+  - php-native
+  ai:
+    investigate:
+    - Check payload origin and reachable classes/magic methods. allowed_classes=false does not make untrusted
+      unserialize input safe.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/502.html
+- id: php-dynamic-code
+  version: 1
+  title: PHP eval code execution
+  language: php
+  kind: sink
+  capability: dynamic_code_execution
+  cwe:
+  - CWE-94
+  match:
+    any:
+    - pattern: $FUNCTION($CODE)
+      context: <?php $FUNCTION($CODE);
+      selector: function_call_expression
+      captures:
+        code: CODE
+  tags:
+  - php
+  - eval
+  - execution
+  ai:
+    investigate:
+    - Trace executable code origin and the complete permitted grammar; arbitrary helper transformations
+      remain unresolved.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/94.html
+- id: php-upload-move
+  version: 1
+  title: PHP uploaded-file move
+  language: php
+  kind: sink
+  capability: file_upload
+  cwe:
+  - CWE-22
+  - CWE-434
+  match:
+    any:
+    - pattern: $FUNCTION($CONTENT, $PATH)
+      context: <?php $FUNCTION($CONTENT, $PATH);
+      selector: function_call_expression
+      captures: &upload_move
+        path: PATH
+        content: CONTENT
+    - pattern: $FUNCTION($CONTENT, $PATH, $$$REST)
+      context: <?php $FUNCTION($CONTENT, $PATH, $$$REST);
+      selector: function_call_expression
+      captures: *upload_move
+  tags:
+  - php
+  - filesystem
+  ai:
+    investigate:
+    - Inspect destination containment, filename/type/content validation, server execution policy, and upload authenticity. A valid uploaded temporary file does not authorize its destination or content.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/function.move-uploaded-file.php
+    - https://cwe.mitre.org/data/definitions/22.html
+- id: php-header-redirect
+  version: 1
+  title: PHP Location header redirect
+  language: php
+  kind: sink
+  capability: redirect
+  cwe:
+  - CWE-601
+  match:
+    any:
+    - pattern: $FUNCTION($URL)
+      context: <?php $FUNCTION($URL);
+      selector: function_call_expression
+      captures: &header_redirect
+        location: URL
+    - pattern: $FUNCTION($URL, $$$REST)
+      context: <?php $FUNCTION($URL, $$$REST);
+      selector: function_call_expression
+      captures: *header_redirect
+  tags:
+  - php
+  - redirect
+  ai:
+    investigate:
+    - Inspect the exact Location value and same-origin or destination allowlist; unrelated response headers are not redirect boundaries.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/function.header.php
+    - https://cwe.mitre.org/data/definitions/601.html
+- id: php-file-inclusion
+  version: 1
+  title: PHP executable file inclusion
+  language: php
+  kind: sink
+  capability: filesystem_read
+  cwe: [CWE-22, CWE-98]
+  match:
+    any:
+    - pattern: include $PATH
+      context: <?php include $PATH;
+      selector: include_expression
+      captures: {path: PATH}
+    - pattern: include_once $PATH
+      context: <?php include_once $PATH;
+      selector: include_once_expression
+      captures: {path: PATH}
+    - pattern: require $PATH
+      context: <?php require $PATH;
+      selector: require_expression
+      captures: {path: PATH}
+    - pattern: require_once $PATH
+      context: <?php require_once $PATH;
+      selector: require_once_expression
+      captures: {path: PATH}
+  tags: [php, filesystem, inclusion]
+  ai:
+    investigate:
+    - Inspect exact path origin, allowlisted server-owned targets, containment and executable or remote stream-wrapper behavior.
+    verify:
+    - Verify the exact inclusion anchor and same-value control; a fixed server-owned inclusion is not an issue.
+    exclude:
+    - Do not infer code execution without an executable included resource or an enabled remote wrapper.
+  provenance:
+    note: Exact PHP inclusion constructs; bounded source review only.
+    references:
+    - https://www.php.net/manual/en/function.include.php
+    - https://cwe.mitre.org/data/definitions/98.html
+- id: php-url-stream-read
+  version: 1
+  title: PHP URL-capable stream read
+  language: php
+  kind: sink
+  capability: outbound_network_request
+  cwe:
+  - CWE-918
+  match:
+    any:
+    - pattern: $FUNCTION($ENDPOINT)
+      context: <?php $FUNCTION($ENDPOINT);
+      selector: function_call_expression
+      captures: &php_url_stream
+        endpoint: ENDPOINT
+    - pattern: $FUNCTION($ENDPOINT, $$$REST)
+      context: <?php $FUNCTION($ENDPOINT, $$$REST);
+      selector: function_call_expression
+      captures: *php_url_stream
+  tags:
+  - php
+  - filesystem
+  ai:
+    investigate:
+    - Establish a URL-capable wrapper and request-controlled destination. Inspect allow_url_fopen, schemes, hosts, redirects and internal destinations. A local path or fixed host is not an SSRF finding.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/function.file-get-contents.php
+    - https://cwe.mitre.org/data/definitions/918.html
+- id: php-url-parsing
+  version: 2
+  title: PHP URL decomposition
+  language: php
+  kind: validation
+  capability: url_parsing
+  cwe:
+  - CWE-918
+  match:
+    any:
+    - pattern: $FUNCTION($VALUE)
+      context: <?php $FUNCTION($VALUE);
+      selector: function_call_expression
+      captures:
+        value: VALUE
+    - pattern: $FUNCTION($VALUE, $COMPONENT)
+      context: <?php $FUNCTION($VALUE, $COMPONENT);
+      selector: function_call_expression
+      captures:
+        value: VALUE
+        component: COMPONENT
+  tags:
+  - php
+  - filesystem
+  - normalization
+  - control
+  ai:
+    investigate:
+    - URL decomposition is not URL validation or a destination allowlist. Require an explicit same-value rejecting scheme, host and address policy before the outbound request.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/function.parse-url.php
+    - https://cwe.mitre.org/data/definitions/918.html
+- id: php-curl-request
+  version: 1
+  title: Native PHP cURL request
+  language: php
+  kind: sink
+  capability: outbound_network_request
+  cwe: [CWE-918]
+  match:
+    any:
+    - pattern: $FUNCTION($HANDLE)
+      context: <?php $FUNCTION($HANDLE);
+      selector: function_call_expression
+      captures: {handle: HANDLE}
+  tags: [php, curl, http, network]
+  ai:
+    investigate:
+    - Inspect the exact curl_init handle origin and selected URL, including any same-handle URL replacement.
+    verify:
+    - Destination authorization includes resolved addresses and redirects; URL parsing is insufficient.
+    exclude:
+    - Fixed server-owned endpoints and unknown, helper-mutated or conditionally configured handles do not establish request-selected destinations.
+  provenance:
+    note: Native curl_exec with one same-owner curl_init and bounded unconditional curl_setopt history; endpoint capture retains its actual producer location.
+    references:
+    - https://www.php.net/manual/en/function.curl-init.php
+    - https://www.php.net/manual/en/function.curl-setopt.php
+- id: php-curl-tls-validation
+  version: 1
+  title: Native PHP cURL TLS verification options
+  language: php
+  kind: security_configuration
+  capability: tls_configuration
+  cwe: [CWE-295]
+  match:
+    any:
+    - pattern: $FUNCTION($HANDLE, $OPTION, $VALUE)
+      context: <?php $FUNCTION($HANDLE, $OPTION, $VALUE);
+      selector: function_call_expression
+      captures: {handle: HANDLE, option: OPTION, value: VALUE}
+  tags: [php, curl, tls, certificate]
+  ai:
+    investigate:
+    - Inspect the locally established cURL handle, endpoint scheme and exact peer or hostname verification option.
+    verify:
+    - Check subsequent same-handle option changes and execution before reporting disabled HTTPS verification; HTTP-only or unused handles are different behavior.
+    exclude:
+    - Enabled verification, fixed HTTP endpoints and local option lookalikes are not certificate-validation findings.
+  provenance:
+    note: Canonical native curl_setopt with exact SSL verification option and bounded same-owner curl_init identity; observed configuration is not proof that a request executes.
+    references:
+    - https://www.php.net/manual/en/function.curl-setopt.php
+    - https://cwe.mitre.org/data/definitions/295.html
+- id: php-weak-hash-selection
+  version: 1
+  title: PHP MD5 or SHA-1 selection
+  language: php
+  kind: security_configuration
+  capability: cryptographic_hash
+  cwe: [CWE-327]
+  match:
+    any:
+    - pattern: $FUNCTION($VALUE)
+      context: <?php $FUNCTION($VALUE);
+      selector: function_call_expression
+      captures: {algorithm: FUNCTION, value: VALUE}
+    - pattern: $FUNCTION($VALUE, $RAW)
+      context: <?php $FUNCTION($VALUE, $RAW);
+      selector: function_call_expression
+      captures: {algorithm: FUNCTION, value: VALUE}
+  tags: [php, cryptography, hash, algorithm-selection]
+  ai:
+    investigate:
+    - Establish the digest's security-sensitive consumer and required collision, preimage or password-cost property.
+    verify:
+    - Native MD5/SHA-1 identity establishes the selected algorithm, not a vulnerable security purpose. Trace password, signature or integrity use before choosing issue.
+    exclude:
+    - Non-security checksums, cache keys, identifiers and display-only teaching examples are not weak-crypto findings.
+  provenance:
+    note: Canonical native PHP MD5/SHA-1 calls with exact value and algorithm roles; bounded source review only.
+    references:
+    - https://www.php.net/manual/en/function.md5.php
+    - https://cwe.mitre.org/data/definitions/327.html

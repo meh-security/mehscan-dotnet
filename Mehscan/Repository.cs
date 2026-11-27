@@ -1,0 +1,179 @@
+using AstGrep;
+using System.Collections.Frozen;
+using System.Buffers;
+
+namespace Mehscan;
+
+internal sealed record SourceFile(string FullPath, string Relative, Language? Language);
+internal sealed class Repository
+{
+    private sealed record IgnoreFile(int Priority, string Directory, IgnorePattern[] Rules);
+    private readonly Lazy<HeaderLanguages> headerLanguages;
+    public string Root { get; }
+    public Repository(string root)
+    {
+        Root = Path.GetFullPath(root);
+        headerLanguages = new(() => new HeaderLanguages(Root));
+        if (!Path.Exists(Root)) throw new DirectoryNotFoundException($"Cannot access scan root {Root}");
+    }
+
+    public List<SourceFile> Discover(string? selected = null, bool includeTests = false, string? prefix = null, bool listLinks = false)
+    {
+        if (prefix != null) selected = prefix;
+        if (selected != null)
+        {
+            selected = selected.Replace('\\', '/');
+            if (Path.IsPathRooted(selected) || selected.Contains(':') || selected.Split('/').Contains(".."))
+                throw new ArgumentException("Query path must stay inside the scan root");
+            while (selected.StartsWith("./", StringComparison.Ordinal)) selected = selected[2..];
+        }
+        if (prefix != null)
+        {
+            if (string.IsNullOrWhiteSpace(selected) || !Directory.Exists(Path.Combine(Root, selected)))
+                throw new ArgumentException("--path-prefix must name a directory inside the scan root");
+            selected = selected.TrimEnd('/');
+            if (selected is "" or ".") selected = null;
+        }
+        var files = new List<SourceFile>();
+        if (Directory.Exists(Root)) Walk(Root, "", [], files, selected, includeTests, listLinks);
+        else if (selected == null || Path.GetFileName(Root) == selected)
+            Admit(Root, Path.GetFileName(Root), includeTests, files);
+        if (prefix == null && selected != null && files.Count == 0) throw new IOException($"File '{selected}' was not found under the scan root");
+        files.Sort((a, b) => StringComparer.Ordinal.Compare(a.Relative, b.Relative));
+        return files;
+    }
+
+    private void Walk(string dir, string prefix, List<IgnoreFile> inherited, List<SourceFile> files, string? selected, bool includeTests, bool listLinks)
+    {
+        var ignores = new List<IgnoreFile>(inherited);
+        if (dir == Root && IsPlainDirectory(Path.Combine(dir, ".git")) && IsPlainDirectory(Path.Combine(dir, ".git/info")))
+            AddIgnore(".git/info/exclude", 0);
+        AddIgnore(".gitignore", 1);
+        AddIgnore(".ignore", 2);
+        void AddIgnore(string name, int priority)
+        {
+            var file = Path.Combine(dir, name);
+            if (File.Exists(file) && File.GetAttributes(file).HasFlag(FileAttributes.ReparsePoint) == false)
+                ignores.Add(new(priority, prefix, File.ReadLines(file).Select(s => new IgnorePattern(s)).ToArray()));
+        }
+
+        foreach (var entry in new DirectoryInfo(dir).EnumerateFileSystemInfos())
+        {
+            string relative = prefix + entry.Name;
+            bool directory = entry.Attributes.HasFlag(FileAttributes.Directory);
+            if (entry.Name.Equals(".git", StringComparison.OrdinalIgnoreCase)) continue;
+            if (selected != null && selected != relative && !(directory && selected.StartsWith(relative + "/", StringComparison.Ordinal))) continue;
+            if (directory && IsExcludedDirectory(relative, entry.Name)) continue;
+            int priority = -1;
+            bool ignored = false;
+            foreach (var ignore in ignores)
+            {
+                if (ignore.Priority < priority) continue;
+                var local = relative.AsSpan(ignore.Directory.Length);
+                foreach (var rule in ignore.Rules)
+                    if (rule.Matches(local, directory)) { ignored = !rule.Negate; priority = ignore.Priority; }
+            }
+            if (ignored) continue;
+            if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                if (listLinks) files.Add(new(entry.FullName, relative, null));
+                continue;
+            }
+            if (directory) Walk(entry.FullName, relative + "/", ignores, files, selected == relative ? null : selected, includeTests, listLinks);
+            else Admit(entry.FullName, relative, includeTests, files);
+        }
+    }
+
+    private static bool IsPlainDirectory(string path) =>
+        Directory.Exists(path) && !File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint);
+
+    private static readonly FrozenSet<string> ExcludedDirectories =
+        (".git .hg .svn target node_modules bower_components jspm_packages vendor deps third_party third-party thirdparty " +
+        "3rdparty 3rd-party singleheader single-header pods .pnpm-store .cache .next .nuxt _nuxt .output .nitro .vinxi " +
+        ".vite .vite-temp .quasar .docusaurus .react-router .astro _astro .svelte-kit .angular .parcel-cache .turbo " +
+        ".venv venv .tox .nox site-packages __pycache__ .gradle .nuget coverage storybook-static playwright-report " +
+        "blob-report dist build out obj").Split(' ').ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    private static bool IsExcludedDirectory(string relative, string name) =>
+        ExcludedDirectories.Contains(name) || relative is "crates/ast-grep" or "ast-grep-main" ||
+        (Path.GetFileName(Path.GetDirectoryName(relative))?.ToLowerInvariant(), name.ToLowerInvariant()) is
+        ("_next", "static") or (".vitepress", "cache") or (".vuepress", ".temp") or
+        (".yarn", "cache" or "unplugged" or "sdks" or "releases") or (".nx", "cache" or "workspace-data");
+
+    private void Admit(string path, string relative, bool includeTests, List<SourceFile> files)
+    {
+        var language = LanguageFor(path);
+        if (Path.GetExtension(path).Equals(".h", StringComparison.OrdinalIgnoreCase)) language = headerLanguages.Value.Resolve(path);
+        if (!includeTests && language != null && IsNonproduction(relative)) language = null;
+        files.Add(new(path, relative, language));
+    }
+
+    private static readonly FrozenSet<string> TestDirectories =
+        ("test tests libtest libtests unit_test unit_tests unit-test unit-tests unittest unittests integration_test " +
+        "integration_tests integration-test integration-tests test_utils test_crates __tests__ __specs__ spec specs " +
+        "e2e e2e-tests e2e_tests end-to-end end_to_end fixture fixtures testdata example examples sample samples " +
+        "benches benchmark benchmarks fuzz oss-fuzz __mocks__ migrations").Split(' ').ToFrozenSet();
+
+    private static bool IsNonproduction(string relative)
+    {
+        string name = Path.GetFileName(relative);
+        var lower = name.ToLowerInvariant();
+        var parts = relative.ToLowerInvariant().Split('/');
+        bool nextRoute = relative.StartsWith("src/app/", StringComparison.OrdinalIgnoreCase) &&
+            lower is "route.js" or "route.jsx" or "route.ts" or "route.tsx";
+        bool kotlin = Path.GetExtension(lower) is ".kt" or ".kts";
+        bool jvmMain = false;
+        for (int i = 0; i < parts.Length && !nextRoute; i++)
+        {
+            string part = parts[i];
+            if (i >= 2 && parts[i - 2] == "src")
+            {
+                string set = parts[i - 1];
+                if (kotlin && part == "kotlin" && (KotlinSet(set, "test") || set is "androidunittest" or "androidinstrumentedtest")) return true;
+                if (part is "kotlin" or "java" && (set == "main" || kotlin && KotlinSet(set, "main"))) jvmMain = true;
+            }
+            if (jvmMain && part is "sample" or "samples" or "example" or "examples") continue;
+            if (TestDirectories.Contains(part) || TestPrefixes.Any(p => part.StartsWith(p, StringComparison.Ordinal)) ||
+                TestSuffixes.Any(p => part.EndsWith(p, StringComparison.Ordinal))) return true;
+        }
+        return lower.AsSpan().ContainsAny(FileMarkers) || FileSuffixes.Any(p => lower.EndsWith(p, StringComparison.Ordinal)) ||
+            lower is "test.rs" or "tests.rs" or "tests.py" or "conftest.py" or "spec.rb" or "test.rb" or "spec.rbw" or "test.rbw" ||
+            (lower.StartsWith("test", StringComparison.Ordinal) && lower.EndsWith(".java", StringComparison.Ordinal)) ||
+            (Path.GetExtension(name) is ".java" or ".kt" or ".cs" or ".php" &&
+                Path.GetFileNameWithoutExtension(name) is var stem && (stem.EndsWith("Test", StringComparison.Ordinal) || stem.EndsWith("Tests", StringComparison.Ordinal)));
+    }
+
+    private static bool KotlinSet(string name, string suffix) => name.EndsWith(suffix, StringComparison.Ordinal) &&
+        name[..^suffix.Length] is "common" or "jvm" or "android" or "ios" or "iosarm64" or "iosx64" or
+            "iossimulatorarm64" or "js" or "wasmjs" or "wasmwasi" or "native" or "apple" or "linux" or
+            "linuxx64" or "linuxarm64" or "macos" or "macosx64" or "macosarm64" or "mingwx64" or "watchos" or "tvos";
+
+    private static readonly string[] TestPrefixes = ["test_", "test-", "test."];
+    private static readonly string[] TestSuffixes = ["_test", "_tests", "-test", "-tests", ".test", ".tests"];
+    private static readonly SearchValues<string> FileMarkers = SearchValues.Create([".spec.", ".test.", ".specs.", ".tests.", ".e2e.", ".e2e-spec.", ".e2e-test.", ".integration-spec.", ".unit-spec.", ".min.js", ".min.mjs", ".min.cjs", ".bundle.js", ".bundle.mjs", ".bundle.cjs"], StringComparison.Ordinal);
+    private static readonly string[] FileSuffixes = ["_test.go", "_test.py", "_test.pyw", "_test.rs", "_tests.rs", "_spec.rb", "_test.rb", "_spec.rbw", "_test.rbw", ".generated.php", ".generated.kt", ".d.ts", ".d.mts", ".d.cts", ".pb.go", ".generated.cs", ".designer.cs", ".g.cs"];
+
+    internal static bool IsReviewText(SourceFile file)
+    {
+        string name = Path.GetFileName(file.Relative).ToLowerInvariant();
+        return LanguageFor(file.Relative) != null || name is "dockerfile" or "containerfile" or ".env" ||
+            name.StartsWith(".env.", StringComparison.Ordinal) || ReviewExtensions.Contains(Path.GetExtension(name));
+    }
+
+    private static readonly FrozenSet<string> ReviewExtensions =
+        (".json .json5 .yaml .yml .toml .ini .cfg .conf .config .properties .xml .env .tf .tfvars .hcl .md " +
+         ".markdown .txt .sql .graphql .sh .bash .zsh .ps1 .pug .hbs .html .htm .vue .svelte .twig .liquid " +
+         ".jinja .jinja2 .j2 .mustache .erb .haml .slim .ejs .cshtml .razor .aspx .ascx").Split(' ').ToFrozenSet();
+
+    private static Language? LanguageFor(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    {
+        ".c" => Language.C, ".h" or ".hh" or ".hpp" or ".hxx" or ".cc" or ".cpp" or ".cxx" or ".c++" => Language.Cpp,
+        ".cs" => Language.Csharp, ".java" => Language.Java, ".kt" or ".kts" => Language.Kotlin,
+        ".js" or ".jsx" or ".mjs" or ".cjs" => Language.Javascript, ".ts" or ".mts" or ".cts" => Language.Typescript,
+        ".tsx" => Language.Tsx, ".py" or ".pyi" or ".py3" or ".pyw" => Language.Python, ".go" => Language.Go,
+        ".rs" => Language.Rust, ".php" or ".phtml" or ".php5" or ".php7" or ".php8" => Language.Php,
+        ".rb" or ".rbw" or ".gemspec" or ".rake" or ".ru" => Language.Ruby,
+        _ when Path.GetFileName(path).ToLowerInvariant() is "gemfile" or "rakefile" => Language.Ruby,
+        _ => null
+    };
+}

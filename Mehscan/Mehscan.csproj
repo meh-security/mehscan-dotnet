@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>mehscan</AssemblyName>
+    <NativeDir>$(MSBuildProjectDirectory)/obj/native</NativeDir>
+    <SyntaxLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))">mehscan_syntax.dll</SyntaxLibrary>
+    <SyntaxLibrary Condition="$([MSBuild]::IsOSPlatform('Linux'))">libmehscan_syntax.so</SyntaxLibrary>
+    <SyntaxLibrary Condition="$([MSBuild]::IsOSPlatform('OSX'))">libmehscan_syntax.dylib</SyntaxLibrary>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="YamlDotNet" Version="18.1.0" />
+    <EmbeddedResource Include="../rules/code/**/*.yml" LogicalName="rules/%(RecursiveDir)%(Filename)%(Extension)" />
+    <ProjectReference Include="../AstGrep/AstGrep.csproj" />
+    <None Include="../LICENSE;../THIRD-PARTY-NOTICES.txt" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(NativeDir)/install/$(SyntaxLibrary)" Link="$(SyntaxLibrary)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="BuildSyntaxLibrary" BeforeTargets="PrepareForBuild">
+    <Exec Command="cmake -S &quot;$(MSBuildProjectDirectory)/../native&quot; -B &quot;$(NativeDir)&quot; -DCMAKE_BUILD_TYPE=Release" />
+    <Exec Command="cmake --build &quot;$(NativeDir)&quot; --config Release --parallel 3" />
+    <Exec Command="cmake --install &quot;$(NativeDir)&quot; --config Release --prefix &quot;$(NativeDir)/install&quot;" />
+  </Target>
+</Project>

@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="AstGrep/AstGrep.csproj" />
+  <Project Path="Mehscan/Mehscan.csproj" />
+</Solution>

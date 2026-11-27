@@ -36,13 +36,21 @@ Provenance inspects up to 8 KiB per source header and 2 MiB per package manifest
 
 ## Working with saved reviews
 
-The CLI can read review requests and compare runs produced by v0.19.0.
+The CLI can open inventories, ledgers and review requests produced by v0.19.0.
 
 ```sh
+mehscan investigate review-inventory-list --inventory inventory-dir --ledger ledger.json --selection value
+mehscan investigate review-inventory-list --inventory inventory-dir --group-by implementation --limit 20
 mehscan investigate review-bundle-list --bundle request.json
+mehscan investigate review-card --bundle request.json --review-id "$review_id"
+mehscan investigate review-sweep --bundle request.json
 mehscan investigate review-response-schema --bundle request.json --output response.schema.json
 mehscan investigate review-bundle-diff --before previous-run --after current-run
 ```
+
+Run `review-bundle-list` to get a review ID for `review-card`. A card shows the selected anchor, packed source, and suggested lookups. A sweep collects the cards in source order and shares repeated questions and source excerpts. Conflicting text for the same range produces an error so you can inspect the individual cards. Each review retains its own ID and selected anchor.
+
+Inventory queries support filters for capability, CWE, path prefix, operand kind and contract. Group by `contract` to find shared evidence questions or by `implementation` to plan source reads. A ledger must match both inventory fingerprints and the entry count. The value queue omits completed entries and reopens deferred questions when their dependencies or related observations warrant another look.
 
 The response schema binds the fingerprint, result count, review IDs and selected anchors to the request. The diff checks each manifest against its request files, compares historical review payloads, and reports whether content, bundle membership, layout or the shared review contract changed. Bundle generation, response adjudication and final reporting are tracked separately in the migration plan.
 

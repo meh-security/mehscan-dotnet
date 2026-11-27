@@ -9,7 +9,7 @@ internal sealed record BundleDiff(string SchemaVersion, RunInfo Before, RunInfo 
     string[] AddedReviewIds, string[] RemovedReviewIds, string[] ChangedReviewIds, int UnchangedReviewCount,
     string[] MembershipChangedAfterBundles, string[] ChangedAfterBundles, string RecommendedModelValidation, string Reason);
 
-internal static class ReviewBundles
+internal static partial class ReviewBundles
 {
     private static JsonElement Read(string path)
     {
@@ -105,8 +105,7 @@ internal static class ReviewBundles
         foreach (string id in ids)
         {
             if (!reviews.TryGetValue(id, out var review)) throw new InvalidDataException($"No review for {id}");
-            string? anchor = isPath ? Text(Field(Field(review, "candidate"), "sink"), "id") : ObservationAnchor(review);
-            if (anchor == null) throw new InvalidDataException($"Bundle has no selected anchor for {id}");
+            string anchor = SelectedAnchor(review, isPath);
             anchors.Add((JsonNode)anchor);
             reviewIds.Add((JsonNode)id);
         }
@@ -122,6 +121,10 @@ internal static class ReviewBundles
         fields["selected_anchor_id"]!["enum"] = anchors;
         return schema;
     }
+
+    private static string SelectedAnchor(JsonElement review, bool isPath) => isPath
+        ? Text(Field(Field(review, "candidate"), "sink"), "id")
+        : ObservationAnchor(review) ?? throw new InvalidDataException($"Bundle has no selected anchor for {Text(review, "id")}");
 
     private static string? ObservationAnchor(JsonElement review)
     {

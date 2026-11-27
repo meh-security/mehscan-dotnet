@@ -24,6 +24,11 @@ internal static class Program
         mehscan investigate imports [ROOT] --name NAME [--limit N]
         mehscan investigate source [ROOT] --path FILE --start-line N --end-line N
 
+        mehscan investigate review-inventory-list --inventory DIR [--ledger FILE] [--selection all|value|deferred|comprehensive|excluded]
+                         [--capability NAME] [--cwe CWE] [--path-prefix PATH] [--contract KEY] [--operand-kind KIND]
+                         [--group-by contract|implementation] [--offset N] [--limit N]
+        mehscan investigate review-card --bundle FILE --review-id ID
+        mehscan investigate review-sweep --bundle FILE
         mehscan investigate review-bundle-list --bundle FILE
         mehscan investigate review-response-schema --bundle FILE [--output FILE]
         mehscan investigate review-bundle-diff --before DIR --after DIR
@@ -66,7 +71,10 @@ internal static class Program
         {
             "scan" => ["--format", "--include-tests", "--jobs", "--changed-from", "--files-from", "--diff-mode", "--target", "--merge-base"],
             "source" => ["--path", "--start-line", "--end-line"],
-            "review-bundle-list" => ["--bundle"],
+            "review-inventory-list" => ["--inventory", "--ledger", "--selection", "--capability", "--cwe", "--path-prefix",
+                "--contract", "--operand-kind", "--group-by", "--offset", "--limit"],
+            "review-card" => ["--bundle", "--review-id"],
+            "review-bundle-list" or "review-sweep" => ["--bundle"],
             "review-response-schema" => ["--bundle", "--output"],
             "review-bundle-diff" => ["--before", "--after"],
             "native-call-sites" => ["--callee", "--path", "--limit"],
@@ -80,12 +88,13 @@ internal static class Program
             "structural" => ["--path", "--pattern", "--limit", "--language"],
             _ => throw new ArgumentException("Unknown command. Run mehscan --help for supported commands")
         };
+        bool supportsJournal = !scan && command != "rust-advisories" && !command.StartsWith("review-", StringComparison.Ordinal);
         for (int i = scan ? 1 : 2; i < args.Length; i++)
         {
             string arg = args[i];
             if (arg is "--help" or "-h") { Console.WriteLine(Help); return; }
             if (!arg.StartsWith('-') && root == null) { root = arg; continue; }
-            if (!allowed.Contains(arg) && (scan || command is "rust-advisories" or "review-bundle-list" or "review-response-schema" or "review-bundle-diff" || arg != "--journal")) throw new ArgumentException($"Unexpected argument {arg}");
+            if (!allowed.Contains(arg) && !(supportsJournal && arg == "--journal")) throw new ArgumentException($"Unexpected argument {arg}");
             if (arg is "--include-tests" or "--merge-base") options.Add(arg, "true");
             else if (++i < args.Length) options.Add(arg, args[i]);
             else throw new ArgumentException($"Missing value for {arg}");
@@ -110,6 +119,25 @@ internal static class Program
             Write(value, info);
         }
 
+        if (command == "review-inventory-list")
+        {
+            Write(ReviewBundles.InventoryList(Required("--inventory"), options), OutputContext.Default.JsonObject);
+            return;
+        }
+        if (command is "review-sweep" or "review-card")
+        {
+            var view = ReviewBundles.View(Required("--bundle"), command == "review-card" ? Required("--review-id") : null);
+            if (command == "review-sweep")
+            {
+                using var stdout = Console.OpenStandardOutput();
+                using var writer = new Utf8JsonWriter(stdout);
+                view.WriteTo(writer);
+                writer.Flush();
+                stdout.WriteByte((byte)'\n');
+            }
+            else Write(view, OutputContext.Default.JsonObject);
+            return;
+        }
         if (command == "review-bundle-list")
         {
             Write(ReviewBundles.List(Required("--bundle")), OutputContext.Default.BundleList);

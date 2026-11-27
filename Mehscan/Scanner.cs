@@ -22,7 +22,8 @@ internal static class Scanner
 
     public static MatchReport Run(Repository repo, bool includeTests, int jobs, ChangeRequest? request)
     {
-        var (files, scope) = Scan<RuleMatch>(repo, includeTests, jobs, request, false, (file, source, tree, hits, lines, output) =>
+        var (selected, scope) = Select(repo, includeTests, request);
+        var files = Scan<RuleMatch>(selected, scope, jobs, false, (file, source, tree, hits, lines, output) =>
         {
             foreach (var hit in hits) output.Add(new(hit.Rule.Definition.Id, hit.Location, hit.Captures(source)));
         });
@@ -31,14 +32,23 @@ internal static class Scanner
 
     public static EvidenceReport Evidence(Repository repo, bool includeTests, int jobs, ChangeRequest? request)
     {
-        var (files, scope) = Scan<CallEvidence>(repo, includeTests, jobs, request, true, NativeEvidence.Collect);
-        return new("mehscan.native-call-evidence/v1", ".", NativeEvidence.RuleIds,
-            files.Select(f => new EvidenceCoverage(f.Path, f.Language, f.Status, f.Matches.Count, f.Detail)).ToArray(),
-            files.SelectMany(f => f.Matches).ToArray(), scope);
+        var (selected, scope) = Select(repo, includeTests, request);
+        var native = Scan<CallEvidence>(selected.Where(f => f.Language != Language.Ruby).ToArray(), scope, jobs, true, NativeEvidence.Collect);
+        var ruby = RubyScanner.Scan(selected.Where(f => f.Language == Language.Ruby).ToArray(), scope, jobs);
+        var files = native.Select(f => (
+                Coverage: new EvidenceCoverage(f.Path, f.Language, f.Status, f.Matches.Count, f.Detail),
+                Evidence: (IEnumerable<EvidenceItem>)f.Matches))
+            .Concat(ruby.Select(f => (f.Coverage, Evidence: (IEnumerable<EvidenceItem>)f.Evidence)))
+            .OrderBy(f => f.Coverage.Path, StringComparer.Ordinal).ToArray();
+        var coverage = files.Select(f => f.Coverage).ToArray();
+        var evidence = files.SelectMany(f => f.Evidence).ToArray();
+        if (ruby.Length == 0)
+            return new("mehscan.native-call-evidence/v1", ".", NativeEvidence.RuleIds, coverage, evidence, scope);
+        return new("mehscan.source-evidence/v1", ".", [.. NativeEvidence.RuleIds, .. RubyOperations.RuleIds],
+            coverage, evidence, scope, ruby.SelectMany(f => f.Paths).OrderBy(p => p.Id, StringComparer.Ordinal).ToArray());
     }
 
-    private static (FileMatches<T>[], ImpactScope?) Scan<T>(Repository repo, bool includeTests, int jobs, ChangeRequest? request,
-        bool nativeEvidence, Action<SourceFile, SourceText, SyntaxTree, IEnumerable<Hit>, ChangedRange[]?, List<T>> collect)
+    private static (SourceFile[], ImpactScope?) Select(Repository repo, bool includeTests, ChangeRequest? request)
     {
         var files = repo.Discover(includeTests: includeTests).Where(f => f.Language.HasValue).ToArray();
         var scope = request?.Plan(files);
@@ -47,6 +57,12 @@ internal static class Scanner
             var included = (scope.IncludedFiles ?? []).Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
             files = files.Where(f => included.Contains(f.Relative)).ToArray();
         }
+        return (files, scope);
+    }
+
+    private static FileMatches<T>[] Scan<T>(SourceFile[] files, ImpactScope? scope, int jobs,
+        bool nativeEvidence, Action<SourceFile, SourceText, SyntaxTree, IEnumerable<Hit>, ChangedRange[]?, List<T>> collect)
+    {
         var changed = scope?.ResultPolicy == "changed_locations"
             ? scope.ChangedFiles.ToDictionary(f => f.Path, StringComparer.Ordinal) : null;
         var languages = files.Select(f => f.Language!.Value).Where(l => !nativeEvidence || l is Language.C or Language.Cpp);
@@ -82,7 +98,7 @@ internal static class Scanner
                 reports[i] = new(file.Relative, label, "unreadable", [], e.Message);
             }
         });
-        return (reports, scope);
+        return reports;
     }
 
     // A matcher's capture bindings are valid until the iterator advances.

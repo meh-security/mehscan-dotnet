@@ -22,7 +22,7 @@ internal static class Program
         mehscan investigate source [ROOT] --path FILE --start-line N --end-line N
 
         Source queries accept --journal FILE.
-        scan --format evidence emits C and C++ call observations, local buffer validations and per-file coverage.
+        scan --format evidence emits Ruby operations and direct Rails paths, C/C++ calls and validations, and per-file coverage.
         """;
 
     static int Main(string[] args)

@@ -1,6 +1,6 @@
 # Mehscan for .NET 11
 
-Mehscan's C# CLI runs structural queries, declarative rule scans, and C/C++ call evidence scans. Each scan supports Git changes or a file list. The ast-grep matcher is managed C#. Tree-sitter and its generated grammars are C. The migration plan tracks the remaining work through release cutover. [Migration plan](MIGRATION.md)
+Mehscan's C# CLI runs structural queries, declarative rule scans, and evidence scans for Ruby, C and C++. Each scan supports Git changes or a file list. The ast-grep matcher is managed C#. Tree-sitter and its generated grammars are C. The migration plan tracks the remaining work through release cutover. [Migration plan](MIGRATION.md)
 
 ## Build and run
 
@@ -23,6 +23,20 @@ dotnet publish Mehscan -c Release -r linux-x64 -p:PublishAot=true -p:CppCompiler
 ```
 
 Keep the native syntax library beside the executable. The CMake build targets the host architecture. Linux x64 is the verified platform.
+
+## Ruby evidence and direct Rails paths
+
+Run `mehscan scan . --format evidence` on a Ruby project. The scanner parses each selected Ruby file once and indexes class declarations, ancestors and method overrides before binding operations. It reads the application source directly.
+
+| Operations | Evidence |
+| --- | --- |
+| Rails request access and controller actions | Fixed-key `params` access, raw HTML, inline templates, render-file and send-file paths, redirects and explicit cross-host redirect policy |
+| Active Record and Arel | Interpolated query operands, including supported relation chains, with a source location establishing the framework binding |
+| Standard library and process calls | File reads and writes, Marshal loading, explicit YAML/Psych unsafe loading, Net::HTTP requests, and interpolated single-command Open3 and Kernel calls |
+
+When a controller action passes a recognized request parameter directly to an operation, `security_paths` links the exact source and sink evidence IDs. Each path records both source ranges and the uncertainty around runtime method dispatch. A local `params` binding, a method override, or ambiguous framework ancestry prevents that link. Library observations that require a load carry its source range.
+
+Reports whose selected scope includes Ruby use `mehscan.source-evidence/v1`. They combine Ruby and C/C++ records in the `evidence` array and include `security_paths`, which can be empty. Other selections keep the existing `mehscan.native-call-evidence/v1` format. Check the report's `schema_version` when consuming mixed repositories. Each file's coverage count reflects the observations returned after change filtering.
 
 ## C and C++ call evidence
 
@@ -73,7 +87,7 @@ The JSON `impact_scope` records the strategy, result policy, changed paths and s
 
 ## What the Rust scanner does
 
-The reference is [meh-security/mehscan v0.19.0](https://github.com/meh-security/mehscan/tree/da94021). The Cargo workspace has eight members. Three implement mehscan's contracts, engine and CLI. Four contain the vendored ast-grep core, configuration, language and outline code. The eighth provides the Go grammar. The existing Roslyn and TypeScript backends provide additional compiler facts.
+The reference is [meh-security/mehscan v0.19.0](https://github.com/meh-security/mehscan/tree/da94021). The Cargo workspace has eight members. Three implement mehscan's contracts, engine and CLI. Four contain the vendored ast-grep core, configuration, language and outline code. The eighth provides the Go grammar.
 
 | Layer | Current implementation | C# migration status |
 | --- | --- | --- |
@@ -81,12 +95,12 @@ The reference is [meh-security/mehscan v0.19.0](https://github.com/meh-security/
 | File outlines | 195 bundled item and member extractors for the scanner languages, with field relationships, predicates and signature transforms | Managed execution of the existing YAML extractors |
 | Source navigation | Repository discovery, bounded reads and searches, portable locations and JSON query journals | Source, structural, outline, symbol, imports, enclosing-at, references and paths |
 | Declarative detection | 432 rules across 50 YAML catalogs. 415 rules supply 2,219 structural patterns. The other 17 require captures from native analysis passes | Compiles the shipped patterns for the languages present and emits raw matches with semantic capture names |
-| Security evidence and candidate admission | Language-specific checks resolve APIs, operands, guards and configuration. Procedural passes add evidence. 51 relation contracts contribute to bounded security paths | Six C/C++ call rules and two local buffer validation rules emit scoped evidence. The reference provides additional semantic passes, paths, candidate JSON and candidate SARIF |
+| Security evidence and candidate admission | Language-specific checks resolve APIs, operands, guards and configuration. Procedural passes add evidence. 51 relation contracts contribute to bounded security paths | All 15 built-in Ruby rules emit scoped evidence and link direct Rails operands. Six C/C++ call rules and two local buffer validation rules emit scoped evidence. The reference provides additional semantic passes, paths, candidate JSON and candidate SARIF |
 | Review and reporting | Investigation bundles and identity, review state, Turso memory, project workflows, final reports, benchmark and evaluation commands | Rust owns these commands and their persisted formats |
 
 ## Output and performance
 
-`scan --format matches` emits one entry per selected source file. Each raw match contains the rule ID, repository-relative location, and declared captures. Files with syntax or read failures carry an explicit status. Ruby currently has procedural detectors in Rust and receives the status `no_declarative_rules` here. A broad pattern such as a two-argument C call can match ordinary application functions. The C# evidence pass checks the callee and arity before emitting buffer-write observations. Use the Rust CLI for vulnerability candidates and triaged findings during migration.
+`scan --format matches` emits one entry per selected source file. Each raw match contains the rule ID, repository-relative location, and declared captures. Files with syntax or read failures carry an explicit status. Ruby receives `no_declarative_rules` in raw matches mode because its detectors are procedural. Use `--format evidence` for Ruby operations and Rails paths. A broad pattern such as a two-argument C call can match ordinary application functions. The C# evidence pass checks the callee and arity before emitting buffer-write observations. Use the Rust CLI for vulnerability candidates and triaged findings during migration.
 
 The managed matcher indexes a tree in depth-first order and works on UTF-8 byte spans. A scan shares compiled patterns between file workers, filters by required literal and syntax kind, and emits results in path order. Locations use byte offsets and one-based Unicode scalar columns. ASCII positions use byte distances directly. Non-ASCII files use indexed continuation-byte counts. Source-generated JSON serialization supports both JIT and Native AOT builds.
 

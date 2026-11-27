@@ -1,0 +1,31 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json.Serialization;
+
+namespace Mehscan;
+
+internal sealed record EvidenceCoverage(string Path, string Language, string Status, int EvidenceCount, string? Detail = null);
+internal sealed record EvidenceReport(string SchemaVersion, string Root, string[] ImplementedRules, EvidenceCoverage[] Coverage,
+    EvidenceItem[] Evidence, ImpactScope? ImpactScope, DirectPath[]? SecurityPaths = null);
+
+[JsonDerivedType(typeof(CallEvidence))]
+[JsonDerivedType(typeof(RubyEvidence))]
+internal abstract record EvidenceItem;
+
+internal sealed record PathStep(string Kind, Location Location, string EvidenceId);
+internal sealed record PathProvenance(string Engine, int MaximumPropagationDepth);
+internal sealed record DirectPath(string Id, string SourceEvidenceId, string SinkEvidenceId, string Capability,
+    string[] CweCandidates, string State, PathStep[] Steps, string[] UncertaintyReasons, PathProvenance Provenance);
+
+internal static class EvidenceId
+{
+    public static string For(string path, string rule, int start, int end) =>
+        Hash("ev-", string.Create(CultureInfo.InvariantCulture, $"{path}\0{rule}\0{start}\0{end}"));
+
+    public static string Hash(string prefix, string key)
+    {
+        ulong hash = 0xcbf29ce484222325;
+        foreach (byte b in Encoding.UTF8.GetBytes(key)) hash = unchecked((hash ^ b) * 0x100000001b3);
+        return $"{prefix}{hash:x16}";
+    }
+}

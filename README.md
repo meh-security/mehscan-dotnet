@@ -4,7 +4,7 @@ Mehscan's C# CLI runs structural queries, declarative rule scans, and C/C++ call
 
 ## Build and run
 
-Install the .NET 11 SDK, CMake 3.20 or newer, and a host C toolchain. The first build restores managed packages from NuGet. CMake verifies and extracts the checked-in C source archives and builds them alongside the Go grammar. For a grammar update, maintainers can regenerate the archives with `python3 native/vendor/refresh.py` using the upstream versions and checksums in `native/vendor/packages.lock`.
+Install the .NET 11 SDK, CMake 3.20 or newer, and a host C toolchain. The first build restores managed packages from NuGet. CMake verifies and extracts the checked-in C source archives and builds them alongside the Go grammar. Maintainers can run `python3 native/vendor/refresh.py` to regenerate the archives. It downloads individual C files and headers from the upstream commits in `native/vendor/packages.lock` and verifies each file before packaging it.
 
 From the repository root, run
 
@@ -45,7 +45,11 @@ For buffer writes, `callee.resolution` is `file_local` when the translation-unit
 
 For `strncpy`, both validations require an uninterrupted path from the call to the final zero assignment in the same block. A runtime branch, intervening use or return stops the search. A conditional declaration or terminator must share the call's preprocessor branch. The check reads the AST operator for both `sizeof` and the zero assignment, and withholds validation for compound assignments or macro-rewritten destination names. `strncat` records the unknown starting offset within the destination. Spelling-only calls receive no capacity validation.
 
-Each validation's `related_evidence` contains the originating call ID. Its `location` points to the call for capacity or to the assignment for termination. In a changed-line scan, editing only the terminator retains its call for context. The call's `tags` distinguish proven capacity, insufficient capacity, and unproven termination where applicable. These checks describe the destination and copy count. Source extent and whole-program reachability remain separate analyses.
+Each validation's `related_evidence` contains the originating call ID. Its `location` points to the call for capacity or to the assignment for termination. In a changed-line scan, editing only the terminator retains its call for context. The call's `tags` distinguish proven capacity, insufficient capacity, and unproven termination where applicable. These checks describe the destination and copy count. Source extent remains a separate analysis.
+
+The `reachability` field describes the call inside its enclosing function. It records direct literal branches and loop conditions, statements following a return, throw, break or continue, and conditionals where both branches exit. Functions with labels or unstructured jumps receive `unknown`. Lambdas start a new flow scope. Observations in unreachable code stay in the report with their reason. Build-time preprocessor conditions remain in `availability`.
+
+The `literals` object maps each captured call operand to `known`, `partial`, or `unknown`. It preserves numeric spelling, decodes supported narrow strings and joins adjacent literal tokens. An adjacent unresolved macro can leave constant fragments and a reference. An identifier remains a reference until a semantic pass can establish its value. Local buffer validations inherit the originating call's context.
 
 The `coverage` array gives a status and emitted count for each selected language file. A scanned C/C++ file with zero observations is distinct from an unreadable file, a parse failure, or a language with `no_evidence_pass`. Coverage counts include each validation emitted.
 

@@ -1,50 +1,51 @@
-"""Rebuild the C-only source archives from checksum-pinned upstream packages."""
+"""Rebuild the bundled C parser sources from pinned upstream files."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
+import json
 from pathlib import Path, PurePosixPath
 import tarfile
+from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 
 HERE = Path(__file__).resolve().parent
 
 
-def source_paths(name):
-    if name == "tree-sitter":
-        return ("include/", "src/")
-    if name == "tree-sitter-php":
-        return ("php/src/", "common/")
-    if name == "tree-sitter-typescript":
-        return ("typescript/src/", "tsx/src/", "common/")
-    return ("src/",)
-
-
-def pack(name, entries):
-    output = HERE / f"{name}.tar.xz"
-    with tarfile.open(output, "w:xz", format=tarfile.USTAR_FORMAT, preset=4) as archive:
-        for path, data in sorted(entries):
-            member = tarfile.TarInfo(path)
-            member.size = len(data)
-            archive.addfile(member, io.BytesIO(data))
-    return hashlib.sha256(output.read_bytes()).hexdigest()
+def fetch(base, path, expected):
+    relative = PurePosixPath(path)
+    if relative.is_absolute() or ".." in relative.parts or relative.suffix not in {".c", ".h"}:
+        raise ValueError(f"Expected a relative C source or header path: {path}")
+    with urlopen(f"{base}/{path}", timeout=60) as response:
+        data = response.read()
+    if hashlib.sha256(data).hexdigest() != expected:
+        raise ValueError(f"Upstream checksum mismatch for {base}/{path}")
+    return path, data
 
 
 def refresh():
-    checksums = []
-    for line in (HERE / "packages.lock").read_text().splitlines():
-        name, version, expected = line.split()
-        release = f"{name}-{version}"
-        with urlopen(f"https://static.crates.io/crates/{name}/{release}.crate") as response:
-            data = response.read()
-        if hashlib.sha256(data).hexdigest() != expected:
-            raise ValueError(f"Upstream checksum mismatch for {release}")
-        entries = []
-        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as source:
-            for member in source:
-                path = PurePosixPath(member.name).relative_to(release)
-                if member.isfile() and str(path).startswith(source_paths(name)) and path.suffix in {".c", ".h"}:
-                    entries.append((str(path), source.extractfile(member).read()))
-        checksums.append(f"{pack(name, entries)} {name}\n")
-    (HERE / "sources.sha256").write_bytes("".join(checksums).encode())
+    pins = json.loads((HERE / "packages.lock").read_text())
+    with TemporaryDirectory(dir=HERE) as temp, ThreadPoolExecutor(max_workers=4) as pool:
+        staging = Path(temp)
+        checksums = []
+        for package in pins:
+            name = package["name"]
+            base = f"https://raw.githubusercontent.com/{package['repository']}/{package['commit']}"
+            if directory := package.get("directory"):
+                base += "/" + directory
+            files = [pool.submit(fetch, base, path, digest) for path, digest in sorted(package["files"].items())]
+            output = staging / f"{name}.tar.xz"
+            with tarfile.open(output, "w:xz", format=tarfile.USTAR_FORMAT, preset=4) as archive:
+                for future in files:
+                    path, data = future.result()
+                    member = tarfile.TarInfo(path)
+                    member.size = len(data)
+                    archive.addfile(member, io.BytesIO(data))
+            checksums.append(f"{hashlib.sha256(output.read_bytes()).hexdigest()} {name}\n")
+        for archive in staging.glob("*.tar.xz"):
+            archive.replace(HERE / archive.name)
+        checksum_file = staging / "sources.sha256"
+        checksum_file.write_bytes("".join(checksums).encode())
+        checksum_file.replace(HERE / checksum_file.name)
 
 
 if __name__ == "__main__":

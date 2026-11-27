@@ -121,12 +121,19 @@ public sealed partial class Pattern
         // Rule evidence binds a variadic operand to its first matched node.
         public CaptureRange? CaptureFirst(string variable) => CaptureRangeFor(variable, firstOnly: true);
 
-        private CaptureRange? CaptureRangeFor(string variable, bool firstOnly)
+        public int? CaptureFirstNode(string variable) => Captured(variable)?.First;
+
+        private Binding? Captured(string variable)
         {
             if (!pattern.slots.TryGetValue(variable, out var slot) &&
                 !pattern.slots.TryGetValue("$$$" + variable, out slot)) return null;
-            var (first, end, bound) = bindings[slot];
-            if (!bound || first == end) return null;
+            var binding = bindings[slot];
+            return binding.Bound && binding.First != binding.End ? binding : null;
+        }
+
+        private CaptureRange? CaptureRangeFor(string variable, bool firstOnly)
+        {
+            if (Captured(variable) is not { First: var first, End: var end }) return null;
             int last = first;
             if (!firstOnly)
                 while (tree[last].Next < end) last = tree[last].Next;

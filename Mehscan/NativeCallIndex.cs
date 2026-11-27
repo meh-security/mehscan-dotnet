@@ -215,7 +215,11 @@ internal sealed class NativeCallIndex
         return false;
     }
     private bool HasConst(int node) => Children(node).Any(i => Kind(i) == "type_qualifier" && tree.Text(i).SequenceEqual("const"u8));
-    internal bool Macro(string name, int n) => macros.TryGetValue(name, out int start) && start <= tree[n].Start;
+    internal bool Macro(string name, int n)
+    {
+        EnsureIndexed();
+        return macros.TryGetValue(name, out int start) && start <= tree[n].Start;
+    }
 
     private static string Qualify(string prefix, string name) => prefix.Length == 0 ? name : prefix + "::" + name;
     private string NamespacePath(int n, bool includeClasses = false) => string.Join("::", Ancestors(n).Where(i =>
@@ -301,13 +305,16 @@ internal sealed class NativeCallIndex
         return null;
     }
 
+    private void EnsureIndexed()
+    {
+        if (indexed) return;
+        indexed = true;
+        for (int n = 0; n < tree.Count; n++) Index(n);
+    }
+
     public string? CallName(int call, int callee)
     {
-        if (!indexed)
-        {
-            for (int n = 0; n < tree.Count; n++) Index(n);
-            indexed = true;
-        }
+        EnsureIndexed();
         string name = Compact(callee);
         if (Identifier(name))
         {

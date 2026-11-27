@@ -10,12 +10,12 @@ internal static class Scanner
 {
     internal readonly record struct Hit(RulePattern Rule, Pattern.Matcher Matcher, int Node, Location Location)
     {
-        public Dictionary<string, SourceMatch> Captures(SourceText source, bool preview)
+        public Dictionary<string, SourceMatch> Captures(SourceText source)
         {
             var captures = new Dictionary<string, SourceMatch>(StringComparer.Ordinal);
             foreach (var (role, variable) in Rule.Captures)
-                if ((preview ? Matcher.Capture(variable) : Matcher.CaptureFirst(variable)) is {} range)
-                    captures.Add(role, source.Match(range.Start, range.End, preview));
+                if (Matcher.Capture(variable) is {} range)
+                    captures.Add(role, source.Match(range.Start, range.End, true));
             return captures;
         }
     }
@@ -24,7 +24,7 @@ internal static class Scanner
     {
         var (files, scope) = Scan<RuleMatch>(repo, includeTests, jobs, request, false, (file, source, tree, hits, lines, output) =>
         {
-            foreach (var hit in hits) output.Add(new(hit.Rule.Definition.Id, hit.Location, hit.Captures(source, true)));
+            foreach (var hit in hits) output.Add(new(hit.Rule.Definition.Id, hit.Location, hit.Captures(source)));
         });
         return new(".", "declarative_pattern_matches", files, scope);
     }

@@ -31,17 +31,23 @@ mehscan scan . --format evidence
 mehscan scan . --changed-from HEAD --format evidence
 ```
 
-The `mehscan.native-call-evidence/v1` JSON report lists the six implemented rules and their observations. Each observation carries its stable v0.19.0 evidence ID, rule metadata, enclosing function when available, call location, and the full source text and range of each declared operand.
+The `mehscan.native-call-evidence/v1` JSON report lists six call rules and two validation rules. Each observation carries its stable v0.19.0 evidence ID, rule metadata, enclosing function when available, call location, and the full source text and range of each declared operand.
 
 | Capability | What the scanner records |
 | --- | --- |
 | `buffer_write` | Calls to `memcpy`, `memmove`, `strcpy`, `strcat`, `strncpy` and `strncat` at the expected arity, with destination, source and optional size |
 | `external_input` | The catalog's `getenv`, `read`, `recv`, `recvfrom` and `fread` calls and their input operands |
 | `format_string_output` | The catalog's printf-family and syslog calls, including the format operand and the first matched variadic operand when present |
+| `buffer_capacity_validation` | A resolved copy into a visible byte array whose declared extent covers the literal count, or whose count is the destination's own `sizeof` |
+| `string_termination_validation` | A simple assignment of zero to the last element of a positive, fixed-size array after a capacity-checked `strncpy` |
 
 For buffer writes, `callee.resolution` is `file_local` when the translation-unit lookup recognizes the API. The lookup handles qualification, namespace aliases, using declarations, and immutable function-pointer aliases. A shadowed or macro-defined bare name can still produce a `spelling_only` observation, as in v0.19.0. External-input and format-string rules also use `spelling_only` because their catalogs match literal call syntax. `availability` records literal and conditional preprocessor branches, including excluded branches.
 
-The `coverage` array gives a status and emitted count for each selected language file. A scanned C/C++ file with zero observations is distinct from an unreadable file, a parse failure, or a language with `no_evidence_pass`. This report covers call admission and operands. Capacity proofs, control-flow reachability, related evidence and candidate reports remain later stages of the migration.
+For `strncpy`, both validations require an uninterrupted path from the call to the final zero assignment in the same block. A runtime branch, intervening use or return stops the search. A conditional declaration or terminator must share the call's preprocessor branch. The check reads the AST operator for both `sizeof` and the zero assignment, and withholds validation for compound assignments or macro-rewritten destination names. `strncat` records the unknown starting offset within the destination. Spelling-only calls receive no capacity validation.
+
+Each validation's `related_evidence` contains the originating call ID. Its `location` points to the call for capacity or to the assignment for termination. In a changed-line scan, editing only the terminator retains its call for context. The call's `tags` distinguish proven capacity, insufficient capacity, and unproven termination where applicable. These checks describe the destination and copy count. Source extent and whole-program reachability remain separate analyses.
+
+The `coverage` array gives a status and emitted count for each selected language file. A scanned C/C++ file with zero observations is distinct from an unreadable file, a parse failure, or a language with `no_evidence_pass`. Coverage counts include each validation emitted.
 
 ## Scanning changes
 
@@ -71,7 +77,7 @@ The reference is [meh-security/mehscan v0.19.0](https://github.com/meh-security/
 | File outlines | 195 bundled item and member extractors for the scanner languages, with field relationships, predicates and signature transforms | Managed execution of the existing YAML extractors |
 | Source navigation | Repository discovery, bounded reads and searches, portable locations and JSON query journals | Source, structural, outline, symbol, imports, enclosing-at, references and paths |
 | Declarative detection | 432 rules across 50 YAML catalogs. 415 rules supply 2,219 structural patterns. The other 17 require captures from native analysis passes | Compiles the shipped patterns for the languages present and emits raw matches with semantic capture names |
-| Security evidence and candidate admission | Language-specific checks resolve APIs, operands, guards and configuration. Procedural passes add evidence. 51 relation contracts contribute to bounded security paths | Six C/C++ call rules emit scoped evidence. The reference provides additional semantic passes, paths, candidate JSON and candidate SARIF |
+| Security evidence and candidate admission | Language-specific checks resolve APIs, operands, guards and configuration. Procedural passes add evidence. 51 relation contracts contribute to bounded security paths | Six C/C++ call rules and two local buffer validation rules emit scoped evidence. The reference provides additional semantic passes, paths, candidate JSON and candidate SARIF |
 | Review and reporting | Investigation bundles and identity, review state, Turso memory, project workflows, final reports, benchmark and evaluation commands | Rust owns these commands and their persisted formats |
 
 ## Output and performance

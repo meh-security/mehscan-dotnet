@@ -4,11 +4,14 @@ using YamlDotNet.RepresentationModel;
 
 namespace Mehscan;
 
-internal sealed record RuleDefinition(string Id, string Kind, string Capability, string Confidence, int Version, string[] Cwe);
+internal sealed record RuleDefinition(string Id, string Kind, string Capability, string Confidence, int Version, string[] Cwe, string[] Tags);
 internal sealed record RulePattern(RuleDefinition Definition, Pattern Pattern, Dictionary<string, string> Captures);
 
 internal static class RuleCatalog
 {
+    private static string[] Values(YamlMappingNode rule, string name) =>
+        rule.Children.TryGetValue(name, out var list) ? ((YamlSequenceNode)list).Select(node => node.ToString()).ToArray() : [];
+
     public static Dictionary<Language, List<RulePattern>> Compile(HashSet<Language> requested, bool nativeEvidence)
     {
         var rules = requested.ToDictionary(language => language, _ => new List<RulePattern>());
@@ -32,7 +35,7 @@ internal static class RuleCatalog
                 var definition = new RuleDefinition(id, rule["kind"].ToString(), rule["capability"].ToString(),
                     rule.Children.TryGetValue("confidence", out var confidence) ? confidence.ToString() : "high",
                     int.Parse(rule["version"].ToString(), System.Globalization.CultureInfo.InvariantCulture),
-                    rule.Children.TryGetValue("cwe", out var cwe) ? ((YamlSequenceNode)cwe).Select(node => node.ToString()).ToArray() : []);
+                    Values(rule, "cwe"), Values(rule, "tags"));
                 foreach (YamlMappingNode spec in (YamlSequenceNode)match["any"])
                 {
                     string? selector = spec.Children.TryGetValue("selector", out var kind) ? kind.ToString() : null;

@@ -22,7 +22,7 @@ internal static class Scanner
 
     public static MatchReport Run(Repository repo, bool includeTests, int jobs, ChangeRequest? request)
     {
-        var (files, scope) = Scan<RuleMatch>(repo, includeTests, jobs, request, false, (file, source, tree, hits, output) =>
+        var (files, scope) = Scan<RuleMatch>(repo, includeTests, jobs, request, false, (file, source, tree, hits, lines, output) =>
         {
             foreach (var hit in hits) output.Add(new(hit.Rule.Definition.Id, hit.Location, hit.Captures(source, true)));
         });
@@ -38,7 +38,7 @@ internal static class Scanner
     }
 
     private static (FileMatches<T>[], ImpactScope?) Scan<T>(Repository repo, bool includeTests, int jobs, ChangeRequest? request,
-        bool nativeEvidence, Action<SourceFile, SourceText, SyntaxTree, IEnumerable<Hit>, List<T>> collect)
+        bool nativeEvidence, Action<SourceFile, SourceText, SyntaxTree, IEnumerable<Hit>, ChangedRange[]?, List<T>> collect)
     {
         var files = repo.Discover(includeTests: includeTests).Where(f => f.Language.HasValue).ToArray();
         var scope = request?.Plan(files);
@@ -73,7 +73,8 @@ internal static class Scanner
                     return;
                 }
                 var change = changed?.GetValueOrDefault(file.Relative);
-                collect(file, source, tree, Matches(tree, source, rules, changed == null || change != null, change?.ChangedLines), output);
+                var hits = Matches(tree, source, rules, changed == null || change != null, nativeEvidence ? null : change?.ChangedLines);
+                collect(file, source, tree, hits, change?.ChangedLines, output);
                 reports[i] = new(file.Relative, label, rules.Count == 0 ? "no_declarative_rules" : "scanned", output);
             }
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
@@ -109,7 +110,7 @@ internal static class Scanner
         }
     }
 
-    private static bool Overlaps(ChangedRange[] ranges, Location location)
+    internal static bool Overlaps(ChangedRange[] ranges, Location location)
     {
         int lo = 0, hi = ranges.Length;
         while (lo < hi)

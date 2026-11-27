@@ -49,7 +49,7 @@ internal sealed class NativeCallIndex
     private string Kind(int n) => tree.KindName(n);
     private string Text(int n) => Encoding.UTF8.GetString(tree.Text(n));
     private string Compact(int n) => string.Concat(Text(n).Where(c => !char.IsWhiteSpace(c)));
-    private static bool Identifier(string value) => value.Length > 0 && !char.IsAsciiDigit(value[0]) &&
+    internal static bool Identifier(string value) => value.Length > 0 && !char.IsAsciiDigit(value[0]) &&
         value.All(c => c == '_' || char.IsAsciiLetterOrDigit(c));
     public static int Arity(string name) => name switch
     {
@@ -61,6 +61,10 @@ internal sealed class NativeCallIndex
         int decl;
         switch (Kind(n))
         {
+            case "for_range_loop": case "lambda_capture_initializer": case "structured_binding_declarator":
+                foreach (var (scope, identifier) in IntroducedNames(n))
+                    AddToScope(n, Text(identifier), null, false, scope);
+                return;
             case "namespace_definition":
                 int nameNode = Field(n, "name");
                 if (nameNode < 0) return;
@@ -147,7 +151,7 @@ internal sealed class NativeCallIndex
         else foreach (var prefix in Prefixes(NamespacePath(n))) names.TryAdd(Qualify(prefix, target), tree[n].Start);
     }
 
-    private string? DeclarationName(int node)
+    internal string? DeclarationName(int node)
     {
         if (node < 0) return null;
         int end = tree[node].Next;
@@ -211,7 +215,7 @@ internal sealed class NativeCallIndex
         return false;
     }
     private bool HasConst(int node) => Children(node).Any(i => Kind(i) == "type_qualifier" && tree.Text(i).SequenceEqual("const"u8));
-    private bool Macro(string name, int n) => macros.TryGetValue(name, out int start) && start <= tree[n].Start;
+    internal bool Macro(string name, int n) => macros.TryGetValue(name, out int start) && start <= tree[n].Start;
 
     private static string Qualify(string prefix, string name) => prefix.Length == 0 ? name : prefix + "::" + name;
     private string NamespacePath(int n, bool includeClasses = false) => string.Join("::", Ancestors(n).Where(i =>
@@ -232,20 +236,57 @@ internal sealed class NativeCallIndex
     {
         bool parameter = Kind(node) is "parameter_declaration" or "optional_parameter_declaration";
         if (parameter && !Ancestors(node).Any(i => Kind(i) is "function_definition" or "lambda_expression")) return;
+        int scope = BindingScope(node, parameter);
+        if (scope >= 0) AddToScope(node, name, target, isNamespace, scope);
+    }
+
+    private void AddToScope(int node, string name, string? target, bool isNamespace, int scope)
+    {
+        string kind = Kind(scope);
+        if (!isNamespace && Arity(name) > 0 && Kind(node) != "using_declaration" && kind == "namespace_definition")
+            definitions.Add(Qualify(NamespacePath(node), name));
+        if (target != null && !isNamespace) aliases.Add(name);
+        if (!bindings.TryGetValue((scope, name), out var items)) bindings[(scope, name)] = items = [];
+        items.Add(new(kind == "field_declaration_list" ? tree[scope].Start : tree[node].Start, target, isNamespace,
+            kind is not ("namespace_definition" or "translation_unit" or "field_declaration_list")));
+    }
+
+    // C++ also introduces names outside ordinary declaration nodes.
+    internal IEnumerable<(int Scope, int Identifier)> IntroducedNames(int node)
+    {
+        if (Kind(node) == "lambda_capture_initializer")
+        {
+            int left = Field(node, "left");
+            int scope = Ancestors(node).FirstOrDefault(i => Kind(i) == "lambda_expression", -1);
+            if (scope >= 0 && left >= 0 && Kind(left) == "identifier") yield return (scope, left);
+        }
+        else if (Kind(node) == "structured_binding_declarator")
+        {
+            int scope = BindingScope(node, false);
+            foreach (int id in Children(node))
+                if (scope >= 0 && Kind(id) == "identifier") yield return (scope, id);
+        }
+        else if (Kind(node) == "for_range_loop")
+        {
+            int decl = Field(node, "declarator");
+            if (decl < 0) yield break;
+            for (int i = decl; i < tree[decl].Next; i++)
+                if (Kind(i) == "identifier") yield return (node, i);
+        }
+    }
+
+    internal int BindingScope(int node, bool parameter)
+    {
         foreach (int scope in Ancestors(node))
         {
             string kind = Kind(scope);
-            if (kind is not ("compound_statement" or "field_declaration_list" or "namespace_definition" or "translation_unit" or
-                "for_statement" or "for_range_loop" or "catch_clause") && !(parameter && kind is ("function_definition" or "lambda_expression"))) continue;
-            if (!isNamespace && Arity(name) > 0 && Kind(node) != "using_declaration" && kind == "namespace_definition")
-                definitions.Add(Qualify(NamespacePath(node), name));
-            if (target != null && !isNamespace) aliases.Add(name);
-            if (!bindings.TryGetValue((scope, name), out var items)) bindings[(scope, name)] = items = [];
-            items.Add(new(kind == "field_declaration_list" ? tree[scope].Start : tree[node].Start, target, isNamespace,
-                kind is not ("namespace_definition" or "translation_unit" or "field_declaration_list")));
-            return;
+            if (kind is "compound_statement" or "field_declaration_list" or "namespace_definition" or "translation_unit" or
+                "for_statement" or "for_range_loop" or "catch_clause" or "if_statement" or "switch_statement" or "while_statement" || parameter && kind is ("function_definition" or "lambda_expression"))
+                return scope;
         }
+        return -1;
     }
+
     private Binding? InScope(int scope, string name, int position)
     {
         if (bindings.TryGetValue((scope, name), out var items))

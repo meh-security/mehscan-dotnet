@@ -87,6 +87,20 @@ internal sealed class ConditionalAvailability
 
     public Availability At(int start, int end)
     {
+        int region = Containing(start, end);
+        return region < 0 ? Always : regions[region].Value;
+    }
+
+    // Two independent #else directives have the same display label but different conditions.
+    public bool Covers(AstGrep.SyntaxNode fact, AstGrep.SyntaxNode call)
+    {
+        int region = Containing(fact.Start, fact.End);
+        if (region < 0 || regions[region].Value.State == "always") return true;
+        return regions[region].Value.State != "excluded" && region == Containing(call.Start, call.End);
+    }
+
+    private int Containing(int start, int end)
+    {
         int lo = 0, hi = regions.Count;
         while (lo < hi)
         {
@@ -95,7 +109,7 @@ internal sealed class ConditionalAvailability
             else hi = mid;
         }
         for (int i = lo - 1; i >= 0; i = regions[i].Parent)
-            if (end <= regions[i].End) return regions[i].Value;
-        return Always;
+            if (end <= regions[i].End) return i;
+        return -1;
     }
 }

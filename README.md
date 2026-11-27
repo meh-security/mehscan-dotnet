@@ -24,6 +24,28 @@ dotnet publish Mehscan -c Release -r linux-x64 -p:PublishAot=true -p:CppCompiler
 
 Keep the native syntax library beside the executable. The CMake build targets the host architecture. Linux x64 is the verified platform.
 
+## Repository investigation
+
+| Command | Result |
+| --- | --- |
+| `investigate provenance ROOT` | Shows literal package entry points and script references, source-map relationships, and generated or distribution headers. Each candidate records the file and SHA-256 of the bytes used. Accepts `--path-prefix`, `--inventory DIR`, `--limit`, and `--journal`. |
+| `investigate rust-advisories ROOT --database DIR` | Compares stable crates.io versions in `Cargo.lock` against a local RustSec database. Reports affected versions, patched and unaffected ranges, affected functions and targets, and input hashes. Diagnostics identify incomplete version checks. Accepts `--include-informational false` and `--output FILE`. |
+| `investigate native-call-sites ROOT --callee NAME` | Lists C and C++ call expressions with the requested terminal spelling, their arguments, enclosing symbol, and expression context. Recovered files are identified in the response. Accepts `--path`, `--limit`, and `--journal`. |
+
+Provenance inspects up to 8 KiB per source header and 2 MiB per package manifest or source map. It resolves references against discovered repository files. Package scripts are read as text. Advisory matching uses the supplied database snapshot and leaves runtime applicability for review.
+
+## Working with saved reviews
+
+The CLI can read review requests and compare runs produced by v0.19.0.
+
+```sh
+mehscan investigate review-bundle-list --bundle request.json
+mehscan investigate review-response-schema --bundle request.json --output response.schema.json
+mehscan investigate review-bundle-diff --before previous-run --after current-run
+```
+
+The response schema binds the fingerprint, result count, review IDs and selected anchors to the request. The diff checks each manifest against its request files, compares historical review payloads, and reports whether content, bundle membership, layout or the shared review contract changed. Bundle generation, response adjudication and final reporting are tracked separately in the migration plan.
+
 ## Ruby evidence and direct Rails paths
 
 Run `mehscan scan . --format evidence` on a Ruby project. The scanner parses each selected Ruby file once and indexes class declarations, ancestors and method overrides before binding operations. It reads the application source directly.
@@ -93,10 +115,10 @@ The reference is [meh-security/mehscan v0.19.0](https://github.com/meh-security/
 | --- | --- | --- |
 | Parsing and structural matching | ast-grep 0.45.1, thirteen scanner language modes, mixed PHP, context selectors and metavariable captures | Managed pattern compilation and matching over the same pinned Tree-sitter sources |
 | File outlines | 195 bundled item and member extractors for the scanner languages, with field relationships, predicates and signature transforms | Managed execution of the existing YAML extractors |
-| Source navigation | Repository discovery, bounded reads and searches, portable locations and JSON query journals | Source, structural, outline, symbol, imports, enclosing-at, references and paths |
+| Source navigation | Repository discovery, bounded reads and searches, portable locations and JSON query journals | Source, structural, outline, symbol, imports, enclosing-at, references, paths, native call sites, provenance and offline RustSec version checks |
 | Declarative detection | 432 rules across 50 YAML catalogs. 415 rules supply 2,219 structural patterns. The other 17 require captures from native analysis passes | Compiles the shipped patterns for the languages present and emits raw matches with semantic capture names |
 | Security evidence and candidate admission | Language-specific checks resolve APIs, operands, guards and configuration. Procedural passes add evidence. 51 relation contracts contribute to bounded security paths | All 15 built-in Ruby rules emit scoped evidence and link direct Rails operands. Six C/C++ call rules and two local buffer validation rules emit scoped evidence. The reference provides additional semantic passes, paths, candidate JSON and candidate SARIF |
-| Review and reporting | Investigation bundles and identity, review state, Turso memory, project workflows, final reports, benchmark and evaluation commands | Rust owns these commands and their persisted formats |
+| Review and reporting | Investigation bundles and identity, review state, Turso memory, project workflows, final reports, benchmark and evaluation commands | C# reads request IDs, emits response schemas and compares saved runs. Review execution, resumption and final reports remain in the reference CLI |
 
 ## Output and performance
 

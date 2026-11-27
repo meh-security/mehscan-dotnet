@@ -19,6 +19,11 @@ internal static class Symbols
         var language = file.Language ?? throw new InvalidDataException($"{file.Relative} is text-only and has no structural outline");
         var tree = new SyntaxTree(language, source.Bytes);
         if (ParseErrors.HasUnsupported(tree)) throw new InvalidDataException($"could not build outline for {file.Relative}: parser produced ERROR or missing nodes");
+        return new(file.Relative, language.ToString().ToLowerInvariant(), FromTree(tree, source));
+    }
+
+    internal static List<Symbol> FromTree(SyntaxTree tree, SourceText source)
+    {
         List<Symbol> symbols = [];
         foreach (var entry in Outline.Extract(tree))
         {
@@ -26,7 +31,7 @@ internal static class Symbols
             symbols.Add(new(entry.Name, entry.SymbolType, entry.Signature, tree.KindName(entry.Node),
                 source.Locate(node.Start, node.End), entry.Parent, entry.IsImport, entry.IsExported, entry.IsPublic));
         }
-        return new(file.Relative, language.ToString().ToLowerInvariant(), symbols);
+        return symbols;
     }
 
     public static Query<FileOutline> File(Repository repo, string path)

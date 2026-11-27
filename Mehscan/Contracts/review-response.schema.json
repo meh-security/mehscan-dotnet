@@ -1,0 +1,420 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "bundle_fingerprint",
+    "results"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.3"
+    },
+    "bundle_fingerprint": {
+      "type": "string"
+    },
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "review_id",
+          "selected_anchor_id",
+          "decision",
+          "confidence",
+          "summary",
+          "diagnosis",
+          "checks",
+          "investigation"
+        ],
+        "properties": {
+          "review_id": {
+            "type": "string"
+          },
+          "selected_anchor_id": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "issue",
+              "not_issue",
+              "needs_review"
+            ]
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 450
+          },
+          "diagnosis": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "title",
+                  "cwes",
+                  "severity",
+                  "impact",
+                  "remediation"
+                ],
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "cwes": {
+                    "type": "array",
+                    "maxItems": 5,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^CWE-[1-9][0-9]{0,5}$"
+                    }
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "unknown",
+                      "note",
+                      "low",
+                      "medium",
+                      "high",
+                      "critical"
+                    ]
+                  },
+                  "impact": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "remediation": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  }
+                }
+              }
+            ]
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "investigation": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "decisive_artifacts",
+              "journal_summary",
+              "citations",
+              "reviewer_inferences",
+              "reviewer_origin_leads",
+              "blockers"
+            ],
+            "properties": {
+              "decisive_artifacts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "artifact_id",
+                    "location",
+                    "excerpt"
+                  ],
+                  "properties": {
+                    "artifact_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "location": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "path",
+                        "start",
+                        "end"
+                      ],
+                      "properties": {
+                        "path": {
+                          "type": "string"
+                        },
+                        "start": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "line",
+                            "column",
+                            "byte_offset"
+                          ],
+                          "properties": {
+                            "line": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "column": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "byte_offset": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          }
+                        },
+                        "end": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "line",
+                            "column",
+                            "byte_offset"
+                          ],
+                          "properties": {
+                            "line": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "column": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "byte_offset": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "excerpt": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000
+                    }
+                  }
+                }
+              },
+              "journal_summary": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "file",
+                      "query_count",
+                      "failed_count",
+                      "empty_count",
+                      "truncated_count",
+                      "elapsed_ms"
+                    ],
+                    "properties": {
+                      "file": {
+                        "type": "string"
+                      },
+                      "query_count": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "failed_count": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "empty_count": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "truncated_count": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "elapsed_ms": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                ]
+              },
+              "citations": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "artifact_id",
+                    "claim"
+                  ],
+                  "properties": {
+                    "artifact_id": {
+                      "type": "string"
+                    },
+                    "claim": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    }
+                  }
+                }
+              },
+              "reviewer_inferences": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "claim",
+                    "artifact_ids"
+                  ],
+                  "properties": {
+                    "claim": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "artifact_ids": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              },
+              "reviewer_origin_leads": {
+                "type": "array",
+                "maxItems": 3,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "question",
+                    "security_relevance",
+                    "distinct_from_review",
+                    "location",
+                    "artifact_ids"
+                  ],
+                  "properties": {
+                    "question": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "security_relevance": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "distinct_from_review": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "location": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "path",
+                        "start",
+                        "end"
+                      ],
+                      "properties": {
+                        "path": {
+                          "type": "string"
+                        },
+                        "start": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "line",
+                            "column",
+                            "byte_offset"
+                          ],
+                          "properties": {
+                            "line": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "column": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "byte_offset": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          }
+                        },
+                        "end": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "line",
+                            "column",
+                            "byte_offset"
+                          ],
+                          "properties": {
+                            "line": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "column": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "byte_offset": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "artifact_ids": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 32,
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Up to four ordinary references, or bounded fragments covering one exact contiguous source range; geometric and byte limits are checked by the engine."
+                    }
+                  }
+                }
+              },
+              "blockers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

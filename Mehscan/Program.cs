@@ -14,12 +14,19 @@ internal static class Program
                      [--target REV] [--merge-base]
         mehscan investigate structural [ROOT] --language LANG --pattern PATTERN [--path FILE] [--limit N]
         mehscan investigate outline [ROOT] --path FILE
+        mehscan investigate native-call-sites [ROOT] --callee NAME [--path FILE] [--limit N]
         mehscan investigate enclosing-at [ROOT] --path FILE --line N
         mehscan investigate symbol [ROOT] --name NAME [--path FILE | --path-prefix DIR] [--limit N]
         mehscan investigate references [ROOT] --symbol NAME [--path FILE | --path-prefix DIR] [--limit N] [--summary true|false]
+        mehscan investigate rust-advisories [ROOT] --database DIR [--include-informational true|false] [--output FILE]
+        mehscan investigate provenance [ROOT] [--inventory DIR] [--path-prefix PATH] [--limit N]
         mehscan investigate paths [ROOT] --name TEXT [--limit N]
         mehscan investigate imports [ROOT] --name NAME [--limit N]
         mehscan investigate source [ROOT] --path FILE --start-line N --end-line N
+
+        mehscan investigate review-bundle-list --bundle FILE
+        mehscan investigate review-response-schema --bundle FILE [--output FILE]
+        mehscan investigate review-bundle-diff --before DIR --after DIR
 
         Source queries accept --journal FILE.
         scan --format evidence emits Ruby operations and direct Rails paths, C/C++ calls and validations, and per-file coverage.
@@ -37,7 +44,7 @@ internal static class Program
             return 0;
         }
         catch (Exception e) when (e is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException
-            or InsufficientExecutionStackException)
+            or JsonException or InsufficientExecutionStackException)
         {
             Console.Error.WriteLine($"error: {e.Message}");
             return 2;
@@ -59,6 +66,12 @@ internal static class Program
         {
             "scan" => ["--format", "--include-tests", "--jobs", "--changed-from", "--files-from", "--diff-mode", "--target", "--merge-base"],
             "source" => ["--path", "--start-line", "--end-line"],
+            "review-bundle-list" => ["--bundle"],
+            "review-response-schema" => ["--bundle", "--output"],
+            "review-bundle-diff" => ["--before", "--after"],
+            "native-call-sites" => ["--callee", "--path", "--limit"],
+            "rust-advisories" => ["--database", "--include-informational", "--output"],
+            "provenance" => ["--inventory", "--path-prefix", "--limit"],
             "outline" => ["--path"],
             "enclosing-at" => ["--path", "--line"],
             "imports" or "paths" => ["--name", "--limit"],
@@ -72,7 +85,7 @@ internal static class Program
             string arg = args[i];
             if (arg is "--help" or "-h") { Console.WriteLine(Help); return; }
             if (!arg.StartsWith('-') && root == null) { root = arg; continue; }
-            if (!allowed.Contains(arg) && (scan || arg != "--journal")) throw new ArgumentException($"Unexpected argument {arg}");
+            if (!allowed.Contains(arg) && (scan || command is "rust-advisories" or "review-bundle-list" or "review-response-schema" or "review-bundle-diff" || arg != "--journal")) throw new ArgumentException($"Unexpected argument {arg}");
             if (arg is "--include-tests" or "--merge-base") options.Add(arg, "true");
             else if (++i < args.Length) options.Add(arg, args[i]);
             else throw new ArgumentException($"Missing value for {arg}");
@@ -97,6 +110,21 @@ internal static class Program
             Write(value, info);
         }
 
+        if (command == "review-bundle-list")
+        {
+            Write(ReviewBundles.List(Required("--bundle")), OutputContext.Default.BundleList);
+            return;
+        }
+        if (command == "review-bundle-diff")
+        {
+            Write(ReviewBundles.Diff(Required("--before"), Required("--after")), OutputContext.Default.BundleDiff);
+            return;
+        }
+        if (command == "review-response-schema")
+        {
+            WriteResult(ReviewBundles.ResponseSchema(Required("--bundle")), OutputContext.Default.JsonObject, options.GetValueOrDefault("--output"));
+            return;
+        }
         var repo = new Repository(root);
         if (scan)
         {
@@ -125,6 +153,19 @@ internal static class Program
                 Console.WriteLine($"{result.Files.Sum(f => f.Matches.Count)} declarative pattern matches across {result.Files.Length} selected files");
             }
         }
+        else if (command == "rust-advisories")
+        {
+            if (!bool.TryParse(options.GetValueOrDefault("--include-informational", "true"), out bool include))
+                throw new ArgumentException("--include-informational requires true or false");
+            var result = Advisories.Inspect(repo.Root, Required("--database"), include);
+            WriteResult(result, OutputContext.Default.AdvisoryReport, options.GetValueOrDefault("--output"));
+        }
+        else if (command == "native-call-sites")
+            Emit(() => NativeCallSites.Find(repo, Required("--callee"), options.GetValueOrDefault("--path"), Number("--limit", 200)),
+                OutputContext.Default.QueryNativeCallResults);
+        else if (command == "provenance")
+            Emit(() => CodeProvenance.Inspect(repo, options.GetValueOrDefault("--path-prefix"), Number("--limit", 200),
+                options.GetValueOrDefault("--inventory")), OutputContext.Default.ProvenanceReport);
         else if (command == "paths")
             Emit(() => TextQueries.Paths(repo, Required("--name"), Number("--limit", 200)), OutputContext.Default.QueryListString);
         else if (command == "references")
@@ -150,6 +191,12 @@ internal static class Program
                 Required("--pattern"), Number("--limit", 200)), OutputContext.Default.QueryListSourceMatch);
     }
 
+    private static void WriteResult<T>(T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> info, string? path)
+    {
+        if (path == null) Write(value, info);
+        else File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(value, info));
+    }
+
     private static void Write<T>(T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> info)
     {
         using var stdout = Console.OpenStandardOutput();
@@ -173,6 +220,12 @@ internal static class Program
 [JsonSerializable(typeof(Query<List<SourceMatch>>))]
 [JsonSerializable(typeof(Query<SourceMatch>))]
 [JsonSerializable(typeof(MatchReport))]
+[JsonSerializable(typeof(ProvenanceReport))]
+[JsonSerializable(typeof(AdvisoryReport))]
+[JsonSerializable(typeof(BundleList))]
+[JsonSerializable(typeof(BundleDiff))]
+[JsonSerializable(typeof(System.Text.Json.Nodes.JsonObject))]
+[JsonSerializable(typeof(Query<NativeCallResults>))]
 [JsonSerializable(typeof(EvidenceReport))]
 [JsonSerializable(typeof(CompilationCommand[]))]
 [JsonSerializable(typeof(Query<List<string>>))]

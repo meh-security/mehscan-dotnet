@@ -10,7 +10,9 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="YamlDotNet" Version="18.1.0" />
+    <PackageReference Include="Tomlyn" Version="2.11.1" />
     <EmbeddedResource Include="../rules/code/**/*.yml" LogicalName="rules/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Contracts/review-response.schema.json" LogicalName="review-response.schema.json" />
     <ProjectReference Include="../AstGrep/AstGrep.csproj" />
     <None Include="../LICENSE;../THIRD-PARTY-NOTICES.txt" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="$(NativeDir)/install/$(SyntaxLibrary)" Link="$(SyntaxLibrary)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

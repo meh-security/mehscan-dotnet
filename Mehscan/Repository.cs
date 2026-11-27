@@ -43,7 +43,24 @@ internal sealed class Repository
         return files;
     }
 
-    private void Walk(string dir, string prefix, List<IgnoreFile> inherited, List<SourceFile> files, string? selected, bool includeTests, bool listLinks)
+    internal List<SourceFile> DiscoverTextScope(string? selection, List<string> excluded)
+    {
+        if (!Directory.Exists(Root)) throw new ArgumentException("provenance requires a repository directory");
+        selection = selection?.Replace('\\', '/');
+        if (selection != null)
+        {
+            if (Path.IsPathRooted(selection) || selection.Contains(':') || selection.Split('/').Contains(".."))
+                throw new ArgumentException("Query path must stay inside the scan root");
+            selection = string.Join('/', selection.Split('/').Where(part => part is not ("" or ".")));
+        }
+        var files = new List<SourceFile>();
+        Walk(Root, "", [], files, string.IsNullOrEmpty(selection) ? null : selection, true, false, excluded);
+        files.Sort((a, b) => ChangedSnapshot.PathOrder.Compare(a.Relative, b.Relative));
+        excluded.Sort(ChangedSnapshot.PathOrder);
+        return files;
+    }
+
+    private void Walk(string dir, string prefix, List<IgnoreFile> inherited, List<SourceFile> files, string? selected, bool includeTests, bool listLinks, List<string>? excluded = null)
     {
         var ignores = new List<IgnoreFile>(inherited);
         if (dir == Root && IsPlainDirectory(Path.Combine(dir, ".git")) && IsPlainDirectory(Path.Combine(dir, ".git/info")))
@@ -62,8 +79,9 @@ internal sealed class Repository
             string relative = prefix + entry.Name;
             bool directory = entry.Attributes.HasFlag(FileAttributes.Directory);
             if (entry.Name.Equals(".git", StringComparison.OrdinalIgnoreCase)) continue;
-            if (selected != null && selected != relative && !(directory && selected.StartsWith(relative + "/", StringComparison.Ordinal))) continue;
-            if (directory && IsExcludedDirectory(relative, entry.Name)) continue;
+            bool Selected() => selected == null || selected == relative ||
+                directory && selected.StartsWith(relative + "/", StringComparison.Ordinal);
+            if (excluded == null && (!Selected() || directory && IsExcludedDirectory(relative, entry.Name))) continue;
             int priority = -1;
             bool ignored = false;
             foreach (var ignore in ignores)
@@ -74,13 +92,23 @@ internal sealed class Repository
                     if (rule.Matches(local, directory)) { ignored = !rule.Negate; priority = ignore.Priority; }
             }
             if (ignored) continue;
+            if (excluded != null)
+            {
+                if (directory && !entry.Attributes.HasFlag(FileAttributes.ReparsePoint) && IsExcludedDirectory(relative, entry.Name))
+                {
+                    excluded.Add(relative + "/");
+                    continue;
+                }
+                if (!Selected()) continue;
+            }
             if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
             {
                 if (listLinks) files.Add(new(entry.FullName, relative, null));
                 continue;
             }
-            if (directory) Walk(entry.FullName, relative + "/", ignores, files, selected == relative ? null : selected, includeTests, listLinks);
-            else Admit(entry.FullName, relative, includeTests, files);
+            if (directory) Walk(entry.FullName, relative + "/", ignores, files, selected == relative ? null : selected, includeTests, listLinks, excluded);
+            else if (excluded == null) Admit(entry.FullName, relative, includeTests, files);
+            else if (ChangedPaths.Kind(entry.FullName) == PathKind.File) files.Add(new(entry.FullName, relative, null));
         }
     }
 

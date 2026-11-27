@@ -9,7 +9,7 @@ internal static class Program
     const string Help = """
         mehscan (.NET 11 port)
 
-        mehscan scan [ROOT] [--format text|matches] [--include-tests] [--jobs N]
+        mehscan scan [ROOT] [--format text|matches|evidence] [--include-tests] [--jobs N]
                      [--changed-from REV | --files-from FILE] [--diff-mode full|impact|files]
                      [--target REV] [--merge-base]
         mehscan investigate structural [ROOT] --language LANG --pattern PATTERN [--path FILE] [--limit N]
@@ -22,7 +22,7 @@ internal static class Program
         mehscan investigate source [ROOT] --path FILE --start-line N --end-line N
 
         Source queries accept --journal FILE.
-        scan reports raw declarative rule matches. The Rust CLI provides the semantic scan and review reports.
+        scan --format evidence emits C and C++ buffer writes, external inputs, format-string calls and per-file coverage.
         """;
 
     static int Main(string[] args)
@@ -101,8 +101,16 @@ internal static class Program
         if (scan)
         {
             var format = options.GetValueOrDefault("--format", "text");
-            if (format is not ("text" or "matches")) throw new ArgumentException("The C# scanner supports text and matches output");
-            var result = Scanner.Run(repo, options.ContainsKey("--include-tests"), Number("--jobs", Environment.ProcessorCount), ChangeRequest.Read(repo, options));
+            if (format is not ("text" or "matches" or "evidence")) throw new ArgumentException("--format must be text, matches, or evidence");
+            bool includeTests = options.ContainsKey("--include-tests");
+            int jobs = Number("--jobs", Environment.ProcessorCount);
+            var changes = ChangeRequest.Read(repo, options);
+            if (format == "evidence")
+            {
+                Write(Scanner.Evidence(repo, includeTests, jobs, changes), OutputContext.Default.EvidenceReport);
+                return;
+            }
+            var result = Scanner.Run(repo, includeTests, jobs, changes);
             if (format == "matches") Write(result, OutputContext.Default.MatchReport);
             else
             {
@@ -165,6 +173,7 @@ internal static class Program
 [JsonSerializable(typeof(Query<List<SourceMatch>>))]
 [JsonSerializable(typeof(Query<SourceMatch>))]
 [JsonSerializable(typeof(MatchReport))]
+[JsonSerializable(typeof(EvidenceReport))]
 [JsonSerializable(typeof(CompilationCommand[]))]
 [JsonSerializable(typeof(Query<List<string>>))]
 [JsonSerializable(typeof(Query<List<ReferenceGroup>>))]

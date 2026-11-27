@@ -116,14 +116,20 @@ public sealed partial class Pattern
             return (pattern.RootKind == null || pattern.RootKind == tree[index].Kind) && Match(pattern.root, index);
         }
 
-        public CaptureRange? Capture(string variable)
+        public CaptureRange? Capture(string variable) => CaptureRangeFor(variable, firstOnly: false);
+
+        // Rule evidence binds a variadic operand to its first matched node.
+        public CaptureRange? CaptureFirst(string variable) => CaptureRangeFor(variable, firstOnly: true);
+
+        private CaptureRange? CaptureRangeFor(string variable, bool firstOnly)
         {
             if (!pattern.slots.TryGetValue(variable, out var slot) &&
                 !pattern.slots.TryGetValue("$$$" + variable, out slot)) return null;
             var (first, end, bound) = bindings[slot];
             if (!bound || first == end) return null;
             int last = first;
-            while (tree[last].Next < end) last = tree[last].Next;
+            if (!firstOnly)
+                while (tree[last].Next < end) last = tree[last].Next;
             return new(tree[first].Start, tree[last].End);
         }
 

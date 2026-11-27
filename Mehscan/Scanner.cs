@@ -3,25 +3,42 @@ using AstGrep;
 namespace Mehscan;
 
 internal sealed record RuleMatch(string RuleId, Location Location, Dictionary<string, SourceMatch> Captures);
-internal sealed record FileMatches(string Path, string Language, string Status, List<RuleMatch> Matches, string? Detail = null);
-internal sealed record MatchReport(string Root, string Analysis, FileMatches[] Files, ImpactScope? ImpactScope);
+internal sealed record FileMatches<T>(string Path, string Language, string Status, List<T> Matches, string? Detail = null);
+internal sealed record MatchReport(string Root, string Analysis, FileMatches<RuleMatch>[] Files, ImpactScope? ImpactScope);
 
 internal static class Scanner
 {
-    private static bool Overlaps(ChangedRange[] ranges, Location location)
+    internal readonly record struct Hit(RulePattern Rule, Pattern.Matcher Matcher, int Node, Location Location)
     {
-        // Git emits sorted, non-overlapping hunks. Find the first range ending on or after the match.
-        int lo = 0, hi = ranges.Length;
-        while (lo < hi)
+        public Dictionary<string, SourceMatch> Captures(SourceText source, bool preview)
         {
-            int mid = lo + ((hi - lo) / 2);
-            if (ranges[mid].End < location.Start.Line) lo = mid + 1;
-            else hi = mid;
+            var captures = new Dictionary<string, SourceMatch>(StringComparer.Ordinal);
+            foreach (var (role, variable) in Rule.Captures)
+                if ((preview ? Matcher.Capture(variable) : Matcher.CaptureFirst(variable)) is {} range)
+                    captures.Add(role, source.Match(range.Start, range.End, preview));
+            return captures;
         }
-        return lo < ranges.Length && ranges[lo].Start <= location.End.Line;
     }
 
     public static MatchReport Run(Repository repo, bool includeTests, int jobs, ChangeRequest? request)
+    {
+        var (files, scope) = Scan<RuleMatch>(repo, includeTests, jobs, request, false, (file, source, tree, hits, output) =>
+        {
+            foreach (var hit in hits) output.Add(new(hit.Rule.Definition.Id, hit.Location, hit.Captures(source, true)));
+        });
+        return new(".", "declarative_pattern_matches", files, scope);
+    }
+
+    public static EvidenceReport Evidence(Repository repo, bool includeTests, int jobs, ChangeRequest? request)
+    {
+        var (files, scope) = Scan<CallEvidence>(repo, includeTests, jobs, request, true, NativeEvidence.Collect);
+        return new("mehscan.native-call-evidence/v1", ".", NativeEvidence.RuleIds,
+            files.Select(f => new EvidenceCoverage(f.Path, f.Language, f.Status, f.Matches.Count, f.Detail)).ToArray(),
+            files.SelectMany(f => f.Matches).ToArray(), scope);
+    }
+
+    private static (FileMatches<T>[], ImpactScope?) Scan<T>(Repository repo, bool includeTests, int jobs, ChangeRequest? request,
+        bool nativeEvidence, Action<SourceFile, SourceText, SyntaxTree, IEnumerable<Hit>, List<T>> collect)
     {
         var files = repo.Discover(includeTests: includeTests).Where(f => f.Language.HasValue).ToArray();
         var scope = request?.Plan(files);
@@ -32,58 +49,75 @@ internal static class Scanner
         }
         var changed = scope?.ResultPolicy == "changed_locations"
             ? scope.ChangedFiles.ToDictionary(f => f.Path, StringComparer.Ordinal) : null;
-        var catalog = RuleCatalog.Compile(files.Select(f => f.Language!.Value).ToHashSet());
-        var reports = new FileMatches[files.Length];
+        var languages = files.Select(f => f.Language!.Value).Where(l => !nativeEvidence || l is Language.C or Language.Cpp);
+        var catalog = RuleCatalog.Compile(languages.ToHashSet(), nativeEvidence);
+        var reports = new FileMatches<T>[files.Length];
         Parallel.For(0, files.Length, new ParallelOptions { MaxDegreeOfParallelism = jobs }, i =>
         {
             var file = files[i];
             var language = file.Language!.Value;
-            var change = changed?.GetValueOrDefault(file.Relative);
-            bool showFile = changed == null || change != null;
-            List<RuleMatch> hits = [];
             string label = language.ToString().ToLowerInvariant();
+            List<T> output = [];
+            if (!catalog.TryGetValue(language, out var rules))
+            {
+                reports[i] = new(file.Relative, label, "no_evidence_pass", output);
+                return;
+            }
             try
             {
                 var source = new SourceText(file);
                 var tree = new SyntaxTree(language, source.Bytes);
                 if (ParseErrors.HasUnsupported(tree))
                 {
-                    reports[i] = new(file.Relative, label, "parse_failed", hits);
+                    reports[i] = new(file.Relative, label, "parse_failed", output);
                     return;
                 }
-                var byKind = catalog[language].Where(r => r.Pattern.CanOccurIn(source.Bytes))
-                    .ToLookup(r => r.Pattern.RootKind ?? ushort.MaxValue, r => (Rule: r, Matcher: r.Pattern.ForTree(tree)));
-                var seen = new HashSet<(string, int, int)>();
-                for (int n = 0; n < tree.Count; n++)
-                {
-                    var node = tree[n];
-                    Collect(byKind[node.Kind], n);
-                    if (node.Kind != ushort.MaxValue) Collect(byKind[ushort.MaxValue], n);
-                }
-
-                void Collect(IEnumerable<(RulePattern Rule, Pattern.Matcher Matcher)> patterns, int index)
-                {
-                    foreach (var (rule, matcher) in patterns)
-                    {
-                        var node = tree[index];
-                        if (!matcher.Matches(index) || !seen.Add((rule.Id, node.Start, node.End))) continue;
-                        if (!showFile) continue;
-                        var location = source.Locate(node.Start, node.End);
-                        if (change?.ChangedLines is {} lines && !Overlaps(lines, location)) continue;
-                        var captures = new Dictionary<string, SourceMatch>(StringComparer.Ordinal);
-                        foreach (var (role, variable) in rule.Captures)
-                            if (matcher.Capture(variable) is {} range)
-                                captures.Add(role, source.Match(range.Start, range.End));
-                        hits.Add(new(rule.Id, location, captures));
-                    }
-                }
-                reports[i] = new(file.Relative, label, catalog[language].Count == 0 ? "no_declarative_rules" : "scanned", hits);
+                var change = changed?.GetValueOrDefault(file.Relative);
+                collect(file, source, tree, Matches(tree, source, rules, changed == null || change != null, change?.ChangedLines), output);
+                reports[i] = new(file.Relative, label, rules.Count == 0 ? "no_declarative_rules" : "scanned", output);
             }
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
             {
-                reports[i] = new(file.Relative, label, "unreadable", hits, e.Message);
+                reports[i] = new(file.Relative, label, "unreadable", [], e.Message);
             }
         });
-        return new(".", "declarative_pattern_matches", reports, scope);
+        return (reports, scope);
+    }
+
+    // A matcher's capture bindings are valid until the iterator advances.
+    private static IEnumerable<Hit> Matches(SyntaxTree tree, SourceText source, List<RulePattern> rules, bool showFile, ChangedRange[]? lines)
+    {
+        var patterns = rules.Where(r => r.Pattern.CanOccurIn(source.Bytes))
+            .ToLookup(r => r.Pattern.RootKind ?? ushort.MaxValue, r => (Rule: r, Matcher: r.Pattern.ForTree(tree)));
+        var seen = new HashSet<(string, int, int)>();
+        for (int n = 0; n < tree.Count; n++)
+        {
+            var node = tree[n];
+            foreach (var item in patterns[node.Kind])
+                if (Match(item.Rule, item.Matcher, n) is {} hit) yield return hit;
+            if (node.Kind != ushort.MaxValue)
+                foreach (var item in patterns[ushort.MaxValue])
+                    if (Match(item.Rule, item.Matcher, n) is {} hit) yield return hit;
+        }
+        Hit? Match(RulePattern rule, Pattern.Matcher matcher, int n)
+        {
+            var node = tree[n];
+            if (!matcher.Matches(n) || !seen.Add((rule.Definition.Id, node.Start, node.End))) return null;
+            if (!showFile) return null;
+            var location = source.Locate(node.Start, node.End);
+            return lines == null || Overlaps(lines, location) ? new(rule, matcher, n, location) : null;
+        }
+    }
+
+    private static bool Overlaps(ChangedRange[] ranges, Location location)
+    {
+        int lo = 0, hi = ranges.Length;
+        while (lo < hi)
+        {
+            int mid = lo + ((hi - lo) / 2);
+            if (ranges[mid].End < location.Start.Line) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo < ranges.Length && ranges[lo].Start <= location.End.Line;
     }
 }

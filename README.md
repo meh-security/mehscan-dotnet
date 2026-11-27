@@ -1,6 +1,6 @@
 # Mehscan for .NET 11
 
-Mehscan's C# CLI runs structural queries and declarative rule scans, including scans scoped to Git changes or a file list. The ast-grep matcher is managed C#. Tree-sitter and its generated grammars are C. The migration plan tracks the remaining work through release cutover. [Migration plan](MIGRATION.md)
+Mehscan's C# CLI runs structural queries, declarative rule scans, and C/C++ call evidence scans. Each scan supports Git changes or a file list. The ast-grep matcher is managed C#. Tree-sitter and its generated grammars are C. The migration plan tracks the remaining work through release cutover. [Migration plan](MIGRATION.md)
 
 ## Build and run
 
@@ -23,6 +23,25 @@ dotnet publish Mehscan -c Release -r linux-x64 -p:PublishAot=true -p:CppCompiler
 ```
 
 Keep the native syntax library beside the executable. The CMake build targets the host architecture. Linux x64 is the verified platform.
+
+## C and C++ call evidence
+
+```sh
+mehscan scan . --format evidence
+mehscan scan . --changed-from HEAD --format evidence
+```
+
+The `mehscan.native-call-evidence/v1` JSON report lists the six implemented rules and their observations. Each observation carries its stable v0.19.0 evidence ID, rule metadata, enclosing function when available, call location, and the full source text and range of each declared operand.
+
+| Capability | What the scanner records |
+| --- | --- |
+| `buffer_write` | Calls to `memcpy`, `memmove`, `strcpy`, `strcat`, `strncpy` and `strncat` at the expected arity, with destination, source and optional size |
+| `external_input` | The catalog's `getenv`, `read`, `recv`, `recvfrom` and `fread` calls and their input operands |
+| `format_string_output` | The catalog's printf-family and syslog calls, including the format operand and the first matched variadic operand when present |
+
+For buffer writes, `callee.resolution` is `file_local` when the translation-unit lookup recognizes the API. The lookup handles qualification, namespace aliases, using declarations, and immutable function-pointer aliases. A shadowed or macro-defined bare name can still produce a `spelling_only` observation, as in v0.19.0. External-input and format-string rules also use `spelling_only` because their catalogs match literal call syntax. `availability` records literal and conditional preprocessor branches, including excluded branches.
+
+The `coverage` array gives a status and emitted count for each selected language file. A scanned C/C++ file with zero observations is distinct from an unreadable file, a parse failure, or a language with `no_evidence_pass`. This report covers call admission and operands. Capacity proofs, control-flow reachability, related evidence and candidate reports remain later stages of the migration.
 
 ## Scanning changes
 
@@ -52,12 +71,12 @@ The reference is [meh-security/mehscan v0.19.0](https://github.com/meh-security/
 | File outlines | 195 bundled item and member extractors for the scanner languages, with field relationships, predicates and signature transforms | Managed execution of the existing YAML extractors |
 | Source navigation | Repository discovery, bounded reads and searches, portable locations and JSON query journals | Source, structural, outline, symbol, imports, enclosing-at, references and paths |
 | Declarative detection | 432 rules across 50 YAML catalogs. 415 rules supply 2,219 structural patterns. The other 17 require captures from native analysis passes | Compiles the shipped patterns for the languages present and emits raw matches with semantic capture names |
-| Security evidence and candidate admission | Language-specific checks resolve APIs, operands, guards and configuration. Procedural passes add evidence. 51 relation contracts contribute to bounded security paths | Rust owns semantic evidence, paths, candidate JSON and candidate SARIF |
+| Security evidence and candidate admission | Language-specific checks resolve APIs, operands, guards and configuration. Procedural passes add evidence. 51 relation contracts contribute to bounded security paths | Six C/C++ call rules emit scoped evidence. The reference provides additional semantic passes, paths, candidate JSON and candidate SARIF |
 | Review and reporting | Investigation bundles and identity, review state, Turso memory, project workflows, final reports, benchmark and evaluation commands | Rust owns these commands and their persisted formats |
 
 ## Output and performance
 
-`scan --format matches` emits one entry per selected source file. Each raw match contains the rule ID, repository-relative location, and declared captures. Files with syntax or read failures carry an explicit status. Ruby currently has procedural detectors in Rust and receives the status `no_declarative_rules` here. A broad pattern such as a two-argument C call can match ordinary application functions. The Rust admission pass resolves the callee before producing buffer-write evidence. Use the Rust CLI for vulnerability candidates and triaged findings during migration.
+`scan --format matches` emits one entry per selected source file. Each raw match contains the rule ID, repository-relative location, and declared captures. Files with syntax or read failures carry an explicit status. Ruby currently has procedural detectors in Rust and receives the status `no_declarative_rules` here. A broad pattern such as a two-argument C call can match ordinary application functions. The C# evidence pass checks the callee and arity before emitting buffer-write observations. Use the Rust CLI for vulnerability candidates and triaged findings during migration.
 
 The managed matcher indexes a tree in depth-first order and works on UTF-8 byte spans. A scan shares compiled patterns between file workers, filters by required literal and syntax kind, and emits results in path order. Locations use byte offsets and one-based Unicode scalar columns. ASCII positions use byte distances directly. Non-ASCII files use indexed continuation-byte counts. Source-generated JSON serialization supports both JIT and Native AOT builds.
 

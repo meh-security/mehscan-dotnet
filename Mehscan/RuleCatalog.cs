@@ -4,17 +4,19 @@ using YamlDotNet.RepresentationModel;
 
 namespace Mehscan;
 
-internal sealed record RulePattern(string Id, Pattern Pattern, Dictionary<string, string> Captures);
+internal sealed record RuleDefinition(string Id, string Kind, string Capability, string Confidence, int Version, string[] Cwe);
+internal sealed record RulePattern(RuleDefinition Definition, Pattern Pattern, Dictionary<string, string> Captures);
 
 internal static class RuleCatalog
 {
-    public static Dictionary<Language, List<RulePattern>> Compile(HashSet<Language> requested)
+    public static Dictionary<Language, List<RulePattern>> Compile(HashSet<Language> requested, bool nativeEvidence)
     {
         var rules = requested.ToDictionary(language => language, _ => new List<RulePattern>());
         if (requested.Count == 0) return rules;
         Assembly assembly = typeof(RuleCatalog).Assembly;
         foreach (string name in assembly.GetManifestResourceNames().Where(n => n.StartsWith("rules/", StringComparison.Ordinal)).Order(StringComparer.Ordinal))
         {
+            if (nativeEvidence && !NativeEvidence.SupportsCatalog(name)) continue;
             using var stream = assembly.GetManifestResourceStream(name)!;
             using var reader = new StreamReader(stream);
             var yaml = new YamlStream();
@@ -26,6 +28,11 @@ internal static class RuleCatalog
                 var match = (YamlMappingNode)rule["match"];
                 if (match.Children.ContainsKey("native_captures")) continue;
                 string id = rule["id"].ToString();
+                if (nativeEvidence && !NativeEvidence.SupportsRule(id)) continue;
+                var definition = new RuleDefinition(id, rule["kind"].ToString(), rule["capability"].ToString(),
+                    rule.Children.TryGetValue("confidence", out var confidence) ? confidence.ToString() : "high",
+                    int.Parse(rule["version"].ToString(), System.Globalization.CultureInfo.InvariantCulture),
+                    rule.Children.TryGetValue("cwe", out var cwe) ? ((YamlSequenceNode)cwe).Select(node => node.ToString()).ToArray() : []);
                 foreach (YamlMappingNode spec in (YamlSequenceNode)match["any"])
                 {
                     string? selector = spec.Children.TryGetValue("selector", out var kind) ? kind.ToString() : null;
@@ -42,7 +49,7 @@ internal static class RuleCatalog
                                     throw new ArgumentException($"Undefined capture {variable}");
                                 captures.Add(key.ToString(), variable);
                             }
-                        compiled.Add(new(id, pattern, captures));
+                        compiled.Add(new(definition, pattern, captures));
                     }
                     catch (ArgumentException e) { throw new InvalidDataException($"{id} pattern '{src}': {e.Message}", e); }
                 }

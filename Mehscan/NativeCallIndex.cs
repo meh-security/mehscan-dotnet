@@ -1,0 +1,319 @@
+using AstGrep;
+using System.Text;
+
+namespace Mehscan;
+
+// File-local C/C++ lookup for the buffer-write rules. This mirrors the bounded
+// source lookup in the reference scanner. It performs no preprocessing or linking.
+internal sealed class NativeCallIndex
+{
+    private sealed record Binding(int Start, string? Target, bool Namespace, bool Local);
+    private readonly SyntaxTree tree;
+    private readonly Dictionary<(int Scope, string Name), List<Binding>> bindings = [];
+    private readonly HashSet<string> definitions = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> macros = new(StringComparer.Ordinal);
+    private readonly Dictionary<int, Dictionary<string, int>> imports = [];
+    private readonly HashSet<string> aliases = new(StringComparer.Ordinal);
+
+    private bool indexed;
+    public NativeCallIndex(SyntaxTree tree) => this.tree = tree;
+
+    public int Field(int node, string name)
+    {
+        if (node >= 0)
+            for (int i = node + 1; i < tree[node].Next; i = tree[i].Next)
+                if (tree.FieldName(i) == name) return i;
+        return -1;
+    }
+
+    public int ArgumentCount(int call)
+    {
+        int args = Field(call, "arguments");
+        if (args < 0) return 0;
+        int count = 0;
+        for (int i = args + 1; i < tree[args].Next; i = tree[i].Next)
+            if (tree[i].Named && Kind(i) != "comment") count++;
+        return count;
+    }
+
+    private IEnumerable<int> Children(int n)
+    {
+        for (int i = n + 1; i < tree[n].Next; i = tree[i].Next) yield return i;
+    }
+
+    private IEnumerable<int> Ancestors(int n)
+    {
+        for (int i = tree[n].Parent; i >= 0; i = tree[i].Parent) yield return i;
+    }
+
+    private string Kind(int n) => tree.KindName(n);
+    private string Text(int n) => Encoding.UTF8.GetString(tree.Text(n));
+    private string Compact(int n) => string.Concat(Text(n).Where(c => !char.IsWhiteSpace(c)));
+    private static bool Identifier(string value) => value.Length > 0 && !char.IsAsciiDigit(value[0]) &&
+        value.All(c => c == '_' || char.IsAsciiLetterOrDigit(c));
+    public static int Arity(string name) => name switch
+    {
+        "strcpy" or "strcat" => 2, "memcpy" or "memmove" or "strncpy" or "strncat" => 3, _ => 0
+    };
+
+    private void Index(int n)
+    {
+        int decl;
+        switch (Kind(n))
+        {
+            case "namespace_definition":
+                int nameNode = Field(n, "name");
+                if (nameNode < 0) return;
+                string name = Text(nameNode);
+                if (Identifier(name)) Add(n, name, name == "std" && !Ancestors(n).Any(i => Kind(i) == "namespace_definition") ? "std" : null, true);
+                return;
+            case "namespace_alias_definition":
+                var alias = Compact(n);
+                int eq = alias.IndexOf('=');
+                if (eq > "namespace".Length && alias.EndsWith(';'))
+                    Add(n, alias["namespace".Length..eq], alias[(eq + 1)..^1], true);
+                return;
+            case "using_declaration":
+                IndexUsing(n);
+                return;
+            case "preproc_def":
+            case "preproc_function_def":
+                int macro = Field(n, "name");
+                if (macro >= 0)
+                {
+                    macros.TryAdd(Text(macro), tree[n].Start);
+                    Add(n, Text(macro), null);
+                }
+                return;
+            case "declaration":
+            case "field_declaration":
+                foreach (int child in Children(n))
+                {
+                    if (tree.FieldName(child) != "declarator") continue;
+                    string? declared = DeclarationName(child);
+                    if (declared == null) continue;
+                    if (Kind(n) == "declaration" && FunctionName(child) is not null)
+                    {
+                        var owner = NamespacePath(n);
+                        if (owner.Length > 0 && owner != "std") definitions.Add(owner + "::" + declared);
+                    }
+                    else if (Kind(child) != "init_declarator") Add(n, declared, null);
+                }
+                return;
+            case "function_definition":
+                decl = Field(n, "declarator");
+                if (FunctionName(decl) is {} function)
+                    definitions.Add(Qualify(NamespacePath(n, includeClasses: true), function.TrimStart(':')));
+                break;
+            case "init_declarator":
+            case "parameter_declaration":
+            case "optional_parameter_declaration":
+                decl = Field(n, "declarator");
+                break;
+            case "class_specifier":
+            case "struct_specifier":
+            case "alias_declaration":
+                decl = Field(n, "name");
+                break;
+            default: return;
+        }
+        if (DeclarationName(decl) is not {} binding) return;
+        string? target = null;
+        if (Kind(n) == "init_declarator" && !Macro("auto", n) && !Macro("const", n) &&
+            ConstantAlias(n, decl) && Field(n, "value") is var value && value >= 0)
+        {
+            target = Compact(value);
+            if (target.StartsWith('&')) target = target[1..];
+        }
+        Add(n, binding, target);
+    }
+
+    private void IndexUsing(int n)
+    {
+        string text = Compact(n);
+        if (!text.EndsWith(';')) return;
+        if (!text.StartsWith("usingnamespace", StringComparison.Ordinal))
+        {
+            int sep = text.LastIndexOf("::", StringComparison.Ordinal);
+            if (sep >= 5 && Identifier(text[(sep + 2)..^1])) Add(n, text[(sep + 2)..^1], text[5..^1]);
+            return;
+        }
+        int scope = Ancestors(n).First(i => Kind(i) is "compound_statement" or "namespace_definition" or "translation_unit");
+        string target = text["usingnamespace".Length..^1];
+        for (int depth = 0; depth < 4 && Lookup(n, target) is { Namespace: true, Target: {} next } && next != target; depth++)
+            target = next;
+        if (!imports.TryGetValue(scope, out var names)) imports[scope] = names = new(StringComparer.Ordinal);
+        if (target.StartsWith("::", StringComparison.Ordinal)) names.TryAdd(target[2..], tree[n].Start);
+        else foreach (var prefix in Prefixes(NamespacePath(n))) names.TryAdd(Qualify(prefix, target), tree[n].Start);
+    }
+
+    private string? DeclarationName(int node)
+    {
+        if (node < 0) return null;
+        int end = tree[node].Next;
+        for (int i = node; i < end;)
+        {
+            switch (Kind(i))
+            {
+                case "identifier": case "field_identifier": case "type_identifier": return Text(i);
+                case "qualified_identifier": case "scoped_identifier": i = tree[i].Next; break;
+                default:
+                    int declarator = Field(i, "declarator");
+                    if (declarator >= 0) { i = declarator; end = tree[i].Next; }
+                    else i++;
+                    break;
+            }
+        }
+        return null;
+    }
+
+    private int FunctionDeclarator(int decl)
+    {
+        if (decl >= 0)
+            for (int i = decl; i < tree[decl].Next; i++)
+                if (Kind(i) == "function_declarator") return Field(i, "declarator");
+        return -1;
+    }
+    private string? FunctionName(int decl)
+    {
+        int n = FunctionDeclarator(decl);
+        return n >= 0 && Kind(n) is ("identifier" or "field_identifier" or "qualified_identifier") ? Compact(n) : null;
+    }
+    public string? EnclosingSymbol(int call)
+    {
+        foreach (int ancestor in Ancestors(call))
+            if (Kind(ancestor) == "function_definition")
+            {
+                int name = FunctionDeclarator(Field(ancestor, "declarator"));
+                if (name >= 0) return Text(name);
+            }
+        return null;
+    }
+
+    private bool ConstantAlias(int node, int decl)
+    {
+        int parent = tree[node].Parent;
+        int type = Field(parent, "type");
+        bool inferred = type >= 0 && tree.Text(type).SequenceEqual("auto"u8);
+        bool functionPointer = false;
+        bool? pointerConst = null;
+        for (int depth = 0; decl >= 0 && depth < 16; depth++)
+        {
+            string kind = Kind(decl);
+            if (kind == "function_declarator") functionPointer = true;
+            if (kind == "pointer_declarator") pointerConst = HasConst(decl);
+            if (kind == "identifier") return (inferred || functionPointer) && (pointerConst ?? HasConst(parent));
+            int next = Field(decl, "declarator");
+            if (next < 0 && kind is ("parenthesized_declarator" or "reference_declarator"))
+                next = Children(decl).FirstOrDefault(i => tree[i].Named && Kind(i) != "type_qualifier", -1);
+            decl = next;
+        }
+        return false;
+    }
+    private bool HasConst(int node) => Children(node).Any(i => Kind(i) == "type_qualifier" && tree.Text(i).SequenceEqual("const"u8));
+    private bool Macro(string name, int n) => macros.TryGetValue(name, out int start) && start <= tree[n].Start;
+
+    private static string Qualify(string prefix, string name) => prefix.Length == 0 ? name : prefix + "::" + name;
+    private string NamespacePath(int n, bool includeClasses = false) => string.Join("::", Ancestors(n).Where(i =>
+        Kind(i) == "namespace_definition" || includeClasses && Kind(i) is ("class_specifier" or "struct_specifier"))
+        .Select(i => Field(i, "name")).Where(i => i >= 0).Reverse().Select(Compact));
+    private static IEnumerable<string> Prefixes(string prefix)
+    {
+        while (true)
+        {
+            yield return prefix;
+            if (prefix.Length == 0) yield break;
+            int split = prefix.LastIndexOf("::", StringComparison.Ordinal);
+            prefix = split < 0 ? "" : prefix[..split];
+        }
+    }
+
+    private void Add(int node, string name, string? target, bool isNamespace = false)
+    {
+        bool parameter = Kind(node) is "parameter_declaration" or "optional_parameter_declaration";
+        if (parameter && !Ancestors(node).Any(i => Kind(i) is "function_definition" or "lambda_expression")) return;
+        foreach (int scope in Ancestors(node))
+        {
+            string kind = Kind(scope);
+            if (kind is not ("compound_statement" or "field_declaration_list" or "namespace_definition" or "translation_unit" or
+                "for_statement" or "for_range_loop" or "catch_clause") && !(parameter && kind is ("function_definition" or "lambda_expression"))) continue;
+            if (!isNamespace && Arity(name) > 0 && Kind(node) != "using_declaration" && kind == "namespace_definition")
+                definitions.Add(Qualify(NamespacePath(node), name));
+            if (target != null && !isNamespace) aliases.Add(name);
+            if (!bindings.TryGetValue((scope, name), out var items)) bindings[(scope, name)] = items = [];
+            items.Add(new(kind == "field_declaration_list" ? tree[scope].Start : tree[node].Start, target, isNamespace,
+                kind is not ("namespace_definition" or "translation_unit" or "field_declaration_list")));
+            return;
+        }
+    }
+    private Binding? InScope(int scope, string name, int position)
+    {
+        if (bindings.TryGetValue((scope, name), out var items))
+            for (int i = items.Count - 1; i >= 0; i--)
+                if (items[i].Start <= position) return items[i];
+        return null;
+    }
+    private Binding? Lookup(int node, string name)
+    {
+        foreach (int scope in Ancestors(node))
+            if (InScope(scope, name, tree[node].Start) is {} binding) return binding;
+        return null;
+    }
+
+    public string? CallName(int call, int callee)
+    {
+        if (!indexed)
+        {
+            for (int n = 0; n < tree.Count; n++) Index(n);
+            indexed = true;
+        }
+        string name = Compact(callee);
+        if (Identifier(name))
+        {
+            if (Arity(name) == 0 && !aliases.Contains(name)) return null;
+            if (Lookup(call, name) is not { Local: true, Target: not null })
+            {
+                foreach (int scope in Ancestors(call))
+                {
+                    if (imports.TryGetValue(scope, out var namespaces) && namespaces.Any(pair =>
+                        pair.Value <= tree[call].Start && definitions.Contains(Qualify(pair.Key, name)))) return null;
+                    if (Kind(scope) is ("class_specifier" or "struct_specifier") &&
+                        Children(scope).Any(i => Kind(i) == "base_class_clause")) return null;
+                }
+                if (Prefixes(NamespacePath(call)).Any(prefix => definitions.Contains(Qualify(prefix, name)))) return null;
+            }
+        }
+        return Resolve(call, name, 0);
+    }
+
+    private string? Resolve(int node, string text, int depth)
+    {
+        if (depth > 4) return null;
+        int split = text.LastIndexOf("::", StringComparison.Ordinal);
+        if (split < 0)
+        {
+            if (!Identifier(text) || Macro(text, node)) return null;
+            if (Lookup(node, text) is {} binding)
+                return binding is { Namespace: false, Target: {} target } && target.Contains("::", StringComparison.Ordinal)
+                    ? Resolve(node, target, depth + 1) : null;
+            return Arity(text) > 0 ? text : null;
+        }
+        string name = text[(split + 2)..];
+        string prefix = text[..split];
+        if (prefix.StartsWith("::", StringComparison.Ordinal)) prefix = prefix[2..];
+        if (Arity(name) == 0 || Macro(name, node) || Macro(prefix, node)) return null;
+        if (prefix.Length == 0)
+        {
+            if (InScope(0, name, tree[node].Start) is {} global)
+                return global.Target != null ? Resolve(node, global.Target, depth + 1) : null;
+            return definitions.Contains(name) ? null : name;
+        }
+        if (prefix == "std")
+        {
+            if (definitions.Contains("std::" + name)) return null;
+            var binding = text.StartsWith("::", StringComparison.Ordinal) ? InScope(0, prefix, tree[node].Start) : Lookup(node, prefix);
+            return binding == null || binding is { Namespace: true, Target: "std" } ? name : null;
+        }
+        return Lookup(node, prefix) is { Namespace: true, Target: {} ns } ? Resolve(node, Qualify(ns, name), depth + 1) : null;
+    }
+}

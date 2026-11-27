@@ -10,6 +10,8 @@ internal static class Program
         mehscan (.NET 11 port)
 
         mehscan scan [ROOT] [--format text|matches] [--include-tests] [--jobs N]
+                     [--changed-from REV | --files-from FILE] [--diff-mode full|impact|files]
+                     [--target REV] [--merge-base]
         mehscan investigate structural [ROOT] --language LANG --pattern PATTERN [--path FILE] [--limit N]
         mehscan investigate outline [ROOT] --path FILE
         mehscan investigate enclosing-at [ROOT] --path FILE --line N
@@ -55,7 +57,7 @@ internal static class Program
         var options = new Dictionary<string, string>(StringComparer.Ordinal);
         string[] allowed = command switch
         {
-            "scan" => ["--format", "--include-tests", "--jobs"],
+            "scan" => ["--format", "--include-tests", "--jobs", "--changed-from", "--files-from", "--diff-mode", "--target", "--merge-base"],
             "source" => ["--path", "--start-line", "--end-line"],
             "outline" => ["--path"],
             "enclosing-at" => ["--path", "--line"],
@@ -71,7 +73,7 @@ internal static class Program
             if (arg is "--help" or "-h") { Console.WriteLine(Help); return; }
             if (!arg.StartsWith('-') && root == null) { root = arg; continue; }
             if (!allowed.Contains(arg) && (scan || arg != "--journal")) throw new ArgumentException($"Unexpected argument {arg}");
-            if (arg == "--include-tests") options.Add(arg, "true");
+            if (arg is "--include-tests" or "--merge-base") options.Add(arg, "true");
             else if (++i < args.Length) options.Add(arg, args[i]);
             else throw new ArgumentException($"Missing value for {arg}");
         }
@@ -100,10 +102,12 @@ internal static class Program
         {
             var format = options.GetValueOrDefault("--format", "text");
             if (format is not ("text" or "matches")) throw new ArgumentException("The C# scanner supports text and matches output");
-            var result = Scanner.Run(repo, options.ContainsKey("--include-tests"), Number("--jobs", Environment.ProcessorCount));
+            var result = Scanner.Run(repo, options.ContainsKey("--include-tests"), Number("--jobs", Environment.ProcessorCount), ChangeRequest.Read(repo, options));
             if (format == "matches") Write(result, OutputContext.Default.MatchReport);
             else
             {
+                if (result.ImpactScope is {} scope)
+                    Console.WriteLine($"{scope.Strategy} ({scope.ChangedFiles.Length} changed paths, {scope.IncludedFileCount} selected files, result policy {scope.ResultPolicy})");
                 foreach (var file in result.Files)
                 {
                     if (file.Status != "scanned") Console.WriteLine($"{file.Path}: {file.Status} {file.Detail}".TrimEnd());

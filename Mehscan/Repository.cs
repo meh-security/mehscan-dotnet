@@ -53,7 +53,7 @@ internal sealed class Repository
         void AddIgnore(string name, int priority)
         {
             var file = Path.Combine(dir, name);
-            if (File.Exists(file) && File.GetAttributes(file).HasFlag(FileAttributes.ReparsePoint) == false)
+            if (ChangedPaths.Kind(file) == PathKind.File)
                 ignores.Add(new(priority, prefix, File.ReadLines(file).Select(s => new IgnorePattern(s)).ToArray()));
         }
 
@@ -102,6 +102,7 @@ internal sealed class Repository
 
     private void Admit(string path, string relative, bool includeTests, List<SourceFile> files)
     {
+        if (ChangedPaths.Kind(path) != PathKind.File) return;
         var language = LanguageFor(path);
         if (Path.GetExtension(path).Equals(".h", StringComparison.OrdinalIgnoreCase)) language = headerLanguages.Value.Resolve(path);
         if (!includeTests && language != null && IsNonproduction(relative)) language = null;

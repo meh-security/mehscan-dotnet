@@ -1,10 +1,10 @@
 # Mehscan for .NET 11
 
-This migration starts with the parser, structural matcher, declarative rule scan, and source queries. The managed CLI runs independently of the Rust executable. Tree-sitter and its generated grammars remain native C.
+Mehscan's C# CLI runs structural queries and declarative rule scans, including scans scoped to Git changes or a file list. The ast-grep matcher is managed C#. Tree-sitter and its generated grammars are C. The migration plan tracks the remaining work through release cutover. [Migration plan](MIGRATION.md)
 
 ## Build and run
 
-Install the .NET 11 SDK, CMake 3.20 or newer, and a host C toolchain. The first build restores YamlDotNet from NuGet and downloads the grammar sources from crates.io. CMake verifies their SHA-256 hashes against the pins in `native/CMakeLists.txt` and reuses the checked-in Go grammar.
+Install the .NET 11 SDK, CMake 3.20 or newer, and a host C toolchain. The first build restores managed packages from NuGet. CMake verifies and extracts the checked-in C source archives and builds them alongside the Go grammar. For a grammar update, maintainers can regenerate the archives with `python3 native/vendor/refresh.py` using the upstream versions and checksums in `native/vendor/packages.lock`.
 
 From the repository root, run
 
@@ -23,6 +23,24 @@ dotnet publish Mehscan -c Release -r linux-x64 -p:PublishAot=true -p:CppCompiler
 ```
 
 Keep the native syntax library beside the executable. The CMake build targets the host architecture. Linux x64 is the verified platform.
+
+## Scanning changes
+
+```sh
+mehscan scan . --changed-from HEAD --diff-mode files --format matches
+mehscan scan . --changed-from origin/main --merge-base --target HEAD --diff-mode impact --format matches
+mehscan scan . --files-from changed-paths.txt --format matches
+```
+
+A Git scan compares the base with the working tree, including staged changes and nonignored untracked files. An explicit target must resolve to the clean checkout's HEAD. Git is required only for Git comparisons. A file list accepts one path per line, relative to the scan root or absolute inside it. Blank lines and lines starting with `#` are skipped.
+
+| Diff mode | Files analyzed | Raw matches returned |
+| --- | --- | --- |
+| `full` (default) | All selected source files | Matches overlapping a changed line, or anywhere in a changed file with no line ranges. A deletion, rename, project configuration or central entrypoint change returns all matches. |
+| `impact` | Changed files, siblings in directories with at most 20 analyzable files, and direct importers. Large scopes, deletions, renames and project-wide changes fall back to the full scan. | All matches in the selected scope |
+| `files` | Existing analyzable changed files | All matches in those files |
+
+The JSON `impact_scope` records the strategy, result policy, changed paths and snapshot fingerprint. The included-file count reflects the source languages accepted by the managed scanner. Template frontends are scheduled with semantic analysis. A Git change to a symlink binds its target text, and an untracked symlink has a single changed line.
 
 ## What the Rust scanner does
 

@@ -46,7 +46,7 @@ internal static partial class ReviewBundles
         { throw new InvalidDataException($"Invalid saved review data: {e.Message}", e); }
     }
 
-    private static void MakePortable(JsonNode? value)
+    internal static void MakePortable(JsonNode? value)
     {
         if (value is JsonArray array)
         {

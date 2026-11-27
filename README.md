@@ -52,7 +52,18 @@ Run `review-bundle-list` to get a review ID for `review-card`. A card shows the 
 
 Inventory queries support filters for capability, CWE, path prefix, operand kind and contract. Group by `contract` to find shared evidence questions or by `implementation` to plan source reads. A ledger must match both inventory fingerprints and the entry count. The value queue omits completed entries and reopens deferred questions when their dependencies or related observations warrant another look.
 
-The response schema binds the fingerprint, result count, review IDs and selected anchors to the request. The diff checks each manifest against its request files, compares historical review payloads, and reports whether content, bundle membership, layout or the shared review contract changed. Bundle generation, response adjudication and final reporting are tracked separately in the migration plan.
+The response schema binds the fingerprint, result count, review IDs and selected anchors to the request. The diff checks each manifest against its request files, compares historical review payloads, and reports whether content, bundle membership, layout or the shared review contract changed. The migration plan tracks bundle generation and response adjudication.
+
+## Exporting a closed review
+
+Given a v0.19.0 project close receipt, `report` reads `findings.json` beside the project run named in the receipt. It checks the attempt status, generation and SHA-256 digest before writing an export.
+
+```sh
+mehscan report --close-receipt close-receipt.json --format markdown --output review.md
+mehscan report --close-receipt close-receipt.json --format json-sarif --sarif-category mehscan/triaged --sarif-run-id attempt-2 --output export.json
+```
+
+The default JSON export includes decision records for all verdicts. Markdown puts unresolved checks first and retains separate locations for findings with a shared remediation. SARIF 2.1.0 exports the confirmed findings and preserves their fingerprints and source paths. Use `--scope-label`, `--project` and `--revision` to replace the corresponding handoff labels.
 
 ## Ruby evidence and direct Rails paths
 

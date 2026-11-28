@@ -287,6 +287,7 @@ internal sealed partial class JavaScriptDocument(string path, SyntaxTree tree, S
 
     internal void Finish()
     {
+        FinalizeSqlEvidence();
         Evidence.AddRange(observations.Values);
         Evidence.Sort((left, right) =>
         {

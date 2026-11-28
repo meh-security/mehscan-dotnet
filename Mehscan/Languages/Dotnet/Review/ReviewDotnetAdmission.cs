@@ -20,9 +20,7 @@ internal static partial class ReviewBundles
         if (capability == "html_output" && rule is "csharp-aspnet-explicit-html-output" or "csharp-html-output" && Words(e,"cwe_candidates").SequenceEqual(["CWE-79"])) role = "content";
         else if (capability is "filesystem_read" or "filesystem_write" && Words(e,"cwe_candidates").SequenceEqual(["CWE-22"]) &&
             !Tagged(e,"file-root:unresolved-options") && e["captures"]?["filesystem_source"] == null) role = "path";
-        else if (capability == "database_query" && (rule?.StartsWith("java-", StringComparison.Ordinal) == true ||
-            rule?.StartsWith("csharp-", StringComparison.Ordinal) == true) &&
-            Words(e,"cwe_candidates").SequenceEqual(["CWE-89"])) role = "query";
+        else if (capability == "database_query" && Words(e,"cwe_candidates").SequenceEqual(["CWE-89"])) role = "query";
         else return null;
         var capture = e["captures"]?[role];
         return Objects(e["context"]?["operand_facts"]).FirstOrDefault(f => Str(f["role"]) == role && JsonNode.DeepEquals(f["location"], capture?["location"]) &&
@@ -31,7 +29,8 @@ internal static partial class ReviewBundles
                 "encoded_html_operand" => role == "content" && Words(f,"remaining_checks").SequenceEqual(["html_text_context_only"]),
                 "non_html_response" => role == "content" && Words(f,"remaining_checks").SequenceEqual(["explicit_non_html_response"]),
                 "query_structure" => role == "query" && (Words(f,"remaining_checks").SequenceEqual([JavaDocument.FixedSqlTextProof]) ||
-                    Words(f,"remaining_checks").SequenceEqual([CsharpDocument.FixedSqlTextProof])),
+                    Words(f,"remaining_checks").SequenceEqual([CsharpDocument.FixedSqlTextProof]) ||
+                    Words(f,"remaining_checks").SequenceEqual([JavaScriptDocument.FixedSqlTextProof])),
                 "fixed_filesystem_path" or "temporary_filesystem_path" => role == "path" && !Words(f,"remaining_checks").Contains("partial_semantic_context"),
                 _ => false
             });

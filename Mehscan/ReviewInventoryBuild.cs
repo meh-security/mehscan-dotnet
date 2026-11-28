@@ -123,7 +123,8 @@ internal static partial class ReviewBundles
                 bool sink = Str(anchor["kind"]) == "sink", covered = allUsed.Contains(id);
                 string path = EvidencePath(anchor);
                 bool exactQuerySite = Str(anchor["capability"]) == "database_query" &&
-                    (files[path].Language == AstGrep.Language.Java || Tagged(anchor, CsharpDocument.SqlOperandResearchTag));
+                    (files[path].Language == AstGrep.Language.Java || Tagged(anchor, CsharpDocument.SqlOperandResearchTag) ||
+                     Tagged(anchor, JavaScriptDocument.SdkQueryResearchTag) && Words(anchor, "cwe_candidates").SequenceEqual(["CWE-89"]));
                 bool duplicate = covered || (sink && CoveredByPath(anchor, pathSinks[path], exactQuerySite)) || Superseded(anchor, local);
                 bool suppressed = duplicate || FixedOperand(anchor) || FixedJavaScriptOperand(anchor) || (Str(anchor["rule_id"]) == "csharp-cookie-httponly-flag" && CaptureText(anchor, "http_only") == "true");
                 bool requiresPath = Tagged(anchor, "review-admission:source-sink-required") || sink &&

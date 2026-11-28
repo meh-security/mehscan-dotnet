@@ -33,9 +33,17 @@ The C# ast-grep matcher and tree-sitter runtime parse JavaScript, JSX, TypeScrip
 
 Across 69 v0.19.0 fixture directories, all 1,316 JavaScript-family evidence records and all 255 paths touching those files matched the reference. All 40 directories limited to these languages matched the complete scan report, including ordering, coverage and diagnostics. The EJS browser fixture matched all 20 evidence records and eight paths. Five fixtures exercising Vue components and imported helpers also matched the complete scan report, including 37 observations in Vue files. The Vue fixture set overlaps the 69-directory set. Managed and pinned native parsers produced identical syntax-tree rows on 421 upstream JavaScript, TypeScript and TSX inputs and 41 HTML and Vue inputs.
 
-The .NET 11 Release build of `investigate review-jobs` matches all 509 JavaScript-family packets across the same 69 directories (259 path reviews and 250 observation reviews). The comparison includes captured source ranges, provenance, truncation, decision facts, open questions and investigation requests. All 40 directories limited to JavaScript-family inputs match the complete review job, including admission and coverage counts. The five Vue and imported-helper fixtures also match the complete job (31 packets across those fixtures, with some overlap with the 509).
+Before the Comprehensive SQL follow-up, the .NET 11 Release build of `investigate review-jobs` matched all 509 JavaScript-family packets across the same 69 directories (259 path reviews and 250 observation reviews). The comparison included captured source ranges, provenance, truncation, decision facts, open questions and investigation requests. All 40 directories limited to JavaScript-family inputs matched the complete review job, including admission and coverage counts. The five Vue and imported-helper fixtures also matched the complete job (31 packets across those fixtures, with some overlap with the 509).
 
 The managed review code follows lexical callers, imported helpers and component props into React, Solid and Vue output. Angular reviews follow explicit component and pipe registrations, inline and external templates, child inputs and Material dialog data. Browser reviews can link a literal fetch route to its registered handler.
+
+### JavaScript and TypeScript Comprehensive SQL
+
+The scanner records a fixed-text proof for modeled SQL sinks when bounded local analysis resolves the text. It handles fixed concatenation, interpolation, conditional branches and simple local helpers. For recognized node-postgres clients, explicit inline query options record the SQL text and bound values separately. Unresolved SQL observations go to Comprehensive, and traced inputs to open SQL operands stay in Value. Calls sharing a resolved local query initializer can share a producer contract while keeping separate review IDs.
+
+Across 69 upstream fixture directories, Release Native AOT closed four CWE-89 reviews with fixed-text proofs and deferred 24 unresolved SQL observations. Value went from 69 to 41 SQL reviews and Comprehensive went from 69 to 65. All raw evidence and path IDs and all non-SQL inventory entries matched the preceding build. Juice Shop at `266448a` kept both SQL path reviews in Value and recorded three fixed-text proofs. A focused run verified that the Native AOT bundle, sweep and source plan kept both unresolved call IDs in one producer contract. All 166 Release tests passed.
+
+Fresh-process Native AOT Juice Shop scan medians were 728.4 ms at `e3e3a93` and 725.7 ms with the JavaScript and TypeScript SQL proof pass. The comparison used 15 alternating pairs, four workers and a warm file cache. Median peak RSS was 199.5 MiB and 200.3 MiB, respectively.
 
 ## Java
 

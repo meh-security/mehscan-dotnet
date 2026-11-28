@@ -25,6 +25,10 @@ internal static partial class ReviewBundles
             bool frontendTruncated = AddFrontendFacts(facts, anchor, ref auxiliary);
             if (JavaScriptAnalysis.Supports(input.Files[path].Language))
             {
+                if (Tagged(anchor, JavaScriptDocument.SdkQueryResearchTag) && Objects(anchor["context"]?["operand_facts"]).FirstOrDefault(f =>
+                    V(f, "role") == "query" && V(f, "kind") == "semantic_definition") is {} producer)
+                    facts.Add(SourceFact("query_producer_context", GroupSymbol(anchor), producer["location"]!, Start(producer), End(producer),
+                        null, "mehscan javascript-query-summary 1", ref auxiliary, margin: 2));
                 auxiliary |= AddLocalControls(facts, anchor, items);
                 auxiliary |= AddCallerExamples(facts, anchor);
                 if (V(anchor, "capability") != "resource_access") auxiliary |= AddMemberFacts(facts, [anchor], 4);

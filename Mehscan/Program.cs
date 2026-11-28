@@ -18,6 +18,10 @@ internal static class Program
         mehscan scan [ROOT] [--format text|matches|matches-text|evidence|json|candidates|sarif-candidates] [--include-tests] [--jobs N]
                      [--changed-from REV | --files-from FILE] [--diff-mode full|impact|files]
                      [--target REV] [--merge-base]
+        mehscan state plan-template (--inventory DIR --source-root ROOT | --project-run FILE) [--policy value|comprehensive] [--selection all|policy]
+                                    [--skill-root DIR] [--provider-contract FILE] [--review-orchestration FILE]
+        mehscan state runtime-template --skill-root DIR [--policy value|comprehensive] [--provider-contract FILE] [--review-orchestration FILE]
+                                       [--research-rounds N] [--research-queries N] [--research-bytes N] [--timeout SECONDS]
         mehscan memory location --source-root ROOT --inventory DIR
         mehscan memory snapshot --source-root ROOT --inventory DIR [--store FILE] [--base SNAPSHOT]
         mehscan project prepare ROOT --config FILE --output NEW_DIR [--stream NAME] [--base SNAPSHOT] [--artifact LABEL] [--memory-mode persistent|temporary]
@@ -87,7 +91,7 @@ internal static class Program
     private static void Run(string[] args)
     {
         bool scan = args[0] == "scan";
-        bool project = args[0] is "project" or "memory";
+        bool project = args[0] is "project" or "memory" or "state";
         string command = scan ? "scan" : project && args.Length >= 2 ? args[0] + "-" + args[1] : args.Length >= 2 && args[0] == "investigate" ? args[1] : "";
         if ((args[0] == "investigate" || project) && (args.Length == 1 || args[1] is "--help" or "-h" or "help"))
         {
@@ -105,6 +109,8 @@ internal static class Program
             "source-review-plan" => ["--close-receipt", "--inventory", "--review-ids", "--include-supporting-source"],
             "review-facts" => ["--inventory", "--notes", "--facts", "--output", "--contract"],
             "review-inventory" => ["--changed-from", "--files-from", "--diff-mode", "--target", "--merge-base", "--continue-from", "--marker-page", "--output", "--repository-key", "--source-repository-key", "--include-review-material", "--timings"],
+            "state-runtime-template" => ReviewBundles.RuntimeOptions,
+            "state-plan-template" => [.. ReviewBundles.RuntimeOptions, "--inventory", "--source-root", "--project-run", "--selection"],
             "memory-location" => ["--source-root", "--inventory"],
             "memory-snapshot" => ["--source-root", "--inventory", "--store", "--base"],
             "project-prepare" => ["--config", "--output", "--stream", "--base", "--artifact", "--pull", "--memory-mode"],
@@ -188,6 +194,11 @@ internal static class Program
         {
             Write(ReviewBundles.ReviewFacts(Required("--inventory"), root, options.GetValueOrDefault("--notes"), options.GetValueOrDefault("--facts"),
                 options.GetValueOrDefault("--output"), options.GetValueOrDefault("--contract")), OutputContext.Default.JsonObject);
+            return;
+        }
+        if (command is "state-plan-template" or "state-runtime-template")
+        {
+            Write(ReviewBundles.StateTemplate(command, options), OutputContext.Default.JsonObject);
             return;
         }
         if (command is "memory-snapshot" or "memory-location")

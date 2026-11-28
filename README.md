@@ -62,6 +62,10 @@ Start a local project review with `mehscan project prepare ROOT --config FILE --
 
 Use `mehscan project bind --source-root ROOT --inventory DIR --stream NAME` to attach an inventory to a review stream. The command returns the path to its new `project-run.json`. Open it with `mehscan project resolve --project-run FILE`. A Git-backed inventory needs an explicit repository key at creation time.
 
+Use `mehscan state plan-template --project-run FILE` to generate the initial completion plan. You can also pass `--inventory DIR --source-root ROOT`. The default selects every review ID. With `--policy value --selection policy`, the plan records the reason for each initial deferral. Changed files start as unassessed, including deleted and unsupported files.
+
+To bind a plan to a reviewer package, add `--skill-root DIR`. The runtime contract records its content hash, worker protocol and research limits. It accepts optional primary and expert provider contracts. Use `mehscan state runtime-template --skill-root DIR` to inspect this contract independently. Native AOT records the SHA-256 of the running executable. Framework-dependent builds bind the managed scanner and its analysis dependencies. A runtime-bound plan identifies the build that prepared it.
+
 `mehscan memory location --source-root ROOT --inventory DIR` prints the local journal and database paths. `mehscan memory snapshot --source-root ROOT --inventory DIR` captures the source fingerprint and file hashes. Pass a previous snapshot ID with `--base ID` to list added, modified and removed files. Both the .NET and v0.19.0 CLIs can update the same local database.
 
 Use `investigate review-ledger --inventory DIR --history RUN_ROOT[,RUN_ROOT] --output ledger.json` to consolidate completed decisions from earlier runs. Each history root supplies its inventory overview and bound review requests. Conflicting decisions stay open.

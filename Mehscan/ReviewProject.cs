@@ -14,12 +14,9 @@ internal static partial class ReviewBundles
             _ => throw new ArgumentException("Expected persistent or temporary memory mode. Temporary mode requires an implicit memory store.") };
         ProjectReceipt.ValidateLabel(stream, "review stream");
         ProjectReceipt.Outside(root, directory);
-        var cache = ReadInventoryCache(directory, root, out var fingerprint);
-        var summary = Read(Path.Combine(directory, "inventory.json"));
-        Require(Text(summary, "input_fingerprint") == fingerprint, "Inventory summary does not match cache");
-        var repository = cache["identity_catalog"]?["repository"] ?? throw new InvalidDataException("Missing native repository identity");
-        string key = Str(repository["repository_key"]) ?? throw new InvalidDataException("Project requires a repository key");
-        ValidateLocalFolder(root, key);
+        var cache = BoundProjectInventory(root, directory, out var fingerprint);
+        var repository = cache["identity_catalog"]!["repository"]!;
+        string key = Str(repository["repository_key"])!;
         if (journal == null || memory == null)
         {
             string folder = StateFolder(repository);
@@ -43,6 +40,17 @@ internal static partial class ReviewBundles
         }
         finally { File.Delete(staged); }
         return new() { ["project_run"] = output };
+    }
+
+    private static JsonObject BoundProjectInventory(string root, string directory, out string fingerprint)
+    {
+        var cache = ReadInventoryCache(directory, root, out fingerprint);
+        var summary = Read(Path.Combine(directory, "inventory.json"));
+        Require(Text(summary, "input_fingerprint") == fingerprint, "Inventory summary does not match cache");
+        var repository = cache["identity_catalog"]?["repository"] ?? throw new InvalidDataException("Missing native repository identity");
+        string key = Str(repository["repository_key"]) ?? throw new InvalidDataException("Project requires a repository key");
+        ValidateLocalFolder(root, key);
+        return cache;
     }
 
     public static JsonObject PrepareProject(string root, string configPath, string output, string? stream, string? baseline, string? artifact, string? mode, bool pull)

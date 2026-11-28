@@ -7,6 +7,13 @@ namespace Mehscan;
 
 internal static partial class ReviewBundles
 {
+    private static JsonObject NeighborhoodFact(string role, string symbol, JsonNode location, string excerpt, string resolution, string engine, string? evidenceId = null)
+    {
+        var provenance = new JsonObject { ["resolution"] = resolution, ["engine"] = engine };
+        evidenceId ??= EvidenceId.Hash("fact-artifact-", WireJson(new JsonArray((JsonNode)role, (JsonNode)symbol, Copy(location), (JsonNode)excerpt, Copy(provenance))));
+        return new() { ["role"] = role, ["symbol"] = symbol, ["location"] = location, ["excerpt"] = excerpt, ["evidence_id"] = evidenceId, ["provenance"] = provenance };
+    }
+
     private sealed partial class JobRenderer
     {
         private readonly ReviewJobInputs input;
@@ -15,6 +22,7 @@ internal static partial class ReviewBundles
         private readonly Dictionary<string, SourceText> sources = [];
         private readonly ILookup<string, JsonObject> secrets;
         private readonly Lazy<List<(string Scope, JsonObject Fact)>> frameworks;
+        private readonly Lazy<RazorStoredModel> storedModel;
         private static readonly Lazy<JsonNode> Questions = new(() =>
         {
             using var file = typeof(ReviewBundles).Assembly.GetManifestResourceStream("review-questions.json")!;
@@ -26,6 +34,7 @@ internal static partial class ReviewBundles
             this.input = input;
             this.context = context;
             frameworks = new(Frameworks);
+            storedModel = new(() => new(input));
             secrets = input.Evidence.Values.Where(e => V(e, "kind") == "secret").ToLookup(EvidencePath);
             groups = input.Evidence.Values.ToLookup(e => (EvidencePath(e), GroupSymbol(e)));
         }
@@ -64,10 +73,7 @@ internal static partial class ReviewBundles
             }
             string excerpt = Encoding.UTF8.GetString(redacted == null ? bytes : redacted);
             var point = JsonSerializer.SerializeToNode(range, OutputContext.Default.Location)!;
-            var provenance = new JsonObject { ["resolution"] = "textual", ["engine"] = engine };
-            if (evidenceId == null)
-                evidenceId = EvidenceId.Hash("fact-artifact-", WireJson(new JsonArray((JsonNode)role, (JsonNode)symbol, point.DeepClone(), (JsonNode)excerpt, provenance.DeepClone())));
-            return new() { ["role"] = role, ["symbol"] = symbol, ["location"] = point, ["excerpt"] = excerpt, ["evidence_id"] = evidenceId, ["provenance"] = provenance };
+            return NeighborhoodFact(role, symbol, point, excerpt, "textual", engine, evidenceId);
         }
 
         private static JsonObject Basis(JsonObject evidence)
@@ -162,6 +168,7 @@ internal static partial class ReviewBundles
 
         private JsonObject MakeReview(string id, string path, JsonObject basis, List<string> established, string[] missing, List<JsonObject> facts, string[] questions, bool cut, JsonObject anchor, string? lookup)
         {
+            cut |= BoundEnrichment(facts, anchor);
             var decision = new JsonObject { ["established"] = ScanReport.Strings(established) };
             if (missing.Length > 0) decision["unresolved"] = ScanReport.Strings(missing);
             var result = new JsonObject { ["id"] = id, ["review_basis"] = basis, ["decision_facts"] = decision, ["investigation"] = Investigation(anchor, missing, lookup, cut),
@@ -170,6 +177,53 @@ internal static partial class ReviewBundles
                 ["open_questions"] = ScanReport.Strings(questions), ["truncation"] = ExcerptTruncation(cut) };
             if (input.Files[path].Language is {} language) result["language"] = language.ToString().ToLowerInvariant();
             return result;
+        }
+
+        private bool BoundEnrichment(List<JsonObject> facts, JsonObject anchor)
+        {
+            bool clipped = false;
+            for (int i = 0; i < facts.Count; i++)
+            {
+                var fact = facts[i];
+                string excerpt = V(fact, "excerpt"), path = EvidencePath(fact);
+                bool oversized = Encoding.UTF8.GetByteCount(excerpt) > 4096;
+                if (!oversized && !secrets.Contains(path)) continue;
+                var location = fact["location"]!.Deserialize(OutputContext.Default.Location)!;
+                if (!sources.TryGetValue(path, out var source)) sources.Add(path, source = new(input.Files[path]));
+                string role = V(fact, "role"), resolution = V(fact["provenance"]!, "resolution"), engine = V(fact["provenance"]!, "engine");
+                string symbol = V(fact, "symbol");
+                if (oversized)
+                {
+                    clipped = true;
+                    if (source.Preview(location.Start.ByteOffset, location.End.ByteOffset, false) == excerpt)
+                    {
+                        var focus = anchor["location"]!.Deserialize(OutputContext.Default.Location)!;
+                        if (focus.Path != path || focus.Start.ByteOffset < location.Start.ByteOffset || focus.End.ByteOffset > location.End.ByteOffset)
+                        {
+                            int offset = Math.Max(0, excerpt.IndexOf(symbol, StringComparison.Ordinal));
+                            int start = location.Start.ByteOffset + Encoding.UTF8.GetByteCount(excerpt.AsSpan(0, offset));
+                            focus = source.Locate(start, Math.Min(location.End.ByteOffset, start + Encoding.UTF8.GetByteCount(symbol)));
+                        }
+                        location = source.ReviewWindow(location.Start.Line, location.End.Line, focus, out _);
+                        excerpt = source.Preview(location.Start.ByteOffset, location.End.ByteOffset, false);
+                    }
+                    else { excerpt = ""; role = "source_locator_context"; resolution = "textual"; engine = "oversized transformed excerpt omitted; source locator retained 1"; }
+                }
+                bool redact = false;
+                foreach (var secret in secrets[path])
+                {
+                    var covered = secret["location"]!.Deserialize(OutputContext.Default.Location)!;
+                    if (location.Start.ByteOffset < covered.End.ByteOffset && location.End.ByteOffset > covered.Start.ByteOffset) { redact = true; break; }
+                }
+                // Primary context already masks overlapping evidence while preserving its byte offsets.
+                if (redact && role is not ("source_context" or "sink_context" or "intermediate_context" or "protection_context" or "ineffective_protection_context"))
+                    excerpt = "";
+                else if (!oversized) continue;
+                string? originalId = Str(fact["evidence_id"]);
+                facts[i] = NeighborhoodFact(role, symbol, JsonSerializer.SerializeToNode(location, OutputContext.Default.Location)!, excerpt, resolution, engine,
+                    originalId?.StartsWith("fact-artifact-", StringComparison.Ordinal) == true ? null : originalId);
+            }
+            return clipped;
         }
 
         private static JsonObject Normalize(JsonObject result, string type)

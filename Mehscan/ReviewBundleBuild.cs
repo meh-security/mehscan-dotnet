@@ -36,12 +36,15 @@ internal static partial class ReviewBundles
 
     private sealed record PackedBundle(string Name, string Wire, JsonObject Entry);
 
-    public static JsonObject BuildRun(string root, string output, int context, bool material, int bytes, int count, int? total, Dictionary<string, string> options)
+    public static JsonObject BuildRun(string root, string output, int context, bool material, int bytes, int count, int? total, Dictionary<string, string> options, bool timings)
     {
         Require(bytes is >= 16384 and <= 4194304 && count is >= 1 and <= 100 && total is null or >= 1 and <= 10000, "Invalid review bundle byte, item or run limit");
+        var profile = timings ? new ReviewBuildProfile() : null;
         var selection = SelectJobReviews(root, options);
+        if (selection != null) profile?.Finish("inventory_validation");
         var job = BuildJobs(root, null, 0, context, material, options.GetValueOrDefault("--repository-key"),
-            options.GetValueOrDefault("--source-repository-key"), false, out string source, selection);
+            options.GetValueOrDefault("--source-repository-key"), false, out string source, selection, profile);
+        long jobsMs = profile?.ElapsedMilliseconds ?? 0;
         var items = Objects(job["reviews"]).Concat(Objects(job["observation_reviews"])).Select(BundleReview).ToArray();
         var deferred = new HashSet<string>();
         if (total is int cap && cap < items.Length)
@@ -69,7 +72,9 @@ internal static partial class ReviewBundles
         if (deferred.Count > 0) manifest["deferred_review_ids"] = JsonStrings(deferred.Order(StringComparer.Ordinal));
         manifest["review_count"] = items.Length - deferred.Count; manifest["bundle_count"] = packed.Count;
         manifest["bundles"] = MapObjects(packed.Select(p => p.Entry));
+        long bundleMs = (profile?.ElapsedMilliseconds ?? 0) - jobsMs;
         WriteRun(output, manifest, packed, source, selection?.Fingerprint);
+        if (profile != null) Console.Error.WriteLine(WireJson(profile.Result(jobsMs, bundleMs)));
         return manifest;
     }
 

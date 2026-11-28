@@ -14,17 +14,18 @@ internal static partial class ReviewBundles
         internal Dictionary<string, JsonObject> Evidence = [];
         internal readonly Dictionary<string, JsonObject> Paths = [];
         internal int Recognized, Excluded;
+        internal ReviewBuildProfile? Profile;
     }
 
     public static JsonObject BuildJobs(string root, int limit, int offset, int context, bool material, string? key, string? sourceKey, bool tasks) =>
         BuildJobs(root, limit, offset, context, material, key, sourceKey, tasks, out _);
 
-    private static JsonObject BuildJobs(string root, int? limit, int offset, int context, bool material, string? key, string? sourceKey, bool tasks, out string sourceFingerprint, JobSelection? selection = null)
+    private static JsonObject BuildJobs(string root, int? limit, int offset, int context, bool material, string? key, string? sourceKey, bool tasks, out string sourceFingerprint, JobSelection? selection = null, ReviewBuildProfile? profile = null)
     {
         Require((limit is null or >= 1 and <= 100) && context is >= 0 and <= 100 && offset >= 0, "Review limit must be 1–100, context 0–100, and offset nonnegative");
         root = BoundRoot(root);
         ValidateRepositoryKeys(key, sourceKey);
-        var inputs = new ReviewJobInputs();
+        var inputs = new ReviewJobInputs { Profile = profile };
         JsonObject cache;
         if (selection == null) cache = InitialInventory(root, material, null, null, null, out _, inputs);
         else
@@ -33,12 +34,14 @@ internal static partial class ReviewBundles
             var files = new Repository(root).Discover().ToDictionary(f => f.Relative);
             var identity = SourceCatalog(root, files.Values, null, null, out var currentSource);
             Require(currentSource == Str(selection.Cache["source_fingerprint"]), "Inventory sources changed while selecting reviews");
+            profile?.Finish("source_load");
             var scanResult = selection.Cache["scan"]!.AsObject();
             cache = new JsonObject { ["source_fingerprint"] = currentSource, ["identity_catalog"] = identity };
             BuildReviewEntries(files, scanResult, identity, cache, material, inputs, checked((int)Num(selection.Cache["marker_admission"]!["page"])!.Value));
             cache["scan"] = scanResult.DeepClone();
             cache["identity_catalog"] = FindingContract.ReadInventory(JsonSerializer.SerializeToElement(identity, OutputContext.Default.JsonObject), "ReviewIdentityCatalog");
         }
+        profile?.Finish("context_admission");
         sourceFingerprint = Str(cache["source_fingerprint"])!;
         var entries = cache["entries"]!.AsArray();
         int pageLimit = limit ?? Math.Max(1, selection?.Ids.Count ?? entries.Count);
@@ -50,12 +53,16 @@ internal static partial class ReviewBundles
         var observations = new List<JsonObject>();
         var ids = new HashSet<string>();
         var renderer = new JobRenderer(inputs, context);
+        profile?.Finish("observation_index");
         foreach (var entry in Objects(entries).Where(e => selection == null || selection.Ids.Contains(Str(e["review_id"])!)).Skip(offset).Take(pageLimit))
         {
             string id = Str(entry["review_id"])!;
             ids.Add(id);
             if (inputs.Paths.TryGetValue(id, out var candidate))
+            {
                 pathReviews.Add(renderer.PathReview(id, candidate));
+                profile?.Finish("path_reviews");
+            }
             else
                 observations.Add(renderer.Observation(id, inputs.Evidence[Str(subjects[id]!["anchor_id"])!]));
         }
@@ -126,6 +133,7 @@ internal static partial class ReviewBundles
         job["review_coverage"] = coverage;
         job["coverage"] = Copy(scan["coverage"]);
         if (scan["diagnostics"] is JsonArray {Count: > 0}) job["diagnostics"] = Copy(scan["diagnostics"]);
+        profile?.Finish("finalization");
         return job;
     }
 

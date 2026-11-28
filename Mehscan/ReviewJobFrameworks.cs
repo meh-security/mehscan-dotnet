@@ -60,9 +60,7 @@ internal static partial class ReviewBundles
 
         private static JsonObject ContextFact(string role, string symbol, JsonNode location, string excerpt, string engine)
         {
-            var provenance = new JsonObject { ["resolution"] = "textual", ["engine"] = engine };
-            string id = EvidenceId.Hash("fact-artifact-", WireJson(new JsonArray((JsonNode)role, (JsonNode)symbol, Copy(location), (JsonNode)excerpt, Copy(provenance))));
-            return new() { ["role"] = role, ["symbol"] = symbol, ["location"] = location, ["excerpt"] = excerpt, ["evidence_id"] = id, ["provenance"] = provenance };
+            return NeighborhoodFact(role, symbol, location, excerpt, "textual", engine);
         }
 
         private void AddFrameworks(List<JsonObject> facts, HashSet<string> paths)

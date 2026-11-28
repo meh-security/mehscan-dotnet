@@ -119,7 +119,7 @@ internal static class Program
             "project-prepare" => ["--config", "--output", "--stream", "--base", "--artifact", "--pull", "--memory-mode"],
             "project-bind" => ["--source-root", "--inventory", "--stream", "--store", "--memory-store", "--memory-mode"],
             "project-resolve" => ["--project-run"],
-            "review-bundles" => ["--context-lines", "--max-bytes", "--max-reviews", "--max-total-reviews", "--output", "--inventory", "--review-ids", "--ledger", "--include-review-material", "--repository-key", "--source-repository-key", "--scope-label", "--project", "--revision"],
+            "review-bundles" => ["--context-lines", "--max-bytes", "--max-reviews", "--max-total-reviews", "--output", "--inventory", "--review-ids", "--ledger", "--timings", "--include-review-material", "--repository-key", "--source-repository-key", "--scope-label", "--project", "--revision"],
             "review-jobs" or "review-tasks" => ["--context-lines", "--limit", "--offset", "--include-review-material", "--repository-key", "--source-repository-key"],
             "review-ledger" => ["--inventory", "--history", "--output"],
             "review-inventory-list" => ["--inventory", "--ledger", "--selection", "--capability", "--cwe", "--path-prefix",
@@ -200,7 +200,7 @@ internal static class Program
         if (command == "review-bundles")
         {
             Write(ReviewBundles.BuildRun(root, Required("--output"), Setting("--context-lines", 8), ReviewFlag("--include-review-material"),
-                Setting("--max-bytes", 512 * 1024), Setting("--max-reviews", 20), options.ContainsKey("--max-total-reviews") ? Number("--max-total-reviews") : null, options), OutputContext.Default.JsonObject);
+                Setting("--max-bytes", 512 * 1024), Setting("--max-reviews", 20), options.ContainsKey("--max-total-reviews") ? Number("--max-total-reviews") : null, options, ReviewFlag("--timings")), OutputContext.Default.JsonObject);
             return;
         }
         if (command is "review-jobs" or "review-tasks")

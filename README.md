@@ -43,7 +43,9 @@ mehscan investigate review-bundles ./app --output ./review-run
 mehscan investigate review-bundles ./app --inventory ./inventory --review-ids "$review_id" --output ./chunk
 ```
 
-The first two commands emit a page of reviews or individual reviewer tasks. Bundle generation writes a manifest, request files, a source binding and a response directory. Use `--max-reviews` and `--max-bytes` to bound each request. For a full run, `--max-total-reviews` reserves capacity across capability families and records deferred IDs. A selected run inherits its inventory's repository identity, source scope and material policy. It checks the source fingerprint before publishing. Pass `--ledger` with a selection to catch IDs that already have finalized decisions.
+The first two commands emit a page of reviews or individual reviewer tasks. Bundle generation writes a manifest, request files, a source binding and a response directory. Use `--max-reviews` and `--max-bytes` to bound each request. For a full run, `--max-total-reviews` reserves capacity across capability families and records deferred IDs. A selected run inherits its inventory's repository identity, source scope and material policy. It checks the source fingerprint before publishing. Pass `--ledger` with a selection to catch IDs that already have finalized decisions. Use `--timings true` to write a phase breakdown to standard error.
+
+A Razor raw-output review can trace its model property through an observed assignment, a bound request input and a matching persistence call. When a view follows the MVC directory conventions, the request can also include its partial, controller action, retrieval helper and model declaration. Reviewers use these locations to check persistence, retrieval and encoding at runtime.
 
 ## Working with saved reviews
 

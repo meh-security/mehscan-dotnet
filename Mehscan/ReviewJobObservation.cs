@@ -16,13 +16,17 @@ internal static partial class ReviewBundles
             var facts = new List<JsonObject> { SourceFact("source_context", symbol, anchor["location"]!, items.Min(Start), items.Max(End), null,
                 "mehscan bounded observation-review source 1", ref cut) };
             AddFrameworks(facts, [path]);
+            if (V(anchor, "rule_id") == "csharp-razor-html-raw-output" && anchor["captures"]?["html"] != null)
+                cut |= storedModel.Value.AddFacts(anchor, System.Text.Encoding.UTF8.GetString(sources[path].Bytes), facts);
             if (items.Length > 100)
             {
                 var retained = items.Where(e => e != anchor).Take(99).Append(anchor).ToHashSet();
                 items = items.Where(retained.Contains).ToArray();
             }
 
+            input.Profile?.Finish("observation_pre_origin");
             var origin = DecisionOrigin(anchor, items);
+            input.Profile?.Finish("observation_origin");
             var invariant = OperationInvariant(anchor);
             string title = Str(invariant?["title"]) ?? Str(origin?.Policy["title"]) ??
                 $"Review non-path {string.Join("/", Sorted(Words(anchor, "cwe_candidates")))} observation for {Capability(anchor).ToLowerInvariant()}";
@@ -64,7 +68,10 @@ internal static partial class ReviewBundles
             result["title"] = title;
             result["anchor_evidence_ids"] = new JsonArray(Copy(anchor["id"]));
             result["evidence"] = MapObjects(items.Select(e => (JsonObject)e.DeepClone()));
-            return Normalize(result, "ObservationReview");
+            var review = Normalize(result, "ObservationReview");
+            input.Profile?.Finish("observation_post_origin");
+            if (input.Profile != null) input.Profile.Observations++;
+            return review;
         }
 
         private static bool Identifier(string s) => s.Length > 0 && (char.IsAsciiLetter(s[0]) || s[0] == '_') &&

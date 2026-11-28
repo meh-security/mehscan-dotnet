@@ -30,12 +30,14 @@ internal static partial class ReviewBundles
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var scan = ScanReport.Read(repository, false, Environment.ProcessorCount, changes);
         scanTime = System.Diagnostics.Stopwatch.GetElapsedTime(started);
+        job?.Profile?.Finish("scan");
         scan["root"] = root;
         scan = FindingContract.ReadInventory(JsonSerializer.SerializeToElement(scan, OutputContext.Default.JsonObject), "ScanResult");
         var files = repository.Discover().ToDictionary(f => f.Relative);
         var catalog = SourceCatalog(root, files.Values, key, sourceKey, out var fingerprint);
         var cache = new JsonObject { ["identity_catalog"] = catalog, ["schema_version"] = "38", ["portable_input_fingerprint"] = true,
             ["source_fingerprint"] = fingerprint, ["include_review_material"] = material, ["scan"] = scan };
+        job?.Profile?.Finish("source_load");
         BuildReviewEntries(files, scan, catalog, cache, material, job);
         return FindingContract.ReadInventory(JsonSerializer.SerializeToElement(cache, OutputContext.Default.JsonObject));
     }

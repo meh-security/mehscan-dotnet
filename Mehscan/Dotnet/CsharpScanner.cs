@@ -7,7 +7,7 @@ internal sealed record CsharpFileResult(EvidenceCoverage Coverage, List<DotnetEv
 internal static class CsharpScanner
 {
     public static readonly string[] RuleIds = [CsharpDocument.Controller, CsharpDocument.Minimal, CsharpDocument.Grpc,
-        CsharpDocument.Hub, CsharpDocument.Wcf, .. CsharpDocument.SerializerRuleIds, .. CsharpDocument.OutputRuleIds, .. CsharpDocument.LegacyRuleIds, .. CsharpDocument.FilesystemRuleIds, .. CsharpDocument.StandaloneRuleIds, .. CsharpDocument.EfSqlRuleIds, .. CsharpDocument.EfPolicyRuleIds, .. CsharpDocument.StreamingRuleIds, .. CsharpDocument.ProcessRuleIds, .. CsharpDocument.DatabaseRuleIds, .. CsharpDocument.ArchiveRuleIds, .. CsharpDocument.IdentityRuleIds, .. CsharpDocument.HttpPolicyRuleIds, .. CsharpDocument.DirectoryRuleIds, CsharpDocument.StateTransition, .. CsharpDocument.RedirectRuleIds, .. CsharpDocument.HttpClientRuleIds, CsharpDocument.Forwarded, .. CsharpDocument.PrivilegeRuleIds, .. CsharpDocument.CatalogOperationIds];
+        CsharpDocument.Hub, CsharpDocument.Wcf, .. CsharpDocument.SerializerRuleIds, .. CsharpDocument.OutputRuleIds, .. CsharpDocument.LegacyRuleIds, .. CsharpDocument.FilesystemRuleIds, .. CsharpDocument.StandaloneRuleIds, .. CsharpDocument.EfSqlRuleIds, .. CsharpDocument.EfPolicyRuleIds, .. CsharpDocument.StreamingRuleIds, .. CsharpDocument.ProcessRuleIds, .. CsharpDocument.DatabaseRuleIds, .. CsharpDocument.ArchiveRuleIds, .. CsharpDocument.IdentityRuleIds, .. CsharpDocument.HttpPolicyRuleIds, .. CsharpDocument.DirectoryRuleIds, CsharpDocument.StateTransition, .. CsharpDocument.RedirectRuleIds, .. CsharpDocument.HttpClientRuleIds, CsharpDocument.Forwarded, .. CsharpDocument.PrivilegeRuleIds, .. CsharpDocument.CatalogOperationIds, .. CsharpDocument.ConfiguredCallIds];
 
     public static CsharpFileResult[] Scan(SourceFile[] files, List<SourceFile> discovered, ImpactScope? scope, int jobs)
     {
@@ -129,6 +129,7 @@ internal static class CsharpScanner
             string path = document.File.Relative;
             document.CollectRpc(contracts);
             document.CollectCatalogOperations(fileImports);
+            document.CollectConfiguredCalls();
             document.CollectSerializers(projects);
             document.CollectHttpPolicy();
             document.CollectStateTransitions();

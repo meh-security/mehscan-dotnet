@@ -5,7 +5,7 @@ namespace Mehscan;
 
 internal static partial class ReviewBundles
 {
-    private static JsonObject ReadMemoryContext(string root, string store, LocalSnapshot snapshot, string stream, string? batchId)
+    private static JsonObject ReadMemoryContext(string root, string store, LocalSnapshot snapshot, string stream, string? batchId, bool export, JsonNode? comparison)
     {
         var batches = new JsonArray();
         var result = new JsonObject { ["authority"] = "retained_context", ["snapshot"] = snapshot.Id,
@@ -26,6 +26,7 @@ internal static partial class ReviewBundles
             using var cmd = db.CreateCommand();
             cmd.Transaction = tx;
             long version = SchemaVersion(cmd);
+            if (export) return ExportMemory(cmd, snapshot, stream, batchId!, version, comparison);
             if (batchId != null) return CompareMemory(cmd, snapshot, stream, batchId, version);
             if (version < 2) return result;
             Bind(cmd, """

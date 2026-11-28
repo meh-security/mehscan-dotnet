@@ -84,7 +84,11 @@ internal static partial class ClosedReport
     {
         using var stream = File.OpenRead(path);
         using var doc = JsonDocument.Parse(stream, new JsonDocumentOptions { AllowDuplicateProperties = false });
-        var receipt = doc.RootElement;
+        return ReadCloseBinding(doc.RootElement);
+    }
+
+    internal static (string Run, string Digest, ulong Generation) ReadCloseBinding(JsonElement receipt)
+    {
         static JsonElement Field(JsonElement obj, string key, JsonValueKind kind) =>
             obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(key, out var v) && v.ValueKind == kind ? v :
             throw new InvalidDataException($"Invalid close receipt field {key}");

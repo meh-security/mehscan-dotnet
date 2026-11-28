@@ -9,12 +9,17 @@ internal static partial class ReviewBundles
     private static string MemoryHash(params JsonNode?[] values) => Digest(WireJson(new JsonArray(values)));
     private static string IntegerText(JsonNode? value) => checked((long)(Num(value) ?? throw new InvalidDataException("Missing numeric review field"))).ToString(CultureInfo.InvariantCulture);
 
+    private static string RetainedBatchId(LocalSnapshot snapshot, string stream, JsonObject admission)
+    {
+        return MemoryHash(snapshot.Id, snapshot.Inventory, stream, Copy(admission["generation"]), Copy(admission["attempt"]),
+            Copy(admission["status"]), ScanReport.Strings(Objects(admission["records"]).Select(r => Str(r["decision_id"])!)));
+    }
+
     private static JsonObject RetainDecisions(SqliteCommand cmd, LocalSnapshot snapshot, string stream, JsonObject admission)
     {
         var records = Objects(admission["records"]).ToArray();
         Require(SharingBinding(cmd, snapshot.Repository) == null || records.Length == 0, "Local retention requires the same sharing audience as native admission");
-        string batch = MemoryHash(snapshot.Id, snapshot.Inventory, stream, Copy(admission["generation"]), Copy(admission["attempt"]),
-            Copy(admission["status"]), ScanReport.Strings(records.Select(r => Str(r["decision_id"])!)));
+        string batch = RetainedBatchId(snapshot, stream, admission);
         bool created = Execute(cmd, "INSERT INTO assessment_batches VALUES ($p0,$p1,$p2,$p3,$p4,$p5,$p6) ON CONFLICT(id) DO NOTHING",
             batch, snapshot.Id, snapshot.Inventory, stream, IntegerText(admission["generation"]), Str(admission["attempt"]), Str(admission["status"])) > 0;
         if (SchemaVersion(cmd) < 4) InstallMemorySql(cmd, "v4");

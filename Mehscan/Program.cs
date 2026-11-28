@@ -36,6 +36,7 @@ internal static class Program
         mehscan memory knowledge-withdraw --source-root ROOT --inventory DIR --item ID --author NAME --expected-revision ID [--store FILE]
         mehscan memory location --source-root ROOT --inventory DIR
         mehscan memory compare --source-root ROOT --inventory DIR --stream STREAM --batch ID [--store FILE]
+        mehscan memory export (--close-receipt FILE | --source-root ROOT --inventory DIR --stream STREAM --batch ID [--store FILE])
         mehscan memory retain --source-root ROOT --inventory DIR --state-store DIR --stream STREAM --generation N [--store FILE]
         mehscan memory assessments --source-root ROOT --inventory DIR --stream STREAM [--store FILE]
         mehscan memory snapshot --source-root ROOT --inventory DIR [--store FILE] [--base SNAPSHOT]
@@ -136,6 +137,7 @@ internal static class Program
             "memory-knowledge-put" => ["--source-root", "--inventory", "--input", "--store"],
             "memory-knowledge-list" => ["--source-root", "--inventory", "--item", "--history", "--store"],
             "memory-knowledge-withdraw" => ["--source-root", "--inventory", "--item", "--author", "--expected-revision", "--store"],
+            "memory-export" => ["--close-receipt", "--source-root", "--inventory", "--stream", "--batch", "--store"],
             "memory-retain" => ["--source-root", "--inventory", "--stream", "--state-store", "--store", "--generation"],
             "memory-location" => ["--source-root", "--inventory"],
             "memory-compare" => ["--source-root", "--inventory", "--stream", "--store", "--batch"],
@@ -260,9 +262,15 @@ internal static class Program
                 options.GetValueOrDefault("--author"), command == "memory-knowledge-withdraw" ? Required("--expected-revision") : null, ReviewFlag("--history")), OutputContext.Default.JsonObject);
             return;
         }
-        if (command is "memory-snapshot" or "memory-location" or "memory-assessments" or "memory-compare" or "memory-retain")
+        if (command is "memory-snapshot" or "memory-location" or "memory-assessments" or "memory-compare" or "memory-retain" or "memory-export")
         {
             if (root != ".") throw new ArgumentException("Memory operations accept named options only");
+            if (command == "memory-export" && options.TryGetValue("--close-receipt", out var close))
+            {
+                if (options.Count != 1) throw new ArgumentException("The close receipt supplies all memory export inputs");
+                Write(ReviewBundles.ExportClosedMemory(close), OutputContext.Default.JsonObject);
+                return;
+            }
             ReviewBundles.RetentionRequest? retention = null;
             if (command == "memory-retain")
             {
@@ -271,8 +279,8 @@ internal static class Program
                 retention = new(Required("--state-store"), generation);
             }
             Write(ReviewBundles.MemoryOperation(command, Required("--source-root"), Required("--inventory"), options.GetValueOrDefault("--store"),
-                options.GetValueOrDefault("--base"), command is "memory-assessments" or "memory-compare" or "memory-retain" ? Required("--stream") : null,
-                command == "memory-compare" ? Required("--batch") : null, retention), OutputContext.Default.JsonObject);
+                options.GetValueOrDefault("--base"), command is "memory-assessments" or "memory-compare" or "memory-retain" or "memory-export" ? Required("--stream") : null,
+                command is "memory-compare" or "memory-export" ? Required("--batch") : null, retention), OutputContext.Default.JsonObject);
             return;
         }
         if (command == "project-prepare")

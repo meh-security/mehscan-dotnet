@@ -35,7 +35,7 @@ internal static partial class ReviewBundles
         Require(Str(cache["schema_version"]) == "38", "Unsupported review inventory version");
         if (cache["scan"]!["impact_scope"] is JsonObject scope) CheckSnapshot(scope, root);
         ValidateSourceQuestions(root, cache);
-        var snapshot = CaptureSources(root, cache, input, retainSource: batch != null || retention != null);
+        var snapshot = CaptureSources(root, cache, input, retainSource: command == "memory-compare" || retention != null);
         if (retention != null)
         {
             Require(retention.Repository == null || retention.Repository == key, "Memory inventory belongs to a different repository");
@@ -44,7 +44,7 @@ internal static partial class ReviewBundles
             var admission = Journal(Path.GetFullPath(retention.Journal), streamKey, false, project: state => state.Admission(streamKey, retention.Generation, snapshot), through: retention.Through);
             return SaveSnapshot(root, store, snapshot, null, cmd => RetainDecisions(cmd, snapshot, stream!, admission));
         }
-        return stream == null ? SaveSnapshot(root, store, snapshot, baseline) : ReadMemoryContext(root, store, snapshot, stream, batch);
+        return stream == null ? SaveSnapshot(root, store, snapshot, baseline) : ReadMemoryContext(root, store, snapshot, stream, batch, command == "memory-export", cache["scan"]?["impact_scope"]?["comparison"]);
     }
 
     private static LocalSnapshot CaptureSources(string root, JsonObject cache, string input, bool retainSource = false)

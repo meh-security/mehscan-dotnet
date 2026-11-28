@@ -51,6 +51,11 @@ internal sealed record ProjectReceipt(string SourceRoot, string Inventory, strin
     public static ProjectReceipt Open(string path)
     {
         var receipt = Resolve(path);
+        return Open(path, receipt);
+    }
+
+    internal static ProjectReceipt Open(string path, JsonObject receipt)
+    {
         string source = (string)receipt["source_root"]!;
         string run = Path.Combine(Path.GetDirectoryName(ChangedPaths.Resolve(Path.GetFullPath(path)))!, "run");
         Outside(source, run);

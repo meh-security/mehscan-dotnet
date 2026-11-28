@@ -15,6 +15,8 @@ internal static partial class ReviewBundles
             internal readonly string Id = id, Snapshot = snapshot, Owner = owner;
             internal readonly JsonObject Binding = binding;
             internal string Status = "running";
+            internal string? ReportDigest;
+            internal ulong ClosedAt;
             internal readonly SortedSet<string> Admissions = new(StringComparer.Ordinal);
             internal JsonObject History() => new() { ["generation"] = Generation, ["attempt_id"] = Id, ["snapshot_id"] = Snapshot,
                 ["binding"] = Copy(Binding), ["status"] = Status, ["admissions"] = ScanReport.Strings(Admissions) };
@@ -65,6 +67,8 @@ internal static partial class ReviewBundles
             Require(cmd["inventory_input_fingerprint"] == null || JsonNode.DeepEquals(cmd["inventory_input_fingerprint"], current.Binding["inventory_input_fingerprint"]),
                 "Inventory differs from the claimed generation");
             current.Status = status;
+            current.ReportDigest = Str(cmd["findings_sha256"]);
+            current.ClosedAt = Sequence + 1;
             return new() { ["status"] = status, ["generation"] = current.Generation };
         }
 
@@ -152,7 +156,8 @@ internal static partial class ReviewBundles
                 Str(attempt.Binding["source_fingerprint"]) == snapshot.Source && Str(attempt.Binding["inventory_input_fingerprint"]) == snapshot.Inventory,
                 "Memory admission does not match the current generation and inventory");
             Require(attempt.Status is "finished" or "incomplete", "Memory retention requires a finished or incomplete attempt");
-            return new() { ["generation"] = generation, ["attempt"] = attempt.Id, ["status"] = attempt.Status, ["records"] = CurrentRecords(key, true) };
+            return new() { ["generation"] = generation, ["attempt"] = attempt.Id, ["status"] = attempt.Status, ["records"] = CurrentRecords(key, true),
+                ["close_sequence"] = attempt.ClosedAt, ["findings_sha256"] = attempt.ReportDigest };
         }
 
         internal JsonObject View(string key, bool history)

@@ -81,6 +81,8 @@ Use `mehscan project bind --source-root ROOT --inventory DIR --stream NAME` to a
 
 Use `mehscan state plan-template --project-run FILE` to generate the initial completion plan. You can also pass `--inventory DIR --source-root ROOT`. The default selects every review ID. With `--policy value --selection policy`, the plan records the reason for each initial deferral. Changed files start as unassessed, including deleted and unsupported files.
 
+Save the template as a JSON file and submit it with `mehscan state plan --project-run FILE --claim CLAIM --input DRAFT --operation-key KEY`. The receipt returns the plan ID. To replace the plan, pass that ID with `--expected-plan-id`. `state status` reports missing decisions, unresolved questions, coverage limits and progress on changed paths. `state history` preserves each revision.
+
 To bind a plan to a reviewer package, add `--skill-root DIR`. The runtime contract records its content hash, worker protocol and research limits. It accepts optional primary and expert provider contracts. Use `mehscan state runtime-template --skill-root DIR` to inspect this contract independently. Native AOT records the SHA-256 of the running executable. Framework-dependent builds bind the managed scanner and its analysis dependencies. A runtime-bound plan identifies the build that prepared it.
 
 `mehscan memory location --source-root ROOT --inventory DIR` prints the local journal and database paths. `mehscan memory snapshot --source-root ROOT --inventory DIR` captures the source fingerprint and file hashes. Pass a previous snapshot ID with `--base ID` to list added, modified and removed files. Both the .NET and v0.19.0 CLIs can update the same local database.

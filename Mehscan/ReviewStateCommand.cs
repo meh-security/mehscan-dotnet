@@ -25,7 +25,7 @@ internal static partial class ReviewBundles
             throw new ArgumentException("Persistent retention requires a source root and inventory");
         if (root != null) { root = BoundRoot(root); ProjectReceipt.Outside(root, store); }
         JsonObject? cache = null, binding = null;
-        if (command is "state-claim" or "state-record")
+        if (command is "state-claim" or "state-record" or "state-plan")
         {
             inventory = Need("--inventory");
             root ??= BoundRoot(Need("--source-root"));
@@ -68,6 +68,15 @@ internal static partial class ReviewBundles
         if (command == "state-claim")
             action = new() { ["kind"] = "claim", ["repository_key"] = repository, ["stream"] = name, ["binding"] = binding, ["attempt_id"] = Need("--attempt-id"),
                 ["expected_generation"] = Count("--expected-generation"), ["retry"] = Switch("--retry") };
+        else if (command == "state-plan")
+        {
+            var plan = MaterializePlan(root!, binding!, cache!, Read(Need("--input")));
+            ValidateLiveRuntime(plan["runtime"], root!, options);
+            BoundProjectInventory(root!, inventory!, out var rechecked);
+            Require(rechecked == Str(binding!["inventory_input_fingerprint"]), "Source or inventory changed while preparing the plan");
+            action = new() { ["kind"] = "plan", ["key"] = key, ["generation"] = Count("--generation"), ["owner"] = Need("--owner"),
+                ["expected_plan_id"] = options.GetValueOrDefault("--expected-plan-id"), ["plan"] = plan };
+        }
         else if (command == "state-record")
         {
             string? reviewer = options.GetValueOrDefault("--reviewer");

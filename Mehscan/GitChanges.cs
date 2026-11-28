@@ -108,6 +108,24 @@ internal static class GitChanges
         catch (IOException) { return ""; }
     }
 
+    internal static string BaseText(string root, string revision, string path)
+    {
+        string prefix = Text(root, "rev-parse", "--show-prefix").TrimEnd('\n', '\r');
+        return Run(root, ["-c", "core.hooksPath=", "-c", "core.fsmonitor=false", "cat-file", "blob", revision + ":" + prefix + path], stream =>
+        {
+            const int limit = 10 * 1024 * 1024;
+            using var bytes = new MemoryStream();
+            byte[] buffer = new byte[32768];
+            int n;
+            while ((n = stream.Read(buffer)) != 0)
+            {
+                if (bytes.Length + n > limit) throw new InvalidDataException("Base source exceeds 10 MiB");
+                bytes.Write(buffer, 0, n);
+            }
+            return ChangedSnapshot.Utf8.GetString(bytes.GetBuffer(), 0, (int)bytes.Length).Replace("\r\n", "\n", StringComparison.Ordinal);
+        });
+    }
+
     private static string Text(string root, params string[] args) => Run(root, args, stream =>
     {
         using var reader = new StreamReader(stream, ChangedSnapshot.Utf8, detectEncodingFromByteOrderMarks: false);

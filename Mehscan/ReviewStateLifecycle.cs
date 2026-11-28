@@ -6,7 +6,7 @@ namespace Mehscan;
 
 internal static partial class ReviewBundles
 {
-    private sealed class LocalReviewState
+    private sealed partial class LocalReviewState
     {
         internal ulong Sequence;
         private sealed class Attempt(ulong generation, string id, string snapshot, JsonObject binding, string owner)
@@ -15,6 +15,7 @@ internal static partial class ReviewBundles
             internal readonly string Id = id, Snapshot = snapshot, Owner = owner;
             internal readonly JsonObject Binding = binding;
             internal string Status = "running";
+            internal readonly JsonArray Plans = [];
             internal string? ReportDigest;
             internal ulong ClosedAt;
             internal readonly SortedSet<string> Admissions = new(StringComparer.Ordinal);
@@ -49,6 +50,7 @@ internal static partial class ReviewBundles
             string kind = String(cmd, "kind");
             string[] allowed = kind switch
             {
+                "plan" => ["kind","key","generation","owner","expected_plan_id","plan","work_package"],
                 "claim" => ["kind","repository_key","stream","binding","attempt_id","expected_generation","retry","audit_parent","continuation_policy","routed_source_generation"],
                 "record" => ["kind","key","generation","owner","records","supersessions","provenance","work_package","assignment"],
                 "end" => ["kind","key","generation","owner","status","inventory_input_fingerprint","findings_sha256"],
@@ -61,6 +63,7 @@ internal static partial class ReviewBundles
             var current = stream.Current;
             Require(current.Status == "running" && current.Generation == Number(cmd, "generation") && current.Owner == String(cmd, "owner"),
                 "A stale generation, wrong owner or terminal attempt cannot update state");
+            if (kind == "plan") return Plan(cmd, current);
             if (kind == "record") return Record(cmd, stream);
             string status = String(cmd, "status");
             Require(status is "finished" or "cancelled" or "incomplete", "Invalid terminal review state");
@@ -101,6 +104,7 @@ internal static partial class ReviewBundles
                 cmd["supersessions"] is JsonArray links && links.All(item => item is JsonObject) && cmd["provenance"] is JsonObject, "Invalid record command");
             var attempt = stream.Current;
             var binding = attempt.Binding;
+            Require(attempt.Plans.Count == 0 || attempt.Plans[^1]!["plan"]!["runtime"] == null, "Runtime-bound review requires its exact work package");
             var incoming = new SortedDictionary<string, JsonObject>(StringComparer.Ordinal);
             foreach (var record in Objects(cmd["records"]))
             {
@@ -182,13 +186,16 @@ internal static partial class ReviewBundles
                     .Select(p => new JsonObject { ["state_subject_key"] = p.Key, ["decision_ids"] = ScanReport.Strings(p.Value) })), ["alert_disposition"] = "not_established",
                 ["completion"] = new JsonObject { ["status"] = "not_planned", ["review_work_complete"] = false, ["accounting_complete"] = false, ["security_resolution"] = "not_established" },
                 ["pending_questions"] = new JsonArray() };
+            if (current.Plans.Count > 0) result["completion"] = CompletionView(current.Plans[^1]!, current.Binding, subjects);
             if (history)
             {
                 result["attempts"] = MapObjects(stream.Attempts.Select(a => a.History()));
                 result["decisions"] = Copy(stream.Decisions);
                 result["supersessions"] = Copy(stream.Lineage);
                 result["admission_provenance"] = Copy(stream.Provenance);
-                foreach (string field in new[] { "completion_plans", "pending_history", "fact_history", "fact_review_admissions" }) result[field] = new JsonObject();
+                result["completion_plans"] = new JsonObject(stream.Attempts.Where(a => a.Plans.Count > 0).Select(a =>
+                    KeyValuePair.Create(a.Generation.ToString(CultureInfo.InvariantCulture), Copy(a.Plans))));
+                foreach (string field in new[] { "pending_history", "fact_history", "fact_review_admissions" }) result[field] = new JsonObject();
             }
             return result;
         }

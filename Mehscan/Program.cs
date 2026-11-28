@@ -27,6 +27,8 @@ internal static class Program
         mehscan state claim --project-run FILE --attempt-id ID --expected-generation N --operation-key KEY
         mehscan state record --project-run FILE --run DIR --claim CLAIM_FILE --operation-key KEY
         mehscan state end --project-run ADMITTED_FILE --claim CLAIM_FILE --status finished|incomplete|cancelled --operation-key KEY
+        mehscan state plan (--project-run FILE --claim FILE | --store DIR --stream NAME --inventory DIR --source-root ROOT --generation N --owner TOKEN)
+                           --input DRAFT --operation-key KEY [--expected-plan-id ID] [--skill-root DIR] [--provider-contract FILE]
         mehscan state plan-template (--inventory DIR --source-root ROOT | --project-run FILE) [--policy value|comprehensive] [--selection all|policy]
                                     [--skill-root DIR] [--provider-contract FILE] [--review-orchestration FILE]
         mehscan state runtime-template --skill-root DIR [--policy value|comprehensive] [--provider-contract FILE] [--review-orchestration FILE]
@@ -128,6 +130,7 @@ internal static class Program
             "source-review-plan" => ["--close-receipt", "--inventory", "--review-ids", "--include-supporting-source"],
             "review-facts" => ["--inventory", "--notes", "--facts", "--output", "--contract"],
             "review-inventory" => ["--changed-from", "--files-from", "--diff-mode", "--target", "--merge-base", "--continue-from", "--marker-page", "--output", "--repository-key", "--source-repository-key", "--include-review-material", "--timings"],
+            "state-plan" => ["--project-run", "--claim", "--store", "--stream", "--inventory", "--source-root", "--generation", "--owner", "--input", "--expected-plan-id", "--operation-key", "--skill-root", "--provider-contract", "--memory-mode", "--memory-store"],
             "state-claim" => ["--project-run", "--store", "--stream", "--inventory", "--source-root", "--attempt-id", "--expected-generation", "--operation-key", "--coordination-key", "--retry"],
             "state-record" => ["--project-run", "--claim", "--store", "--stream", "--inventory", "--source-root", "--run", "--generation", "--owner", "--operation-key", "--allow-partial", "--reviewer", "--supersessions", "--memory-mode", "--memory-store"],
             "state-end" => ["--project-run", "--claim", "--store", "--stream", "--repository-key", "--generation", "--owner", "--operation-key", "--status", "--memory-mode", "--memory-store", "--inventory", "--source-root"],
@@ -243,7 +246,7 @@ internal static class Program
                 options.GetValueOrDefault("--output"), options.GetValueOrDefault("--contract")), OutputContext.Default.JsonObject);
             return;
         }
-        if (command is "state-claim" or "state-record" or "state-end" or "state-history" or "state-status")
+        if (command is "state-plan" or "state-claim" or "state-record" or "state-end" or "state-history" or "state-status")
         {
             if (root != ".") throw new ArgumentException("State operations accept named options only");
             Write(ReviewBundles.StateCommand(command, options), OutputContext.Default.JsonObject);

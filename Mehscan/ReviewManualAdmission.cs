@@ -18,7 +18,7 @@ internal static partial class ReviewBundles
         if (command is not ("state-status" or "state-history")) Supply("--source-root", "source_root");
         if (command == "state-end" && options.TryGetValue("--repository-key", out var key))
             Require(key == Str(project["repository_key"]), "Repository key differs from project run");
-        if (command is "state-record" or "state-end")
+        if (command is "state-plan" or "state-record" or "state-end")
         {
             if (Str(project["memory"]?["reason"]) == "temporary_mode")
                 Require(options.TryAdd("--memory-mode", "temporary"), "Project run already supplies the memory mode");

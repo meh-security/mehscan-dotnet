@@ -2,6 +2,23 @@
 
 The Linux x64 tests compared Rust v0.19.0 with two .NET 11 builds, Native AOT and framework-dependent Release. Every workload and worker count produced equal parsed JSON across implementations, including coverage, evidence and security paths.
 
+## Release JIT versus Native AOT
+
+The two executables scanned the same four input snapshots used for the integrated ast-grep benchmark on Linux x64 with a four-CPU quota. Both were published from commit `779548d` with `-c Release -r linux-x64` using SDK 11.0.100. The framework-dependent JIT build ran on .NET 11.0.0 with default tiering and application ReadyToRun disabled. The Native AOT build used `PublishAot=true`.
+
+Each cell is the median of ten fresh processes. JIT and AOT ran in alternating order with a warm filesystem cache. Time includes process startup, parsing, matching and JSON output. The speedup is the JIT median divided by the AOT median. The harness checked complete report equality for every workload at each worker count. [Raw samples](release-jit-vs-aot.csv)
+
+| Input | Workers | JIT | Native AOT | AOT speedup | JIT peak RSS | AOT peak RSS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Small Razor project | 1 | 663.3 ms | 101.9 ms | 6.51× | 77.9 MiB | 45.6 MiB |
+| Small Razor project | 4 | 674.2 ms | 80.4 ms | 8.39× | 77.9 MiB | 45.5 MiB |
+| eShop Blazor storefront | 1 | 829.1 ms | 107.3 ms | 7.73× | 84.6 MiB | 51.4 MiB |
+| eShop Blazor storefront | 4 | 769.0 ms | 98.9 ms | 7.78× | 85.7 MiB | 51.8 MiB |
+| Combined .NET fixtures | 1 | 1,544.1 ms | 231.3 ms | 6.68× | 104.3 MiB | 69.3 MiB |
+| Combined .NET fixtures | 4 | 1,043.3 ms | 190.7 ms | 5.47× | 110.7 MiB | 71.2 MiB |
+| Scanner and matcher source | 1 | 3,297.2 ms | 779.0 ms | 4.23× | 139.1 MiB | 100.0 MiB |
+| Scanner and matcher source | 4 | 1,919.6 ms | 376.6 ms | 5.10× | 142.9 MiB | 99.7 MiB |
+
 ## Integrated ast-grep parser and matcher
 
 The managed parser in commit `219b721` was the baseline. The integrated build reads complete UTF-8 documents directly into ast-grep's index. The matcher searches that index for both individual patterns and rule catalogs. Both Linux x64 binaries used .NET 11 Native AOT. Each result is the median of sixteen paired fresh-process scans with a warm file cache and alternating run order. Every pair of configurations produced equal JSON reports. [Raw samples](astgrep-integration.csv)

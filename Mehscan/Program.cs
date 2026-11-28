@@ -33,6 +33,7 @@ internal static class Program
         mehscan investigate imports [ROOT] --name NAME [--limit N]
         mehscan investigate source [ROOT] --path FILE --start-line N --end-line N
 
+        mehscan investigate review-facts [ROOT] --inventory DIR (--notes INPUT --output FILE | --facts FILE) [--contract KEY]
         mehscan investigate review-inventory-list --inventory DIR [--ledger FILE] [--selection all|value|deferred|comprehensive|excluded]
                          [--capability NAME] [--cwe CWE] [--path-prefix PATH] [--contract KEY] [--operand-kind KIND]
                          [--group-by contract|implementation] [--offset N] [--limit N]
@@ -85,6 +86,7 @@ internal static class Program
         {
             "scan" => ["--format", "--include-tests", "--jobs", "--changed-from", "--files-from", "--diff-mode", "--target", "--merge-base"],
             "source" => ["--path", "--start-line", "--end-line"],
+            "review-facts" => ["--inventory", "--notes", "--facts", "--output", "--contract"],
             "review-inventory-list" => ["--inventory", "--ledger", "--selection", "--capability", "--cwe", "--path-prefix",
                 "--contract", "--operand-kind", "--group-by", "--offset", "--limit"],
             "review-bundle-summary" => ["--run", "--responses", "--source-root", "--allow-partial"],
@@ -140,6 +142,12 @@ internal static class Program
             Write(value, info);
         }
 
+        if (command == "review-facts")
+        {
+            Write(ReviewBundles.ReviewFacts(Required("--inventory"), root, options.GetValueOrDefault("--notes"), options.GetValueOrDefault("--facts"),
+                options.GetValueOrDefault("--output"), options.GetValueOrDefault("--contract")), OutputContext.Default.JsonObject);
+            return;
+        }
         if (command == "review-inventory-list")
         {
             Write(ReviewBundles.InventoryList(Required("--inventory"), options), OutputContext.Default.JsonObject);

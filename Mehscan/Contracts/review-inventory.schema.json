@@ -1,0 +1,306 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Built-in scan and source-review inventory cache for mehscan v0.19.0.",
+  "$ref": "#/$defs/ReviewInventory",
+  "$defs": {
+    "Coverage": {
+      "type": "object",
+      "properties": {
+        "totals": {"$ref": "finding-report.schema.json#/$defs/CoverageTotals"},
+        "languages": {"type": "object", "additionalProperties": {"$ref": "#/$defs/LanguageCoverage"}, "x-key-enum": "Language"},
+        "security_surfaces": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615}},
+        "cwe": {"type": "array", "items": {"$ref": "#/$defs/CweCoverage"}},
+        "producers": {
+          "$ref": "#/$defs/ProducerCoverage",
+          "default": {"loaded_declarative_rules": 0, "observed_procedural_evidence": 0, "unattributed_procedural_evidence": 0},
+          "x-omit-default": true
+        },
+        "files": {"type": "array", "items": {"$ref": "#/$defs/FileCoverage"}},
+        "source_configurations": {"type": "object", "additionalProperties": {"$ref": "#/$defs/SourceConfiguration"}, "default": {}, "x-omit-default": true},
+        "omitted_files_by_extension": {"type": "object", "additionalProperties": {"$ref": "#/$defs/OmittedExtensionCoverage"}, "default": {}, "x-omit-default": true},
+        "ignored_subtrees": {"type": "array", "items": {"type": "string"}}
+      },
+      "required": ["totals", "languages", "security_surfaces", "cwe", "files", "ignored_subtrees"]
+    },
+    "CweCoverage": {
+      "type": "object",
+      "properties": {
+        "cwe": {"type": "string"},
+        "level": {"anyOf": [{"$ref": "#/$defs/CweSupportLevel"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "declarative_languages": {"type": "array", "items": {"$ref": "finding-report.schema.json#/$defs/Language"}, "default": [], "x-omit-default": true},
+        "observed_procedural_languages": {"type": "array", "items": {"$ref": "finding-report.schema.json#/$defs/Language"}, "default": [], "x-omit-default": true},
+        "supported_languages": {"type": "array", "items": {"$ref": "finding-report.schema.json#/$defs/Language"}},
+        "language_independent": {"type": "boolean", "default": false, "x-omit-default": true}
+      },
+      "required": ["cwe", "supported_languages"]
+    },
+    "CweSupportLevel": {"enum": ["partial", "full"]},
+    "Diagnostic": {
+      "type": "object",
+      "properties": {
+        "level": {"$ref": "#/$defs/DiagnosticLevel"},
+        "message": {"type": "string"},
+        "path": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true}
+      },
+      "required": ["level", "message"]
+    },
+    "DiagnosticLevel": {"enum": ["warning", "error"]},
+    "FileCoverage": {
+      "type": "object",
+      "properties": {
+        "path": {"type": "string"},
+        "language": {"anyOf": [{"$ref": "finding-report.schema.json#/$defs/Language"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "status": {"$ref": "#/$defs/FileStatus"},
+        "reason": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true}
+      },
+      "required": ["path", "status"]
+    },
+    "FileStatus": {"enum": ["scanned", "secret_scanned", "secret_skipped", "ignored", "unsupported", "parse_failed"]},
+    "LanguageCoverage": {
+      "type": "object",
+      "properties": {
+        "discovered": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "scanned": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "parse_failed": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "evidence": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615}
+      },
+      "required": ["discovered", "scanned", "parse_failed", "evidence"]
+    },
+    "OmittedExtensionCoverage": {
+      "type": "object",
+      "properties": {
+        "non_source": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615, "default": 0, "x-omit-default": true},
+        "secret_scan_disabled": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615, "default": 0, "x-omit-default": true},
+        "unsupported_source": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615, "default": 0, "x-omit-default": true}
+      }
+    },
+    "ProducerCoverage": {
+      "type": "object",
+      "properties": {
+        "loaded_declarative_rules": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "observed_procedural_evidence": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "unattributed_procedural_evidence": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615}
+      },
+      "required": ["loaded_declarative_rules", "observed_procedural_evidence", "unattributed_procedural_evidence"]
+    },
+    "Proposal": {
+      "type": "object",
+      "properties": {
+        "key": {"type": "string"},
+        "assignment_id": {"type": "string"},
+        "capability": {"$ref": "finding-report.schema.json#/$defs/Capability"},
+        "cwes": {"type": "array", "items": {"type": "string"}},
+        "question": {"type": "string"},
+        "mechanism": {"type": "string"},
+        "consequence": {"type": "string"},
+        "priority": {"type": "string"},
+        "anchor": {"$ref": "#/$defs/SourceCitation"},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/SourceCitation"}}
+      },
+      "required": ["key", "assignment_id", "capability", "cwes", "question", "mechanism", "consequence", "priority", "anchor", "evidence"],
+      "additionalProperties": false
+    },
+    "ReviewAdmissionAudit": {
+      "type": "object",
+      "properties": {
+        "classified_boundary_count": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "counts": {"type": "array", "items": {"$ref": "#/$defs/ReviewAdmissionAuditCount"}, "default": [], "x-omit-default": true},
+        "excluded_examples": {"type": "array", "items": {"$ref": "#/$defs/ReviewAdmissionAuditExample"}, "default": [], "x-omit-default": true},
+        "closed_operands": {"type": "array", "items": {"$ref": "#/$defs/ReviewAdmissionAuditExample"}, "default": [], "x-omit-default": true}
+      },
+      "required": ["classified_boundary_count"]
+    },
+    "ReviewAdmissionAuditCount": {
+      "type": "object",
+      "properties": {
+        "capability": {"$ref": "finding-report.schema.json#/$defs/Capability"},
+        "disposition": {"$ref": "#/$defs/ReviewAdmissionDisposition"},
+        "count": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615}
+      },
+      "required": ["capability", "disposition", "count"]
+    },
+    "ReviewAdmissionAuditExample": {
+      "type": "object",
+      "properties": {
+        "evidence_id": {"type": "string"},
+        "rule_id": {"type": "string"},
+        "capability": {"$ref": "finding-report.schema.json#/$defs/Capability"},
+        "disposition": {"$ref": "#/$defs/ReviewAdmissionDisposition"},
+        "location": {"$ref": "finding-report.schema.json#/$defs/Location"},
+        "operand_fact": {"anyOf": [{"$ref": "finding-report.schema.json#/$defs/OperandFact"}, {"type": "null"}], "default": null, "x-omit-default": true}
+      },
+      "required": ["evidence_id", "rule_id", "capability", "disposition", "location"]
+    },
+    "ReviewAdmissionDisposition": {
+      "enum": [
+        "path_owned",
+        "observation_admitted",
+        "safely_suppressed",
+        "duplicate_superseded",
+        "inventory_only",
+        "context_only",
+        "excluded_review_material",
+        "unclassified"
+      ]
+    },
+    "ReviewIdentitySummary": {
+      "type": "object",
+      "properties": {
+        "anchor_id": {"type": "string"},
+        "occurrence_key": {"type": "string"},
+        "subject_key": {"type": "string"},
+        "continuity": {"$ref": "finding-report.schema.json#/$defs/IdentityContinuity"}
+      },
+      "required": ["anchor_id", "occurrence_key", "subject_key", "continuity"]
+    },
+    "ReviewInventory": {
+      "type": "object",
+      "properties": {
+        "identity_catalog": {
+          "anyOf": [{"$ref": "review-bundle.schema.json#/$defs/ReviewIdentityCatalog"}, {"type": "null"}],
+          "default": null,
+          "x-omit-default": true
+        },
+        "schema_version": {"type": "string"},
+        "portable_input_fingerprint": {"type": "boolean", "default": false, "x-omit-default": true},
+        "rust_configuration_revision": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "cpp_effect_revision": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "source_fingerprint": {"type": "string"},
+        "include_review_material": {"type": "boolean"},
+        "entries": {"type": "array", "items": {"$ref": "#/$defs/ReviewInventoryEntry"}},
+        "admission_audit": {"$ref": "#/$defs/ReviewAdmissionAudit", "default": {"classified_boundary_count": 0}},
+        "marker_admission": {
+          "$ref": "#/$defs/ReviewMarkerAdmission",
+          "default": {"page": 0, "recognized": 0, "previously_admitted": 0, "admitted": 0, "budget_deferred": 0}
+        },
+        "scan": {"$ref": "#/$defs/ScanResult"},
+        "semantic_inputs": {"anyOf": [{"type": "null"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "typescript_inputs": {"anyOf": [{"type": "null"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "source_inputs": {"anyOf": [{"$ref": "#/$defs/SourceBinding"}, {"type": "null"}], "default": null, "x-omit-default": true}
+      },
+      "required": ["schema_version", "source_fingerprint", "include_review_material", "entries", "scan"]
+    },
+    "ReviewInventoryEntry": {
+      "type": "object",
+      "properties": {
+        "identity": {"anyOf": [{"$ref": "#/$defs/ReviewIdentitySummary"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "review_id": {"type": "string"},
+        "review_kind": {"type": "string"},
+        "path": {"type": "string"},
+        "line": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "symbol": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null},
+        "rule_id": {"type": "string"},
+        "capability": {"$ref": "finding-report.schema.json#/$defs/Capability"},
+        "cwe_candidates": {"type": "array", "items": {"type": "string"}},
+        "evidence_strength": {"type": "string"},
+        "source_configuration": {"anyOf": [{"$ref": "finding-report.schema.json#/$defs/Availability"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "operand_facts": {"type": "array", "items": {"$ref": "#/$defs/ReviewOperandSummary"}, "default": [], "x-omit-default": true},
+        "value_hint": {"anyOf": [{"$ref": "#/$defs/ValueReviewHint"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "comprehensive_exclusion": {"anyOf": [{"$ref": "#/$defs/ValueReviewHint"}, {"type": "null"}], "default": null, "x-omit-default": true}
+      },
+      "required": ["review_id", "review_kind", "path", "line", "rule_id", "capability", "cwe_candidates", "evidence_strength"]
+    },
+    "ReviewMarkerAdmission": {
+      "type": "object",
+      "properties": {
+        "page": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "recognized": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "previously_admitted": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "admitted": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "budget_deferred": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615}
+      },
+      "required": ["page", "recognized", "previously_admitted", "admitted", "budget_deferred"]
+    },
+    "ReviewOperandSummary": {
+      "type": "object",
+      "properties": {
+        "kind": {"$ref": "finding-report.schema.json#/$defs/OperandFactKind"},
+        "value": {"type": "string"},
+        "location": {"anyOf": [{"$ref": "finding-report.schema.json#/$defs/Location"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "role": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true}
+      },
+      "required": ["kind", "value"]
+    },
+    "ScanResult": {
+      "type": "object",
+      "properties": {
+        "schema_version": {"type": "string"},
+        "root": {"type": "string"},
+        "evidence": {"type": "array", "items": {"$ref": "review-bundle.schema.json#/$defs/Evidence"}},
+        "security_paths": {"type": "array", "items": {"$ref": "#/$defs/SecurityPath"}, "default": [], "x-omit-default": true},
+        "coverage": {"$ref": "#/$defs/Coverage"},
+        "impact_scope": {"anyOf": [{"$ref": "finding-report.schema.json#/$defs/ImpactScanScope"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "razor_render_bindings": {"anyOf": [{"type": "null"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/Diagnostic"}, "default": [], "x-omit-default": true}
+      },
+      "required": ["schema_version", "root", "evidence", "coverage"]
+    },
+    "SecurityPath": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string"},
+        "source_evidence_id": {"type": "string"},
+        "sink_evidence_id": {"type": "string"},
+        "capability": {"$ref": "finding-report.schema.json#/$defs/Capability"},
+        "cwe_candidates": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true},
+        "state": {"$ref": "review-bundle.schema.json#/$defs/SecurityPathState"},
+        "steps": {"type": "array", "items": {"$ref": "finding-report.schema.json#/$defs/SecurityPathStep"}},
+        "protection_evidence_ids": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true},
+        "uncertainty_reasons": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true},
+        "provenance": {"$ref": "review-bundle.schema.json#/$defs/SecurityPathProvenance"}
+      },
+      "required": ["id", "source_evidence_id", "sink_evidence_id", "capability", "state", "steps", "provenance"]
+    },
+    "SourceBinding": {
+      "type": "object",
+      "properties": {
+        "prepared_inventory": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "source_fingerprint": {"type": "string"},
+        "questions": {"type": "array", "items": {"$ref": "#/$defs/Proposal"}},
+        "additional_sources": {"type": "array", "items": {"$ref": "#/$defs/SourceWindow"}, "default": [], "x-omit-default": true}
+      },
+      "required": ["source_fingerprint", "questions"]
+    },
+    "SourceCitation": {
+      "type": "object",
+      "properties": {
+        "path": {"type": "string"},
+        "start_line": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "end_line": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "quote": {"type": "string"}
+      },
+      "required": ["path", "start_line", "end_line", "quote"],
+      "additionalProperties": false
+    },
+    "SourceConfiguration": {
+      "type": "object",
+      "properties": {
+        "availability": {"$ref": "finding-report.schema.json#/$defs/Availability"},
+        "dependencies": {"type": "array", "items": {"$ref": "finding-report.schema.json#/$defs/ConfigurationDependency"}, "default": [], "x-omit-default": true}
+      },
+      "required": ["availability"]
+    },
+    "SourceWindow": {
+      "type": "object",
+      "properties": {
+        "path": {"type": "string"},
+        "start_line": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "end_line": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "source_sha256": {"type": "string"},
+        "text": {"type": "string"}
+      },
+      "required": ["path", "start_line", "end_line", "source_sha256", "text"],
+      "additionalProperties": false
+    },
+    "ValueReviewHint": {
+      "type": "object",
+      "properties": {
+        "reason": {"type": "string"},
+        "target": {"type": "string"},
+        "assumption": {"type": "string"},
+        "depends_on": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true}
+      },
+      "required": ["reason", "target", "assumption"]
+    }
+  }
+}

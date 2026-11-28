@@ -15,6 +15,7 @@
     <EmbeddedResource Include="../rules/relations/security-paths.yml" LogicalName="security-paths.yml" />
     <EmbeddedResource Include="Contracts/review-response.schema.json" LogicalName="review-response.schema.json" />
     <EmbeddedResource Include="Contracts/finding-report.schema.json" LogicalName="finding-report.schema.json" />
+    <EmbeddedResource Include="Contracts/review-inventory.schema.json" LogicalName="review-inventory.schema.json" />
     <EmbeddedResource Include="Contracts/review-bundle.schema.json" LogicalName="review-bundle.schema.json" />
     <ProjectReference Include="../AstGrep/AstGrep.csproj" />
     <None Include="../LICENSE;../THIRD-PARTY-NOTICES.txt" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

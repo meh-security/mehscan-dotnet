@@ -24,6 +24,20 @@ internal static partial class ReviewBundles
     {
         if (root == null) throw new InvalidDataException("Changed-scope reviews require --source-root");
         root = BoundRoot(root);
+        CheckSnapshot(scope, root);
+        var binding = Read(Path.Combine(directory, "input-binding.json"));
+        Require(binding.ValueKind == JsonValueKind.Object && binding.EnumerateObject().All(p => p.Name is "input_fingerprint" or "source_fingerprint" or "requests"),
+            "Invalid changed-scope input binding");
+        if (binding.TryGetProperty("input_fingerprint", out var input))
+            Require(input.ValueKind is JsonValueKind.String or JsonValueKind.Null, "Invalid inventory input fingerprint");
+        var requests = Typed(binding, "requests", JsonValueKind.Object);
+        Require(requests.EnumerateObject().All(p => p.Value.ValueKind == JsonValueKind.String), "Invalid request digest in input binding");
+        Require(Text(binding, "source_fingerprint") == RepositoryFingerprint(root), "Source files no longer match the saved review");
+        return requests;
+    }
+
+    private static void CheckSnapshot(JsonObject scope, string root)
+    {
         var files = scope["changed_files"].Deserialize(OutputContext.Default.ChangedFileArray)!;
         if (Str(scope["snapshot_fingerprint"]) is {} fingerprint)
             Require(ChangedSnapshot.ContentFingerprint(root, files) == fingerprint, "Changed-path contents no longer match the run");
@@ -34,15 +48,6 @@ internal static partial class ReviewBundles
             Require(current.Comparison == stored && JsonNode.DeepEquals(JsonSerializer.SerializeToNode(current.Files, OutputContext.Default.ChangedFileArray), scope["changed_files"]),
                 "Git endpoints or changed files no longer match the run");
         }
-        var binding = Read(Path.Combine(directory, "input-binding.json"));
-        Require(binding.ValueKind == JsonValueKind.Object && binding.EnumerateObject().All(p => p.Name is "input_fingerprint" or "source_fingerprint" or "requests"),
-            "Invalid changed-scope input binding");
-        if (binding.TryGetProperty("input_fingerprint", out var input))
-            Require(input.ValueKind is JsonValueKind.String or JsonValueKind.Null, "Invalid inventory input fingerprint");
-        var requests = Typed(binding, "requests", JsonValueKind.Object);
-        Require(requests.EnumerateObject().All(p => p.Value.ValueKind == JsonValueKind.String), "Invalid request digest in input binding");
-        Require(Text(binding, "source_fingerprint") == RepositoryFingerprint(root), "Source files no longer match the saved review");
-        return requests;
     }
 
     private static void CheckRequestBytes(JsonElement requests, string filename, byte[] bytes) =>

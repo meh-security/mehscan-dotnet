@@ -24,12 +24,16 @@ internal static class FindingContract
     private static readonly Lazy<FrozenDictionary<string, Reader>> ReportReaders = new(() => Load(false));
     private static readonly Lazy<FrozenDictionary<string, Reader>> ReviewReaders = new(() => Load(true));
 
+    private static readonly Lazy<FrozenDictionary<string, Reader>> InventoryReaders = new(() => Load(true, true));
+
+    internal static JsonObject ReadInventory(JsonElement document) => InventoryReaders.Value["ReviewInventory"](document, true)!.AsObject();
+
     public static JsonObject Read(JsonElement document, bool retainDecisions) =>
         ReportReaders.Value[retainDecisions ? "FindingReport" : "ProjectedReport"](document, true)!.AsObject();
 
     internal static JsonObject ReadReview(JsonElement document, string type) => ReviewReaders.Value[type](document, true)!.AsObject();
 
-    private static FrozenDictionary<string, Reader> Load(bool wireOrder)
+    private static FrozenDictionary<string, Reader> Load(bool wireOrder, bool inventory = false)
     {
         using var stream = typeof(FindingContract).Assembly.GetManifestResourceStream("finding-report.schema.json")!;
         using var document = JsonDocument.Parse(stream);
@@ -43,6 +47,12 @@ internal static class FindingContract
             foreach (var entry in contracts.RootElement.GetProperty("$defs").EnumerateObject()) readers.Add(entry.Name, Compile(entry.Value));
         }
         else readers.Add("ProjectedReport", Record(defs.GetProperty("FindingReport"), skipDecisions: true));
+        if (inventory)
+        {
+            using var input = typeof(FindingContract).Assembly.GetManifestResourceStream("review-inventory.schema.json")!;
+            using var contracts = JsonDocument.Parse(input);
+            foreach (var entry in contracts.RootElement.GetProperty("$defs").EnumerateObject()) readers.Add(entry.Name, Compile(entry.Value));
+        }
         return readers.ToFrozenDictionary(StringComparer.Ordinal);
 
         Reader Compile(JsonElement schema)
@@ -112,11 +122,16 @@ internal static class FindingContract
                 case "object" when schema.TryGetProperty("properties", out _): return Record(schema);
                 case "object":
                     var element = Compile(schema.GetProperty("additionalProperties"));
+                    bool languageKeys = schema.TryGetProperty("x-key-enum", out var keyType) && keyType.ValueEquals("Language");
                     return (value, retain) =>
                     {
                         if (value.ValueKind != JsonValueKind.Object) throw Invalid("map");
                         var map = retain ? new JsonObject() : null;
-                        foreach (var pair in value.EnumerateObject())
+                        IEnumerable<JsonProperty> properties = value.EnumerateObject();
+                        if (inventory)
+                            properties = languageKeys ? properties.OrderBy(p => Enum.TryParse<AstGrep.Language>(p.Name, true, out var lang) ? lang :
+                                throw Invalid("language map key")) : properties.OrderBy(p => p.Name, ChangedSnapshot.PathOrder);
+                        foreach (var pair in properties)
                         {
                             var node = element(pair.Value, retain);
                             if (map != null) map[pair.Name] = node;
@@ -184,7 +199,8 @@ internal static class FindingContract
         JsonValueKind.Array => value is JsonArray { Count: 0 },
         JsonValueKind.Object when fallback.TryGetProperty("comment", out _) =>
             value is JsonObject { Count: 1 } context && (bool?)context["comment"] == false,
-        JsonValueKind.Object => value is JsonObject { Count: 0 },
+        JsonValueKind.Object => value is JsonObject obj && (fallback.EnumerateObject().Any() ?
+            JsonNode.DeepEquals(obj, JsonObject.Create(fallback)) : obj.Count == 0),
         JsonValueKind.False => (bool?)value == false,
         JsonValueKind.String => (string?)value == "",
         JsonValueKind.Number => (ulong?)value == 0,

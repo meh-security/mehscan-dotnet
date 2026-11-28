@@ -186,14 +186,16 @@ internal static partial class ReviewBundles
     [return: MarshalAs(UnmanagedType.Bool)]
     private static unsafe partial bool LockFileEx(SafeFileHandle file, uint flags, uint reserved, uint low, uint high, NativeOverlapped* offset);
 
-    private static unsafe SafeFileHandle AcquireStoreLock(string path)
+    private sealed class StoreLockBusy() : IOException("project context replica is busy");
+
+    private static unsafe SafeFileHandle AcquireStoreLock(string path, bool nonblocking = false)
     {
         var handle = OperatingSystem.IsWindows() ? File.OpenHandle(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite) :
             new SafeFileHandle(OpenUnixLock(path), ownsHandle: true);
-        return LockHandle(handle, path, true);
+        return LockHandle(handle, path, true, nonblocking);
     }
 
-    private static unsafe SafeFileHandle LockHandle(SafeFileHandle handle, string path, bool exclusive)
+    private static unsafe SafeFileHandle LockHandle(SafeFileHandle handle, string path, bool exclusive, bool nonblocking = false)
     {
         if (handle.IsInvalid) { handle.Dispose(); throw new IOException($"Could not open lock {path}"); }
         try
@@ -201,13 +203,22 @@ internal static partial class ReviewBundles
             if (OperatingSystem.IsWindows())
             {
                 NativeOverlapped offset = default;
-                if (!LockFileEx(handle, exclusive ? 2u : 0u, 0, uint.MaxValue, uint.MaxValue, &offset)) throw new IOException("Could not acquire the file lock");
+                uint flags = (exclusive ? 2u : 0u) | (nonblocking ? 1u : 0u);
+                if (!LockFileEx(handle, flags, 0, uint.MaxValue, uint.MaxValue, &offset))
+                {
+                    if (nonblocking && Marshal.GetLastPInvokeError() == 33) throw new StoreLockBusy();
+                    throw new IOException("Could not acquire the file lock");
+                }
             }
             else
             {
                 // The reference CLI uses flock on Unix. FileStream.Lock uses POSIX record locks.
-                while (Flock(handle, exclusive ? 2 : 1) != 0)
-                    if (Marshal.GetLastPInvokeError() != 4) throw new IOException("Could not acquire the file lock");
+                while (Flock(handle, (exclusive ? 2 : 1) | (nonblocking ? 4 : 0)) != 0)
+                {
+                    int errno = Marshal.GetLastPInvokeError();
+                    if (nonblocking && errno is 11 or 35) throw new StoreLockBusy();
+                    if (errno != 4) throw new IOException("Could not acquire the file lock");
+                }
             }
             return handle;
         }

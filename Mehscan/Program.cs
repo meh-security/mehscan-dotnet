@@ -55,7 +55,7 @@ internal static class Program
         mehscan memory retain --source-root ROOT --inventory DIR --state-store DIR --stream STREAM --generation N [--store FILE]
         mehscan memory assessments --source-root ROOT --inventory DIR --stream STREAM [--store FILE]
         mehscan memory snapshot --source-root ROOT --inventory DIR [--store FILE] [--base SNAPSHOT]
-        mehscan project prepare ROOT --config FILE --output NEW_DIR [--stream NAME] [--base SNAPSHOT] [--artifact LABEL] [--memory-mode persistent|temporary]
+        mehscan project prepare ROOT --config FILE --output NEW_DIR [--stream NAME] [--base SNAPSHOT [--base-inventory FINGERPRINT]] [--pull true|false] [--artifact LABEL] [--memory-mode persistent|temporary]
         mehscan project bind --source-root ROOT --inventory DIR --stream NAME [--store DIR] [--memory-store FILE | --memory-mode temporary]
         mehscan project resolve --project-run FILE
         mehscan investigate funnel [ROOT]
@@ -170,7 +170,7 @@ internal static class Program
             "memory-compare" => ["--source-root", "--inventory", "--stream", "--store", "--batch"],
             "memory-assessments" => ["--source-root", "--inventory", "--stream", "--store"],
             "memory-snapshot" => ["--source-root", "--inventory", "--store", "--base"],
-            "project-prepare" => ["--config", "--output", "--stream", "--base", "--artifact", "--pull", "--memory-mode"],
+            "project-prepare" => ["--config", "--output", "--stream", "--base", "--artifact", "--pull", "--base-inventory", "--memory-mode"],
             "project-bind" => ["--source-root", "--inventory", "--stream", "--store", "--memory-store", "--memory-mode"],
             "project-resolve" => ["--project-run"],
             "review-bundles" => ["--context-lines", "--max-bytes", "--max-reviews", "--max-total-reviews", "--output", "--inventory", "--review-ids", "--ledger", "--timings", "--include-review-material", "--repository-key", "--source-repository-key", "--scope-label", "--project", "--revision"],
@@ -333,7 +333,7 @@ internal static class Program
         if (command == "project-prepare")
         {
             Write(ReviewBundles.PrepareProject(root, Required("--config"), Required("--output"), options.GetValueOrDefault("--stream"),
-                options.GetValueOrDefault("--base"), options.GetValueOrDefault("--artifact"), options.GetValueOrDefault("--memory-mode"), ReviewFlag("--pull")), OutputContext.Default.JsonObject);
+                options.GetValueOrDefault("--base"), options.GetValueOrDefault("--artifact"), options.GetValueOrDefault("--memory-mode"), ReviewFlag("--pull"), options.GetValueOrDefault("--base-inventory")), OutputContext.Default.JsonObject);
             return;
         }
         if (command == "project-resolve")

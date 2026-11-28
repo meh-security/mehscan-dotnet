@@ -83,7 +83,11 @@ Use `investigate review-facts ROOT --inventory DIR --notes notes.json --output f
 
 For a large ASP.NET review, `investigate review-inventory ROOT --continue-from DIR --marker-page N --output NEXT_DIR` opens the next page of mutation-handler questions. The inventory overview records how many markers were recognized, admitted and deferred.
 
-Start a local project review with `mehscan project prepare ROOT --config FILE --output NEW_DIR`. Place the config and output outside the source directory. The JSON config needs a stable `repository_key` and can set a default `stream`. Preparation writes an inventory and a project receipt, and captures a local source snapshot. Pass `--memory-mode temporary` for a run without persistent review memory. Remote context pulls are pending.
+Start a local project review with `mehscan project prepare ROOT --config FILE --output NEW_DIR`. Place the config and output outside the source directory. The JSON config needs a stable `repository_key` and can set a default `stream`. Preparation writes an inventory and a project receipt, and captures a local source snapshot. Pass `--memory-mode temporary` for a run without persistent review memory.
+
+With a `remote` in the config, add `--pull true` to read published assessments, file dependencies and resolutions. To compare published reviews for a known baseline, also pass `--base SNAPSHOT --base-inventory FINGERPRINT`. HTTPS and `turso://` endpoints accept a bearer token from `MEHSCAN_TURSO_AUTH_TOKEN`. Local Turso servers can use HTTP on localhost.
+
+The project receipt records whether the selected context was pulled, cached, uninitialized or unavailable. A busy replica or an unsuccessful network request can use a previously fetched view for the same repository, snapshot, inventory, stream and baseline. The .NET reader uses Turso’s Hrana SQL API and records request and response body sizes. WAL and pending change counts are zero for this read-only session. The revision comes from the server when available. The `changed` flag compares the selected view with the previous cached view for that scope.
 
 Use `mehscan project bind --source-root ROOT --inventory DIR --stream NAME` to attach an inventory to a review stream. The command returns the path to its new `project-run.json`. Open it with `mehscan project resolve --project-run FILE`. A Git-backed inventory needs an explicit repository key at creation time.
 

@@ -52,12 +52,13 @@ internal static partial class ReviewBundles
         return cache;
     }
 
-    public static JsonObject PrepareProject(string root, string configPath, string output, string? stream, string? baseline, string? artifact, string? mode, bool pull)
+    public static JsonObject PrepareProject(string root, string configPath, string output, string? stream, string? baseline, string? artifact, string? mode, bool pull, string? baseInventory)
     {
         root = BoundRoot(root);
         Require(Directory.Exists(root), "Project preparation requires a source directory");
         bool temporary = mode switch { null or "persistent" => false, "temporary" => true, _ => throw new ArgumentException("Invalid project memory mode") };
         Require(!temporary || baseline == null, "A baseline requires persistent project memory");
+        Require(baseInventory == null || pull && baseline != null && ValidPublishedHash(baseInventory), "--base-inventory requires a fingerprint, --base and --pull true");
         configPath = BoundRoot(configPath);
         ProjectReceipt.Outside(root, configPath);
         var configFile = new FileInfo(configPath);
@@ -74,7 +75,7 @@ internal static partial class ReviewBundles
         ProjectReceipt.ValidateLabel(stream, "review stream");
         if (artifact != null) ProjectReceipt.ValidateLabel(artifact, "artifact label");
         if (remote != null) ValidateRemote(remote);
-        if (pull) throw new ArgumentException(remote == null ? "Pull requires a remote in the project config" : "Remote project-context pull is not implemented");
+        Require(!pull || remote != null, "Pull requires a remote in the project config");
         Require(!output.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Contains(".."), "Project output paths must omit parent traversal");
         output = Path.GetFullPath(output);
         ProjectReceipt.Outside(root, output);
@@ -102,7 +103,7 @@ internal static partial class ReviewBundles
                     CheckStore(root, store);
                     memory = new() { ["status"] = "captured", ["capture"] = SaveSnapshot(root, store, snapshot, baseline) };
                 }
-                catch (Exception ex) when (baseline == null && ex is IOException or InvalidDataException or UnauthorizedAccessException)
+                catch (Exception ex) when (baseline == null && ex is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
                 {
                     memory = new() { ["status"] = "unavailable", ["reason"] = ex.Message };
                 }
@@ -119,7 +120,9 @@ internal static partial class ReviewBundles
             {
                 string replica = Path.Combine(folder, "replicas", Digest(WireJson(JsonValue.Create(remote)!)), "publications.turso");
                 ProjectReceipt.Outside(root, replica);
-                receipt["upstream"] = new JsonObject { ["remote"] = remote, ["replica"] = replica, ["sync"] = new JsonObject { ["status"] = "configured" } };
+                var sync = pull ? PullProjectContext(root, Path.Combine(Path.GetDirectoryName(replica)!, "context.turso"), remote, key,
+                    snapshot, stream, baseline, baseInventory) : new JsonObject { ["status"] = "configured" };
+                receipt["upstream"] = new JsonObject { ["remote"] = remote, ["replica"] = replica, ["sync"] = sync };
             }
             WriteNewInventory(staged, root, cache, input, allowExisting: true);
             Program.WriteResult(project, OutputContext.Default.JsonObject, Path.Combine(staged, "project-run.json"));

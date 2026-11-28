@@ -6,7 +6,7 @@ internal static partial class JavaScriptAnalysis
 {
     private static IEnumerable<string> ProceduralRules(Language language)
     {
-        string[] shared = ["dao-request-parameter", "dao-password-material", "xxe-parser-summary", "angular-rxjs-stored-source", "async-continuation-request-source", "archive-entry-path", "archive-raw-path-write", "forwarded-file-parameter", "poison-null-byte-send-file", "express-raw-body", "sequelize-duplicate-key-mutation",
+        string[] shared = ["dao-request-parameter", "dao-password-material", "xxe-parser-summary", "angular-rxjs-stored-source", "async-continuation-request-source", "archive-entry-path", "archive-raw-path-write", "forwarded-file-parameter", "express-file-delivery", "poison-null-byte-send-file", "express-raw-body", "sequelize-duplicate-key-mutation",
             "express-query-field-selection", "dynamic-sensitive-response-field", "express-pug-layout-filesystem-read", "nextjs-client-controlled-financial-amount-review", "nextjs-authoritative-financial-value-binding-control", "nextjs-explicit-state-transition-control",
             "nextjs-client-controlled-state-transition-review", "nextjs-atomic-shared-state-limit-control", "nextjs-read-check-write-race-review", "stored-user-content", "stored-subtitle-content", "fixed-format-transform", "mongodb-where-query", "graphql-resolver-argument-source", "nextjs-route-authorization-review", "nextjs-client-controlled-privilege-assignment", "nextjs-middleware-auth-coverage-review",
             "nextjs-distinct-login-response-review", "nextjs-literal-default-credential", "nextjs-reset-token-response", "manual-jwt-weak-fallback-secret",

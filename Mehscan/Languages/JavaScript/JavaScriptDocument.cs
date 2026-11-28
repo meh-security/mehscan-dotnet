@@ -256,6 +256,7 @@ internal sealed partial class JavaScriptDocument(string path, SyntaxTree tree, S
         CollectPages();
         CollectNextAuth();
         CollectExpress();
+        CollectExpressFileDelivery();
         CollectFileRoles();
         CollectDuplicateKeys();
         CollectRxJs();

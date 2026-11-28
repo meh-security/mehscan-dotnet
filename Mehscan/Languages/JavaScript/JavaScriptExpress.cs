@@ -8,19 +8,20 @@ internal sealed partial class JavaScriptDocument
     private static bool ExpressField(string field) => field is "body" or "query" or "params" or "headers" or "cookies" or "session" or
         "file" or "files" or "path" or "url" or "originalUrl" or "hostname";
 
+    private bool IsExpressType(string text, string kind) => !text.Contains('|') && Compact(text).TrimStart(':').Split('&')
+        .Select(t => ImportedType(t.Split('<')[0])).Any(t => t == "express." + kind || t == "express-serve-static-core." + kind);
+
     private void CollectExpress()
     {
         if (tree.Language == Language.Javascript || !importedTypes.Values.Any(t => t == "express" || t.StartsWith("express.") ||
             t == "express-serve-static-core" || t.StartsWith("express-serve-static-core."))) return;
-        bool IsExpress(string text, string kind) => !text.Contains('|') && Compact(text).TrimStart(':').Split('&')
-            .Select(t => ImportedType(t.Split('<')[0])).Any(t => t == "express." + kind || t == "express-serve-static-core." + kind);
         for (int pass = 0; pass < 2; pass++)
             for (int i = 1; i < tree.Count; i++)
             {
                 if (Kind(i) is not ("type_alias_declaration" or "interface_declaration")) continue;
                 int value = Field(i, "value");
                 if (value < 0) value = Children(i).Where(k => Kind(k) == "extends_type_clause").SelectMany(Children).FirstOrDefault(-1);
-                if (IsExpress(Text(value), "Request")) importedTypes[Text(Field(i, "name"))] = "express.Request";
+                if (IsExpressType(Text(value), "Request")) importedTypes[Text(Field(i, "name"))] = "express.Request";
             }
         for (int fn = 1; fn < tree.Count; fn++)
         {
@@ -44,8 +45,8 @@ internal sealed partial class JavaScriptDocument
             {
                 string type = Text(Field(param, "type"));
                 bool contextual = index++ == 0 && Kind(tree[fn].Parent) == "variable_declarator" &&
-                    IsExpress(Text(Field(tree[fn].Parent, "type")), "RequestHandler");
-                if (!contextual && !IsExpress(type, "Request")) continue;
+                    IsExpressType(Text(Field(tree[fn].Parent, "type")), "RequestHandler");
+                if (!contextual && !IsExpressType(type, "Request")) continue;
                 int pattern = Field(param, "pattern");
                 if (Kind(pattern) == "object_pattern") Destructure(pattern, null, type);
                 else if (Kind(pattern) == "identifier") requests.Add(Text(pattern));

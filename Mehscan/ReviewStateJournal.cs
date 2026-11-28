@@ -14,7 +14,8 @@ internal static partial class ReviewBundles
     [LibraryImport("mehscan_syntax", EntryPoint = "mehscan_sync_directory", StringMarshalling = StringMarshalling.Utf8)]
     private static partial int SyncStateDirectory(string path);
 
-    private static JsonObject Journal(string store, string key, bool history, string? operation = null, JsonObject? command = null, Action? validate = null)
+    private static JsonObject Journal(string store, string key, bool history, string? operation = null, JsonObject? command = null, Action<LocalReviewState>? validate = null,
+        Func<LocalReviewState, JsonObject>? project = null, ulong? through = null)
     {
         const long limit = 512L << 20;
         bool write = command != null, create = Str(command?["kind"]) == "claim";
@@ -45,14 +46,16 @@ internal static partial class ReviewBundles
             state.Sequence++;
             previous = hash;
             if (op == operation) prior = tx;
+            if (state.Sequence == through) break;
         }
-        if (command == null) return state.View(key, history);
+        Require(through == null || through == state.Sequence, "State journal prefix does not exist");
+        if (command == null) return project?.Invoke(state) ?? state.View(key, history);
         JsonObject resultNode;
         ulong sequence;
         bool replayed = prior != null;
         if (prior == null)
         {
-            validate?.Invoke();
+            validate?.Invoke(state);
             resultNode = state.Apply(command);
             sequence = ++state.Sequence;
             var entry = new JsonObject { ["schema_version"] = "1", ["sequence"] = sequence, ["previous_hash"] = previous, ["operation_key"] = operation,

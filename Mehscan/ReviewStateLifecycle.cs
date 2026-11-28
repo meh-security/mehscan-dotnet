@@ -136,6 +136,25 @@ internal static partial class ReviewBundles
             return new() { ["status"] = "recorded", ["generation"] = attempt.Generation, ["decision_ids"] = ScanReport.Strings(incoming.Keys) };
         }
 
+        internal JsonArray CurrentRecords(string key, bool singleton)
+        {
+            if (!streams.TryGetValue(key, out var stream)) throw new InvalidDataException("Unknown state stream");
+            return new JsonArray(stream.Heads.OrderBy(p => p.Key, StringComparer.Ordinal)
+                .Where(p => !singleton || p.Value.Count == 1).SelectMany(p => p.Value)
+                .Where(stream.Current.Admissions.Contains).Select(id => Copy(stream.Decisions[id])).ToArray());
+        }
+
+        internal JsonObject Admission(string key, ulong generation, LocalSnapshot snapshot)
+        {
+            if (!streams.TryGetValue(key, out var stream)) throw new InvalidDataException("Unknown state stream");
+            var attempt = stream.Current;
+            Require(attempt.Generation == generation && JsonNode.DeepEquals(attempt.Binding["repository"], snapshot.Repository) &&
+                Str(attempt.Binding["source_fingerprint"]) == snapshot.Source && Str(attempt.Binding["inventory_input_fingerprint"]) == snapshot.Inventory,
+                "Memory admission does not match the current generation and inventory");
+            Require(attempt.Status is "finished" or "incomplete", "Memory retention requires a finished or incomplete attempt");
+            return new() { ["generation"] = generation, ["attempt"] = attempt.Id, ["status"] = attempt.Status, ["records"] = CurrentRecords(key, true) };
+        }
+
         internal JsonObject View(string key, bool history)
         {
             if (!streams.TryGetValue(key, out var stream)) throw new InvalidDataException("Unknown state stream");

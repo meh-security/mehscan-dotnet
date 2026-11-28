@@ -14,10 +14,11 @@ internal static partial class ReviewBundles
         bool Switch(string name) => options.GetValueOrDefault(name) switch { null or "false" => false, "true" => true, _ => throw new ArgumentException($"Invalid {name}") };
         string? memory = options.GetValueOrDefault("--memory-store"), mode = options.GetValueOrDefault("--memory-mode");
         bool temporary = TemporaryMemory(mode, memory);
-        if (command == "state-end" && mode == "persistent")
-            throw new ArgumentException("Persistent retention requires a source root and inventory");
         string name = Need("--stream"), store = Path.GetFullPath(Need("--store"));
         string? inventory = options.GetValueOrDefault("--inventory"), root = options.GetValueOrDefault("--source-root"), repository = options.GetValueOrDefault("--repository-key");
+        bool retention = command == "state-end" && root != null && inventory != null && !temporary;
+        if (command == "state-end" && ((root == null) != (inventory == null) || root == null && (mode == "persistent" || memory != null)))
+            throw new ArgumentException("Persistent retention requires a source root and inventory");
         if (root != null) { root = BoundRoot(root); ProjectReceipt.Outside(root, store); }
         JsonObject? cache = null, binding = null;
         if (command is "state-claim" or "state-record")
@@ -38,12 +39,13 @@ internal static partial class ReviewBundles
             if (excluded.Count > 0)
                 binding["comprehensive_exclusions"] = new JsonObject(excluded.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)(JsonNode)p.Value)));
         }
-        else if (inventory != null)
+        else if (inventory != null && (command != "state-end" || repository == null))
         {
             var saved = FindingContract.ReadInventory(Read(Path.Combine(inventory, "scan-cache.json")));
             string? bound = Str(saved["identity_catalog"]?["repository"]?["repository_key"]);
             Require(repository == null || repository == bound, "Repository key differs from inventory");
             repository = bound;
+            if (root != null) ValidateLocalFolder(root, bound ?? throw new InvalidDataException("Missing repository key"));
         }
         string key = StateStreamKey(repository ?? throw new ArgumentException("State requires a bound repository key"), name);
         if (command is "state-history" or "state-status") return Journal(store, key, command == "state-history");
@@ -76,18 +78,57 @@ internal static partial class ReviewBundles
         }
         else
             action = new() { ["kind"] = "end", ["key"] = key, ["generation"] = Count("--generation"), ["owner"] = Need("--owner"), ["status"] = Need("--status") };
-        Action? validate = null;
-        using var knowledgeLock = command == "state-record" && !temporary
-            ? LockKnowledgeStore(root!, cache!["identity_catalog"]!["repository"]!, ref memory) : null;
-        if (knowledgeLock != null)
-            validate = () =>
+        JsonObject result;
+        string operation = Need("--operation-key");
+        bool finish = retention && Str(action["status"]) == "finished";
+        Microsoft.Win32.SafeHandles.SafeFileHandle? knowledgeLock = null;
+        try
+        {
+            if (command == "state-record" && !temporary)
+                knowledgeLock = LockKnowledgeStore(root!, cache!["identity_catalog"]!["repository"]!, ref memory);
+            else if (finish)
             {
-                try { CheckManualKnowledge(root!, memory!, cache!, Str(binding!["inventory_input_fingerprint"])!, action["records"]!.AsArray()); }
+                try
+                {
+                    cache = FindingContract.ReadInventory(Read(Path.Combine(inventory!, "scan-cache.json")));
+                    knowledgeLock = LockKnowledgeStore(root!, cache["identity_catalog"]!["repository"]!, ref memory);
+                }
+                catch (Exception e) when (MemoryUnavailable(e)) { /* An unbound manual close can precede local retention. */ }
+            }
+            void Validate(LocalReviewState state)
+            {
+                if (knowledgeLock == null) return;
+                bool requiresPackage;
+                try
+                {
+                    var records = finish ? state.CurrentRecords(key, false) : action["records"]!.AsArray();
+                    requiresPackage = RequiresWorkPackage(root!, memory!, cache!, finish ? InventoryFingerprint(cache!) : Str(binding!["inventory_input_fingerprint"])!, records);
+                }
+                catch (Exception e) when (finish && MemoryUnavailable(e)) { return; }
                 catch (Microsoft.Data.Sqlite.SqliteException e) { throw new InvalidDataException($"Local knowledge database: {e.Message}", e); }
-            };
-        var result = Journal(store, key, false, Need("--operation-key"), action, validate);
-        if (command == "state-end" && options.GetValueOrDefault("--memory-mode") == "temporary")
+                Require(!requiresPackage, "Review with applicable knowledge requires its exact work package");
+            }
+            result = Journal(store, key, false, operation, action, Validate);
+        }
+        finally { knowledgeLock?.Dispose(); }
+        if (command == "state-end" && temporary)
             result["memory"] = new JsonObject { ["status"] = "skipped", ["reason"] = "temporary_mode" };
+        else if (retention && Str(action["status"]) == "cancelled")
+            result["memory"] = new JsonObject { ["status"] = "skipped", ["reason"] = "attempt_cancelled" };
+        else if (retention)
+        {
+            try
+            {
+                var retained = MemoryOperation("memory-retain", root!, inventory!, memory, null, name, null,
+                    new RetentionRequest(store, Count("--generation"), Num(result["sequence"]), repository));
+                retained["status"] = "retained";
+                result["memory"] = retained;
+            }
+            catch (Exception e) when (MemoryUnavailable(e)) { result["memory"] = new JsonObject { ["status"] = "pending", ["reason"] = e.Message }; }
+        }
         return result;
     }
+
+    private static bool MemoryUnavailable(Exception e) => e is IOException or InvalidDataException or UnauthorizedAccessException or
+        ArgumentException or JsonException or Microsoft.Data.Sqlite.SqliteException;
 }

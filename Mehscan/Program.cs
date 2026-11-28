@@ -21,7 +21,8 @@ internal static class Program
         mehscan state claim --store DIR --stream NAME --inventory DIR --source-root ROOT --attempt-id ID --expected-generation N --operation-key KEY [--retry true]
         mehscan state record --store DIR --stream NAME --inventory DIR --source-root ROOT --run DIR --generation N --owner TOKEN --operation-key KEY
                              [--supersessions FILE] [--reviewer NAME] [--allow-partial true] [--memory-store FILE | --memory-mode temporary]
-        mehscan state end --store DIR --stream NAME --repository-key KEY --generation N --owner TOKEN --operation-key KEY --status finished|incomplete|cancelled
+        mehscan state end --store DIR --stream NAME (--repository-key KEY | --inventory DIR --source-root ROOT) --generation N --owner TOKEN --operation-key KEY --status finished|incomplete|cancelled
+                          [--memory-store FILE | --memory-mode temporary]
         mehscan state status|history --store DIR --stream NAME (--repository-key KEY | --inventory DIR)
         mehscan state plan-template (--inventory DIR --source-root ROOT | --project-run FILE) [--policy value|comprehensive] [--selection all|policy]
                                     [--skill-root DIR] [--provider-contract FILE] [--review-orchestration FILE]
@@ -29,6 +30,7 @@ internal static class Program
                                        [--research-rounds N] [--research-queries N] [--research-bytes N] [--timeout SECONDS]
         mehscan memory location --source-root ROOT --inventory DIR
         mehscan memory compare --source-root ROOT --inventory DIR --stream STREAM --batch ID [--store FILE]
+        mehscan memory retain --source-root ROOT --inventory DIR --state-store DIR --stream STREAM --generation N [--store FILE]
         mehscan memory assessments --source-root ROOT --inventory DIR --stream STREAM [--store FILE]
         mehscan memory snapshot --source-root ROOT --inventory DIR [--store FILE] [--base SNAPSHOT]
         mehscan project prepare ROOT --config FILE --output NEW_DIR [--stream NAME] [--base SNAPSHOT] [--artifact LABEL] [--memory-mode persistent|temporary]
@@ -121,10 +123,11 @@ internal static class Program
             "review-inventory" => ["--changed-from", "--files-from", "--diff-mode", "--target", "--merge-base", "--continue-from", "--marker-page", "--output", "--repository-key", "--source-repository-key", "--include-review-material", "--timings"],
             "state-claim" => ["--store", "--stream", "--inventory", "--source-root", "--attempt-id", "--expected-generation", "--operation-key", "--coordination-key", "--retry"],
             "state-record" => ["--store", "--stream", "--inventory", "--source-root", "--run", "--generation", "--owner", "--operation-key", "--allow-partial", "--reviewer", "--supersessions", "--memory-mode", "--memory-store"],
-            "state-end" => ["--store", "--stream", "--repository-key", "--generation", "--owner", "--operation-key", "--status", "--memory-mode"],
+            "state-end" => ["--store", "--stream", "--repository-key", "--generation", "--owner", "--operation-key", "--status", "--memory-mode", "--memory-store", "--inventory", "--source-root"],
             "state-status" or "state-history" => ["--store", "--stream", "--inventory", "--repository-key"],
             "state-runtime-template" => ReviewBundles.RuntimeOptions,
             "state-plan-template" => [.. ReviewBundles.RuntimeOptions, "--inventory", "--source-root", "--project-run", "--selection"],
+            "memory-retain" => ["--source-root", "--inventory", "--stream", "--state-store", "--store", "--generation"],
             "memory-location" => ["--source-root", "--inventory"],
             "memory-compare" => ["--source-root", "--inventory", "--stream", "--store", "--batch"],
             "memory-assessments" => ["--source-root", "--inventory", "--stream", "--store"],
@@ -240,12 +243,19 @@ internal static class Program
             Write(ReviewBundles.StateTemplate(command, options), OutputContext.Default.JsonObject);
             return;
         }
-        if (command is "memory-snapshot" or "memory-location" or "memory-assessments" or "memory-compare")
+        if (command is "memory-snapshot" or "memory-location" or "memory-assessments" or "memory-compare" or "memory-retain")
         {
             if (root != ".") throw new ArgumentException("Memory operations accept named options only");
+            ReviewBundles.RetentionRequest? retention = null;
+            if (command == "memory-retain")
+            {
+                if (!ulong.TryParse(Required("--generation"), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var generation))
+                    throw new ArgumentException("Invalid generation");
+                retention = new(Required("--state-store"), generation);
+            }
             Write(ReviewBundles.MemoryOperation(command, Required("--source-root"), Required("--inventory"), options.GetValueOrDefault("--store"),
-                options.GetValueOrDefault("--base"), command is "memory-assessments" or "memory-compare" ? Required("--stream") : null,
-                command == "memory-compare" ? Required("--batch") : null), OutputContext.Default.JsonObject);
+                options.GetValueOrDefault("--base"), command is "memory-assessments" or "memory-compare" or "memory-retain" ? Required("--stream") : null,
+                command == "memory-compare" ? Required("--batch") : null, retention), OutputContext.Default.JsonObject);
             return;
         }
         if (command == "project-prepare")

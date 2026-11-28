@@ -11,7 +11,10 @@ internal static partial class ReviewBundles
 {
     private sealed record LocalSnapshot(JsonNode Repository, string RepositoryId, string Source, string Inventory, JsonObject Files, string Id, Dictionary<string, byte[]>? Captured);
 
-    public static JsonObject MemoryOperation(string command, string root, string directory, string? store, string? baseline, string? stream, string? batch)
+    internal sealed record RetentionRequest(string Journal, ulong Generation, ulong? Through = null, string? Repository = null);
+
+    internal static JsonObject MemoryOperation(string command, string root, string directory, string? store, string? baseline, string? stream, string? batch,
+        RetentionRequest? retention = null)
     {
         root = BoundRoot(root);
         var cache = FindingContract.ReadInventory(Read(Path.Combine(directory, "scan-cache.json")));
@@ -32,7 +35,15 @@ internal static partial class ReviewBundles
         Require(Str(cache["schema_version"]) == "38", "Unsupported review inventory version");
         if (cache["scan"]!["impact_scope"] is JsonObject scope) CheckSnapshot(scope, root);
         ValidateSourceQuestions(root, cache);
-        var snapshot = CaptureSources(root, cache, input, retainSource: batch != null);
+        var snapshot = CaptureSources(root, cache, input, retainSource: batch != null || retention != null);
+        if (retention != null)
+        {
+            Require(retention.Repository == null || retention.Repository == key, "Memory inventory belongs to a different repository");
+            ProjectReceipt.Outside(root, retention.Journal);
+            string streamKey = StateStreamKey(key, stream!);
+            var admission = Journal(Path.GetFullPath(retention.Journal), streamKey, false, project: state => state.Admission(streamKey, retention.Generation, snapshot), through: retention.Through);
+            return SaveSnapshot(root, store, snapshot, null, cmd => RetainDecisions(cmd, snapshot, stream!, admission));
+        }
         return stream == null ? SaveSnapshot(root, store, snapshot, baseline) : ReadMemoryContext(root, store, snapshot, stream, batch);
     }
 
@@ -51,7 +62,7 @@ internal static partial class ReviewBundles
         return new(repository, rid, source, input, files, id, captured);
     }
 
-    private static JsonObject SaveSnapshot(string root, string store, LocalSnapshot snapshot, string? baseline)
+    private static JsonObject SaveSnapshot(string root, string store, LocalSnapshot snapshot, string? baseline, Func<SqliteCommand, JsonObject>? retain = null)
     {
         PrivateDirectory(Path.GetDirectoryName(store)!);
         CheckStore(root, store + ".lock");
@@ -82,8 +93,9 @@ internal static partial class ReviewBundles
                 }
             }
             Execute(cmd, "INSERT INTO inventory_bindings VALUES ($p0,$p1) ON CONFLICT DO NOTHING", snapshot.Id, snapshot.Inventory);
+            var retained = retain?.Invoke(cmd);
             tx.Commit();
-            return new() { ["snapshot"] = snapshot.Id, ["source_fingerprint"] = snapshot.Source, ["inventory_fingerprint"] = snapshot.Inventory,
+            return retained ?? new JsonObject { ["snapshot"] = snapshot.Id, ["source_fingerprint"] = snapshot.Source, ["inventory_fingerprint"] = snapshot.Inventory,
                 ["files"] = snapshot.Files.Count, ["reused"] = !created, ["base"] = baseline, ["changes"] = changes };
         }
         catch (SqliteException e) { throw new InvalidDataException($"Local memory database: {e.Message}", e); }
@@ -141,10 +153,15 @@ internal static partial class ReviewBundles
     {
         for (long i = SchemaVersion(cmd) + 1; i <= 2; i++)
         {
-            using var resource = typeof(ReviewBundles).Assembly.GetManifestResourceStream($"memory-v{i}.sql")!;
-            using var sql = new StreamReader(resource);
-            Execute(cmd, sql.ReadToEnd());
+            InstallMemorySql(cmd, $"v{i}");
         }
+    }
+
+    private static void InstallMemorySql(SqliteCommand cmd, string name)
+    {
+        using var resource = typeof(ReviewBundles).Assembly.GetManifestResourceStream($"memory-{name}.sql")!;
+        using var sql = new StreamReader(resource);
+        Execute(cmd, sql.ReadToEnd());
     }
 
     private static void CheckStore(string root, string path)

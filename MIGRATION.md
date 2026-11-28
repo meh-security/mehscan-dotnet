@@ -55,6 +55,14 @@ Stored-value paths link a request-bound property write, a save, and retrieval fr
 
 The follow-up emitted 412 observations, 46 paths and 159 review packets across the same 39 fixture directories. The reference matches rose to 397 of 423 observations by rule and source range, 39 of 48 paths by source, sink and capability, and 134 of 168 review IDs. All 151 Release tests passed, including positive and negative stored provenance cases. [Java timings](benchmarks/scan/README.md#java-startup-and-repeat-scans)
 
+### Java boundary verification
+
+The port follows parsed URIs through formatting into Servlet redirects, traces individual `ProcessBuilder` arguments, and follows request-bound fields through proven Spring Data selector getters. Review packets cite repository and selector definitions. Argument separation keeps the executable's interpretation of the argument open for review. The JWT rule clears a claim-read finding when the code enforces verification of the same token. JPA and JDBC review context distinguishes query execution from construction and binding. Spring mutation review now covers all four handlers marked by v0.19.0 in the fixture corpus.
+
+The Linux x64 .NET 11 Release Native AOT executable produced byte-identical scan and review JSON to JIT across 39 upstream fixture directories and six focused Java cases. All 157 Release tests passed. Native AOT emitted 417 Java observations, 47 paths and 163 review packets. It matched 397 of 423 reference observations by rule and source range and 135 of 168 review IDs. Matching each path's source and sink by rule, file and line and its capability recovered 46 of the 48 reference paths, up from 45. The two remaining reference paths use a getter that returns a constant and a same-package class that shadows `java.lang.Runtime`. The port also reports a multipart filesystem path with scoped containment evidence.
+
+On the combined 114-file Java workload, median cold scan time was 115.2 ms for Native AOT, 118.2 ms for the preceding Native AOT build at `35a00bf`, and 172.8 ms for Rust v0.19.0. Each executable ran in 18 fresh processes with two scanner workers, a warm file cache and rotating run order. The combined workload has different project boundaries from the per-directory parity check.
+
 ## Shared investigation and publication
 
 Publication interoperability was checked against v0.19.0 on Linux x64 with a local Turso 0.8.4 server. Each CLI pushed reviews staged by the other. A refresh preserved offline changes while incorporating another writer’s publication. Checkpointed replicas retained their pending changes across later pulls. A dropped commit acknowledgement was reconciled against seven complete upstream publications, and a retry advanced the local watermark and cleared the pending count. The C# CLI also recovered an interrupted replica file replacement before reopening it to the reference CLI.

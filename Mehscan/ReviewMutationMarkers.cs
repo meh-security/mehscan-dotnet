@@ -20,7 +20,7 @@ internal static partial class ReviewBundles
         var policy = Str(scope?["result_policy"]);
         var changed = Objects(scope?["changed_files"]).ToDictionary(e => Str(e["path"])!);
         var included = Objects(scope?["included_files"]).Select(e => Str(e["path"])!).ToHashSet(StringComparer.Ordinal);
-        foreach (var file in files.Where(f => f.Language == Language.Csharp || JavaScriptAnalysis.Supports(f.Language)).OrderBy(f => f.Relative, order))
+        foreach (var file in files.Where(f => f.Language is Language.Csharp or Language.Java || JavaScriptAnalysis.Supports(f.Language)).OrderBy(f => f.Relative, order))
         {
             if ((!material && IsReviewMaterial(file.Relative)) || new FileInfo(file.FullPath).Length > 512 * 1024 ||
                 (policy is "changed_files" or "impact_scope" && !included.Contains(file.Relative)) ||
@@ -70,6 +70,7 @@ internal static partial class ReviewBundles
         SourceText source;
         try { source = new(file); } catch (InvalidDataException) { return []; }
         if (JavaScriptAnalysis.Supports(file.Language)) return JavaScriptMutationMarkers(file, source, known);
+        if (file.Language == Language.Java) return JavaMutationMarkers(file, source, known);
         string text = Encoding.UTF8.GetString(source.Bytes);
         if (!MutationAttributes.Any(a => text.Contains(a, StringComparison.Ordinal))) return [];
         var starts = new List<int> { 0 };

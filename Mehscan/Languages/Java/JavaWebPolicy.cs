@@ -15,6 +15,18 @@ internal sealed partial class JavaDocument
         return method >= 0 && Parameters(method).Any(p => TypeMatches(FieldText(p, "type"), HttpSecurityType));
     }
 
+    private bool HttpSecurityBuilder(int receiver)
+    {
+        for (int depth = 0; depth < 6; depth++)
+        {
+            if (Instance(receiver, HttpSecurityType)) return true;
+            if (Operation(receiver) is not ("authorizeHttpRequests" or "authorizeRequests" or "csrf" or "cors" or "sessionManagement" or "securityMatcher") ||
+                Args(receiver).Length != 1) return false;
+            receiver = Receiver(receiver);
+        }
+        return false;
+    }
+
     private void CollectWebPolicy()
     {
         foreach (int n in operations)

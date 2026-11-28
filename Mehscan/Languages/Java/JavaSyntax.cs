@@ -119,6 +119,14 @@ internal sealed partial class JavaDocument
     private int Ancestor(int n, Func<string, bool> test) => tree.Ancestors(n).FirstOrDefault(i => test(Kind(i)), -1);
     private bool Contains(int container, int n) => container >= 0 && container <= n && n < tree[container].Next;
     private int Method(int n) => Ancestor(n, MethodDeclaration);
+    private IEnumerable<int> OperationsInMethod(int method)
+    {
+        if (method < 0) yield break;
+        int start = ~operations.BinarySearch(method);
+        for (int i = start; i < operations.Count && operations[i] < tree[method].Next; i++)
+            if (Method(operations[i]) == method) yield return operations[i];
+    }
+
     private string? Enclosing(int n) => Method(n) is int method && method >= 0 ? FieldText(method, "name") : null;
     private int Receiver(int n) => Field(n, "object");
     private string Operation(int n) => operationNames.GetValueOrDefault(n) ?? "";

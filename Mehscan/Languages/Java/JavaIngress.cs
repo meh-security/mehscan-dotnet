@@ -45,6 +45,14 @@ internal sealed partial class JavaDocument
         foreach (int method in methods)
         {
             if (!Valid(method) || !IsSpringEndpoint(method)) continue;
+            foreach (int annotation in Annotations(method).Where(IsSpringRoute))
+            {
+                if (observations.ContainsKey(("java-http-entrypoint", annotation))) continue;
+                int route = AnnotationValue(annotation, "path");
+                if (route < 0) route = AnnotationValue(annotation, "value");
+                Add(annotation, "java-http-entrypoint", "entrypoint", "http_request_handling", route < 0 ? [] : new() { ["route"] = route },
+                    ["CWE-306", "CWE-862"], ["http", "entrypoint", "spring"], "high", AstGrepEngine);
+            }
             foreach (int parameter in Parameters(method))
             {
                 int name = Field(parameter, "name"), type = Field(parameter, "type");
@@ -58,5 +66,27 @@ internal sealed partial class JavaDocument
                 if (observation != null) parameterSources[name] = new(observation, []);
             }
         }
+    }
+
+    internal IEnumerable<(int Start, int End, string Symbol, string[] Calls)> SpringMutationHandlers(HashSet<int> entrypoints)
+    {
+        foreach (int method in methods)
+        {
+            if (!Valid(method) || Field(method, "body") < 0 || !Annotations(method).Any(annotation =>
+                entrypoints.Contains(tree[annotation].Start) && MutationMapping(annotation))) continue;
+            string[] calls = OperationsInMethod(method).Where(call => Reach(call).State == "reachable")
+                .Select(Operation).Where(name => name.Length > 0).Distinct(StringComparer.Ordinal).Take(64).ToArray();
+            yield return (tree[method].Start, tree[method].End, FieldText(method, "name"), calls);
+        }
+    }
+
+    private bool MutationMapping(int annotation)
+    {
+        string name = ShortName(FieldText(annotation, "name"));
+        if (name is "PostMapping" or "PutMapping" or "PatchMapping" or "DeleteMapping") return true;
+        if (name != "RequestMapping") return false;
+        int method = AnnotationValue(annotation, "method");
+        return (Kind(method) == "element_value_array_initializer" ? Named(method) : [method]).Any(value =>
+            new[] { "POST", "PUT", "PATCH", "DELETE" }.Any(verb => IsConstant(value, SpringWeb + "RequestMethod", verb)));
     }
 }

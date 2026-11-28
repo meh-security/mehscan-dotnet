@@ -23,12 +23,14 @@ internal sealed partial class JavaDocument
             foreach (var relation in RuleCatalog.Relations.Value[sink.Item.Capability])
             foreach (string role in relation.Inputs)
             {
-                if (!sink.Operands.TryGetValue(role, out int operand)) continue;
+                foreach (int operand in PathOperands(sink, role))
                 foreach (var origin in Origins(operand, role, 0))
                 {
                     if (!relation.Sources.Contains(origin.Source.Capability)) continue;
                     var protection = origin.Protection;
                     if (protection?.Capability != relation.Protection) protection = null;
+                    if (relation.Protection == "process_argument_separation" && role == "arguments")
+                        protection ??= ArgumentSeparation(sink);
                     protection ??= BranchProtection(sink, operand, relation.Protection);
                     bool conditional = Guarded(sink.Node) || Guarded(operand);
                     var path = Link(origin, sink.Item, relation.Cwes, protection, conditional);
@@ -36,6 +38,17 @@ internal sealed partial class JavaDocument
                 }
             }
         }
+    }
+
+    private static IEnumerable<int> PathOperands(Observation sink, string role)
+    {
+        if (role == "arguments" && sink.Item.Capability == "process_execution")
+        {
+            foreach (var (kind, node) in sink.Operands)
+                if (kind.StartsWith("process_argument_", StringComparison.Ordinal)) yield return node;
+            yield break;
+        }
+        if (sink.Operands.TryGetValue(role, out int operand)) yield return operand;
     }
 
     private IEnumerable<Origin> Origins(int n, string role, int depth)
@@ -71,7 +84,11 @@ internal sealed partial class JavaDocument
                 yield return origin with { Protection = control.Item };
         }
 
-        if (role is "path" or "root" or "filesystem_source" or "endpoint" or "destination" or "payload" or "content")
+        if (role == "filter" && RequestAccessorReceiver(n) is int model && model >= 0)
+            foreach (var origin in Origins(model, role, depth + 1))
+                yield return origin with { Steps = [.. origin.Steps, new("alias", Location(n), null, Operation(n))] };
+
+        if (role is "path" or "root" or "filesystem_source" or "endpoint" or "destination" or "location" or "payload" or "content")
             foreach (int input in WrapperOperands(n, role))
             foreach (var origin in Origins(input, role, depth + 1))
                 yield return origin;
@@ -80,7 +97,7 @@ internal sealed partial class JavaDocument
     private IEnumerable<int> WrapperOperands(int n, string role)
     {
         bool path = role is "path" or "root" or "filesystem_source";
-        bool endpoint = role is "endpoint" or "destination";
+        bool endpoint = role is "endpoint" or "destination" or "location";
         string operation = Operation(n);
         int receiver = Receiver(n);
         if (Kind(n) == "object_creation_expression")
@@ -99,7 +116,8 @@ internal sealed partial class JavaDocument
                 if (operation == "resolve") return Args(n).Take(1);
                 if (operation is "normalize" or "toRealPath" or "toAbsolutePath" or "toFile") return [receiver];
             }
-            if (endpoint && operation == "create" && StaticCall(n, "java.net.URI")) return Args(n).Take(1);
+            if (endpoint && UriCreation(n)) return Args(n).Take(1);
+            if (endpoint && operation is "toString" or "toASCIIString" && Args(n).Length == 0 && UriCreation(ValueOrigin(receiver))) return [receiver];
             if (endpoint && operation == "toURL" && Instance(receiver, "java.net.URI")) return [receiver];
             if (endpoint && operation is "uri" or "newBuilder" && Instance(n, "java.net.http.HttpRequest.Builder")) return Args(n).Take(1);
             if (endpoint && operation == "build" && Instance(receiver, "java.net.http.HttpRequest.Builder")) return [receiver];
@@ -114,7 +132,8 @@ internal sealed partial class JavaDocument
         if (capability is not ("path_containment_check" or "redirect_destination_validation")) return null;
         foreach (var control in observations.Values)
         {
-            if (control.Item.Capability != capability || control.Node >= sink.Node || Method(control.Node) != Method(sink.Node) ||
+            if (control.Item.Capability != capability || control.Item.RuleId == "java-redirect-destination-validation" ||
+                control.Node >= sink.Node || Method(control.Node) != Method(sink.Node) ||
                 !control.Operands.TryGetValue(capability == "path_containment_check" ? "path" : "location", out int checkedOperand) ||
                 !SameValue(checkedOperand, operand)) continue;
             int branch = Ancestor(control.Node, kind => kind == "if_statement");
@@ -160,6 +179,7 @@ internal sealed partial class JavaDocument
             key.Append(CultureInfo.InvariantCulture, $"\0{char.ToUpperInvariant(step.Kind[0])}{step.Kind[1..]}\0{step.Location.Start.ByteOffset}\0{step.Location.End.ByteOffset}");
         List<string> reasons = [];
         if (input.Confidence != "high") reasons.Add("source_observation_not_high_confidence");
+        if (protection?.Capability == "process_argument_separation") reasons.Add("java_process_argument_behavior_unverified");
         if (input.RuleId == StoredSource) reasons.Add("stored_model_origin_is_syntactic");
         if (conditional && protection == null) reasons.Add("control_flow_context_not_modeled");
         return new(EvidenceId.Hash("path-", key.ToString()), input.Id, sink.Id, sink.Capability, cwes, state.ToLowerInvariant(), [.. steps],

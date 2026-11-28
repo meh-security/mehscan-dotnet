@@ -16,7 +16,7 @@ internal sealed partial class JavaDocument
             switch (Operation(n))
             {
                 case "parse" when Args(n) is [int token, ..]:
-                    if (StaticCall(n, Nimbus + "JWTParser") && ReachesClaims(n) && !NearbyCall(n, "verify", call => Instance(Receiver(call), Nimbus + "SignedJWT")))
+                    if ((StaticCall(n, Nimbus + "JWTParser") || StaticCall(n, Nimbus + "SignedJWT")) && ReadsUnverifiedClaims(n))
                         Identity(n, "nimbus-claims-without-verification", "sensitive_operation", "authentication", new() { ["token"] = token }, ["CWE-347"],
                             ["jwt", "nimbus", "claims-before-verification", "signature-not-observed-in-method"]);
                     else if (StaticCall(n, Nimbus + "PlainJWT") && ReturnsTrue(Method(n)))
@@ -67,12 +67,35 @@ internal sealed partial class JavaDocument
         for (int current = tree[n].Parent; Kind(current) == "method_invocation" && Contains(Receiver(current), n); current = tree[current].Parent)
             yield return current;
     }
-    private bool ReachesClaims(int parsed)
+    private bool ReadsUnverifiedClaims(int parsed)
     {
-        if (ChainAfter(parsed).Any(call => Operation(call) == "getJWTClaimsSet")) return true;
-        int variable = tree[parsed].Parent;
-        int name = Kind(variable) == "variable_declarator" ? Field(variable, "name") : -1;
-        return name >= 0 && NearbyCall(parsed, "getJWTClaimsSet", call => Lookup(Receiver(call)) is {} b && b.Name == name && Stable(b, call));
+        int owner = Method(parsed);
+        foreach (int claims in OperationsInMethod(owner))
+        {
+            if (Operation(claims) != "getJWTClaimsSet" || ValueOrigin(Receiver(claims)) != parsed ||
+                !Valid(claims) || Reach(claims).State != "reachable") continue;
+            if (!VerifiedBeforeUse(parsed, claims, owner)) return true;
+        }
+        return false;
+    }
+
+    private bool VerifiedBeforeUse(int parsed, int claims, int owner)
+    {
+        foreach (int check in OperationsInMethod(owner))
+        {
+            if (check >= claims) break;
+            if (Operation(check) != "verify" || ValueOrigin(Receiver(check)) != parsed ||
+                !Instance(Receiver(check), Nimbus + "SignedJWT") || !Valid(check) || Reach(check).State != "reachable") continue;
+            int branch = Ancestor(check, kind => kind == "if_statement");
+            if (branch < 0) continue;
+            int condition = Unwrap(Field(branch, "condition"));
+            int accepted = Field(branch, "consequence");
+            if (condition == check && Contains(accepted, claims)) return true;
+            if (Kind(condition) == "unary_expression" && FieldText(condition, "operator") == "!" &&
+                Unwrap(Field(condition, "operand")) == check && Exits(accepted) &&
+                tree[branch].Next <= claims && Contains(tree[branch].Parent, claims)) return true;
+        }
+        return false;
     }
 
     private void JwtBuilder(int n, int receiver)

@@ -84,14 +84,14 @@ internal sealed partial class JavaDocument
             "java-http-entrypoint" => IsSpringRoute(n),
             "java-method-authorization" => AnnotationIs(n, "org.springframework.security.access.prepost.PreAuthorize") ||
                 AnnotationIs(n, "org.springframework.security.access.annotation.Secured"),
-            "java-http-basic-authentication" => IsSecurityScope(n),
+            "java-http-basic-authentication" => HttpSecurityBuilder(receiver),
             "java-process-execution" => Kind(n) == "object_creation_expression" ? TypeMatches(FieldText(n, "type"), "java.lang.ProcessBuilder", n) : Instance(receiver, "java.lang.Runtime"),
             "java-process-argument-separation" => TypeMatches(FieldText(n, "type"), "java.lang.ProcessBuilder", n),
             "java-dynamic-code" or "java-dynamic-code-restriction" => operation == "eval" && Operation(receiver) == "getEngineByName" &&
                 NamedConstruction(Receiver(receiver), "javax.script.ScriptEngineManager"),
-            "java-tls-hostname-verifier" => StaticCall(n, "javax.net.ssl.HttpsURLConnection") || Instance(receiver, "javax.net.ssl.HttpsURLConnection"),
-            "java-url-parsing" => Kind(n) == "object_creation_expression" ? NamedConstruction(n, "java.net.URI") || NamedConstruction(n, "java.net.URL") : StaticCall(n, "java.net.URI"),
-            "java-redirect-destination-validation" => true, // This comparison is linked to a redirect only when its branch and operand agree.
+            "java-tls-hostname-verifier" => Instance(receiver, "okhttp3.OkHttpClient.Builder") || Instance(receiver, "com.squareup.okhttp.OkHttpClient"),
+            "java-url-parsing" => UriCreation(n) || NamedConstruction(n, "java.net.URL"),
+            "java-redirect-destination-validation" => UriCreation(Receiver(Unwrap(Field(n, "operand")))),
             _ => false
         };
     }

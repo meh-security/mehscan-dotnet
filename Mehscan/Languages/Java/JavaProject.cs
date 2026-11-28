@@ -141,9 +141,13 @@ internal sealed partial class JavaDocument
         bool ownerScoped = Args(n).Length == 1 && OwnerScopedSelector(operation, selector) && !repo.Document.OverridesDerivedQuery(repo.Node, operation);
         string[] tags = ["spring-data", "resource-access", "repository:" + ShortName(repo.QualifiedName), "entity:" + entity, "operation:" + operation,
             ownerScoped ? "authenticated-owner-scoped" : "verify-owner-or-tenant-policy"];
-        Add(n, ownerScoped ? "java-spring-data-owner-scoped-resource-control" : "java-spring-data-resource-access", ownerScoped ? "validation" : "sink",
+        var access = Add(n, ownerScoped ? "java-spring-data-owner-scoped-resource-control" : "java-spring-data-resource-access", ownerScoped ? "validation" : "sink",
             "resource_access", new() { ["filter"] = selector }, ["CWE-639"], tags, "medium", RepositoryEngine,
             policy: ownerScoped ? new("owner_scoped", "spring_security_principal_selector") : null);
+        if (access == null) return;
+        access.Captures!["repository_definition"] = repo.Document.Capture(repo.Document.Field(repo.Node, "name"));
+        if (ModelAccessor(ValueOrigin(selector)) is { Declaration: >= 0 } accessor)
+            access.Captures["selector_definition"] = accessor.Type.Document.Capture(accessor.Declaration);
     }
 
     private bool OverridesDerivedQuery(int owner, string name) => Named(Field(owner, "body")).Any(method =>

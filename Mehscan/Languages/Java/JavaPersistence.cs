@@ -13,7 +13,10 @@ internal sealed partial class JavaDocument
         if (Operation(n) is "prepareStatement" or "prepareCall" or "createQuery" or "createNativeQuery")
         {
             tags.Add("query-construction:sql-builder");
-            if (!PreparedConsumers(n).Any()) tags.Add("query-consumer:unresolved");
+            bool jpa = Operation(n) is "createQuery" or "createNativeQuery";
+            int execution = PreparedConsumers(n).FirstOrDefault(c => ConsumesPreparedQuery(c, jpa), -1);
+            if (execution < 0) tags.Add("query-consumer:unresolved");
+            else operands["query_execution"] = execution;
         }
         tags.Add("query-role:sql-text");
         var fact = Literal(query);
@@ -23,19 +26,33 @@ internal sealed partial class JavaDocument
         tags.Add(OperandResearchTag);
     }
 
+    private bool ConsumesPreparedQuery(int call, bool jpa) => Kind(call) == "method_invocation" && Field(call, "arguments") >= 0 &&
+        Args(call).Length == 0 && (jpa ? Operation(call) is "getResultList" or "getResultStream" or "getSingleResult" or "getSingleResultOrNull" or "executeUpdate" :
+        Operation(call) is "execute" or "executeQuery" or "executeUpdate" or "executeLargeUpdate" or "executeBatch" or "executeLargeBatch");
+
     private IEnumerable<int> PreparedConsumers(int n)
     {
-        int declaring = tree[n].Parent;
-        if (Kind(declaring) != "variable_declarator") yield break;
-        int variable = Field(declaring, "name");
-        if (variable < 0) yield break;
-        foreach (int call in operations)
+        int initializer = n;
+        foreach (int call in ChainAfter(n))
         {
-            if (call <= n || Method(call) != Method(n) || !Valid(call)) continue;
-            if (Lookup(Receiver(call)) is {} binding && binding.Name == variable && Stable(binding, call))
-                yield return call;
+            if (!Valid(call) || Reach(call).State != "reachable") break;
+            yield return call;
+            if (!QueryFluentOption(Operation(call))) break;
+            initializer = call;
+        }
+        if (Kind(tree[initializer].Parent) != "variable_declarator") yield break;
+        foreach (int call in OperationsInMethod(Method(n)))
+        {
+            if (call <= initializer || !Valid(call)) continue;
+            int receiver = ValueOrigin(Receiver(call));
+            for (int depth = 0; depth < 5 && QueryFluentOption(Operation(receiver)); depth++)
+                receiver = ValueOrigin(Receiver(receiver));
+            if (receiver == n && Reach(call).State == "reachable") yield return call;
         }
     }
+
+    private static bool QueryFluentOption(string method) => method is "setParameter" or "setMaxResults" or "setFirstResult" or
+        "setHint" or "setFlushMode" or "setLockMode";
 
     private static readonly string[] PreparedSetters = ["setString", "setInt", "setLong", "setObject", "setBoolean", "setDate",
         "setTimestamp", "setBytes", "setDouble", "setFloat", "setBigDecimal", "setNull", "setAsciiStream"];

@@ -2,6 +2,19 @@ namespace Mehscan;
 
 internal sealed partial class JavaDocument
 {
+    private JavaEvidence? ArgumentSeparation(Observation sink)
+    {
+        if (Kind(sink.Node) != "object_creation_expression" || !sink.Operands.TryGetValue("command", out int command) ||
+            Literal(command).Value is not StringLiteral { Value.Length: > 0 } executable ||
+            !observations.TryGetValue(("java-process-argument-separation", sink.Node), out var separation)) return null;
+        string program = executable.Value.Replace('\\', '/').Split('/')[^1].ToLowerInvariant();
+        if (program.EndsWith(".exe", StringComparison.Ordinal)) program = program[..^4];
+        if (program is "sh" or "bash" or "dash" or "zsh" or "fish" or "ksh" or "ash" or "csh" or "tcsh" or
+            "cmd" or "powershell" or "pwsh" or "env" or "busybox" or "node" or "deno" or "bun" or "java" or "dotnet" or
+            "ruby" or "perl" or "php" or "lua" || program.StartsWith("python", StringComparison.Ordinal)) return null;
+        return separation.Item;
+    }
+
     private void CollectProcess()
     {
         foreach (int n in operations)

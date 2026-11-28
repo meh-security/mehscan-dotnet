@@ -36,6 +36,21 @@ internal static partial class ReviewBundles
                 facts.Add(SourceFact("helper_definition_context", GroupSymbol(anchor), location,
                     (int)Num(location["start"]!["line"])!.Value, (int)Num(location["end"]!["line"])!.Value, null,
                     "mehscan java-upload-storage-summary 1", ref truncated, margin: 3));
+            if (rule == "java-spring-data-resource-access")
+            {
+                truncated |= JavaCaptureFact(facts, anchor, "repository_definition", "mehscan java-spring-data-resource-summary 1");
+                truncated |= JavaCaptureFact(facts, anchor, "selector_definition", "mehscan java-spring-data-resource-summary 1");
+            }
+            return truncated;
+        }
+
+        private bool JavaCaptureFact(List<JsonObject> facts, JsonObject anchor, string capture, string engine)
+        {
+            if (anchor["captures"]?[capture] is not JsonObject item || item["location"] is not {} location ||
+                Str(location["path"]) is not {} path || !input.Files.ContainsKey(path)) return false;
+            bool truncated = false;
+            facts.Add(SourceFact("captured_definition_context", GroupSymbol(anchor), location,
+                Start(item), End(item), null, engine, ref truncated, margin: 3));
             return truncated;
         }
 

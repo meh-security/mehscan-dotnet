@@ -87,6 +87,8 @@ Start a local project review with `mehscan project prepare ROOT --config FILE --
 
 With a `remote` in the config, add `--pull true` to read published assessments, file dependencies and resolutions. To compare published reviews for a known baseline, also pass `--base SNAPSHOT --base-inventory FINGERPRINT`. HTTPS and `turso://` endpoints accept a bearer token from `MEHSCAN_TURSO_AUTH_TOKEN`. Local Turso servers can use HTTP on localhost.
 
+For an existing v0.19.0 publication replica, `mehscan memory sync status --replica FILE --remote URL --repository-key KEY --source-root ROOT` reports the revision, pending changes and WAL sizes. Use `memory sync context` with the same arguments plus `--inventory DIR --stream NAME` to inspect its published and locally staged review context offline.
+
 The project receipt records whether the selected context was pulled, cached, uninitialized or unavailable. A busy replica or an unsuccessful network request can use a previously fetched view for the same repository, snapshot, inventory, stream and baseline. The .NET reader uses Turso’s Hrana SQL API and records request and response body sizes. WAL and pending change counts are zero for this read-only session. The revision comes from the server when available. The `changed` flag compares the selected view with the previous cached view for that scope.
 
 Use `mehscan project bind --source-root ROOT --inventory DIR --stream NAME` to attach an inventory to a review stream. The command returns the path to its new `project-run.json`. Open it with `mehscan project resolve --project-run FILE`. A Git-backed inventory needs an explicit repository key at creation time.

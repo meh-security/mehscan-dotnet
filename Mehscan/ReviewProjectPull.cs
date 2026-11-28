@@ -22,16 +22,13 @@ internal static partial class ReviewBundles
             try
             {
                 using var guard = AcquireStoreLock(replica + ".lock", nonblocking: true);
-                string binding = replica + ".binding";
-                CheckStore(root, binding);
-                string expected = Digest(WireJson(new JsonArray("mehscan-upstream/v1", remote, key)));
-                if (File.Exists(binding)) Require(File.ReadAllText(binding) == expected, "replica is bound to a different upstream or repository");
-                else
-                {
-                    Require(!File.Exists(replica), "project context replica is missing its upstream binding");
-                    SaveProjectFile(binding, System.Text.Encoding.UTF8.GetBytes(expected), false);
-                }
-                if (File.Exists(replica)) CheckReferenceContext(root, replica, key);
+                BindReplica(root, replica, remote, key, bootstrap: true);
+                if (File.Exists(replica))
+                    ReadReplica(root, replica, key, (cmd, info, _) =>
+                    {
+                        Require(PendingReplicaChanges(cmd, info) == 0, "project context replica contains unpublished writes");
+                        return true;
+                    });
                 var watch = Stopwatch.StartNew();
                 using var session = new TursoReadSession(remote);
                 var (current, prior, initialized) = ReadPublishedContext(session, key, snapshot, stream, baseline, baseInventory);
@@ -56,7 +53,7 @@ internal static partial class ReviewBundles
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { receipt["cache_error"] = e.Message; }
                 return receipt;
             }
-            catch (Exception e) when (e is StoreLockBusy or HttpRequestException or OperationCanceledException)
+            catch (Exception e) when (e is StoreLockBusy or HttpRequestException or HttpIOException or OperationCanceledException)
             {
                 string reason = e switch { StoreLockBusy => e.Message, OperationCanceledException => "project context pull timed out after 15 seconds",
                     _ => "project refresh failed: " + e.Message };
@@ -102,38 +99,5 @@ internal static partial class ReviewBundles
             File.Move(staged, path, overwrite);
         }
         finally { File.Delete(staged); }
-    }
-
-    private static void CheckReferenceContext(string root, string replica, string key)
-    {
-        string metadata = replica + "-info";
-        CheckStore(root, metadata);
-        Require(File.Exists(metadata), "missing project context replica metadata");
-        var info = Read(metadata);
-        long pushed = Field(info, "last_pushed_change_id_hint").GetInt64();
-        // Opening an SDK database with SQLite can create a shared-memory index next to its WAL.
-        // Read a private copy under the common lock so the reference CLI retains ownership of its replica.
-        string scratch = Path.Combine(Path.GetDirectoryName(replica)!, ".mehscan-context-" + Guid.NewGuid().ToString("N"));
-        PrivateDirectory(scratch);
-        try
-        {
-            string file = Path.Combine(scratch, "copy.db");
-            File.Copy(replica, file);
-            CheckStore(root, replica + "-wal");
-            if (File.Exists(replica + "-wal")) File.Copy(replica + "-wal", file + "-wal");
-            using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = file, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
-            db.Open();
-            using var cmd = db.CreateCommand();
-            Execute(cmd, "PRAGMA trusted_schema=OFF");
-            PublicationSchema(cmd, key);
-            Bind(cmd, """
-                SELECT EXISTS(SELECT 1 FROM turso_cdc WHERE change_id>$p0 AND change_type!=2 AND (table_name='sqlite_schema'
-                 OR (table_name NOT GLOB 'sqlite_*' AND table_name NOT GLOB '__turso_internal_*'
-                     AND table_name NOT IN ('turso_sync_last_change_id','turso_cdc','turso_cdc_version'))))
-                """);
-            cmd.Parameters.AddWithValue("$p0", pushed);
-            Require((long)cmd.ExecuteScalar()! == 0, "project context replica contains unpublished writes");
-        }
-        finally { Directory.Delete(scratch, true); }
     }
 }

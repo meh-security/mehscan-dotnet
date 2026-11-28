@@ -54,6 +54,8 @@ internal static class Program
         mehscan memory export (--close-receipt FILE | --source-root ROOT --inventory DIR --stream STREAM --batch ID [--store FILE])
         mehscan memory retain --source-root ROOT --inventory DIR --state-store DIR --stream STREAM --generation N [--store FILE]
         mehscan memory assessments --source-root ROOT --inventory DIR --stream STREAM [--store FILE]
+        mehscan memory sync status --replica FILE --remote URL --repository-key KEY --source-root ROOT
+        mehscan memory sync context --replica FILE --remote URL --repository-key KEY --source-root ROOT --inventory DIR --stream NAME
         mehscan memory snapshot --source-root ROOT --inventory DIR [--store FILE] [--base SNAPSHOT]
         mehscan project prepare ROOT --config FILE --output NEW_DIR [--stream NAME] [--base SNAPSHOT [--base-inventory FINGERPRINT]] [--pull true|false] [--artifact LABEL] [--memory-mode persistent|temporary]
         mehscan project bind --source-root ROOT --inventory DIR --stream NAME [--store DIR] [--memory-store FILE | --memory-mode temporary]
@@ -129,6 +131,12 @@ internal static class Program
         bool scan = args[0] == "scan";
         bool project = args[0] is "project" or "memory" or "state";
         string command = scan ? "scan" : project && args.Length >= 2 ? args[0] + "-" + args[1] : args.Length >= 2 && args[0] == "investigate" ? args[1] : "";
+        bool sync = command == "memory-sync";
+        if (sync)
+        {
+            if (args.Length == 2 || args[2] is "--help" or "-h" or "help") { Console.WriteLine(Help); return; }
+            command += "-" + args[2];
+        }
         if ((args[0] == "investigate" || project) && (args.Length == 1 || args[1] is "--help" or "-h" or "help"))
         {
             Console.WriteLine(Help);
@@ -169,6 +177,8 @@ internal static class Program
             "memory-location" => ["--source-root", "--inventory"],
             "memory-compare" => ["--source-root", "--inventory", "--stream", "--store", "--batch"],
             "memory-assessments" => ["--source-root", "--inventory", "--stream", "--store"],
+            "memory-sync-status" => ["--replica", "--remote", "--repository-key", "--source-root"],
+            "memory-sync-context" => ["--replica", "--remote", "--repository-key", "--source-root", "--inventory", "--stream"],
             "memory-snapshot" => ["--source-root", "--inventory", "--store", "--base"],
             "project-prepare" => ["--config", "--output", "--stream", "--base", "--artifact", "--pull", "--base-inventory", "--memory-mode"],
             "project-bind" => ["--source-root", "--inventory", "--stream", "--store", "--memory-store", "--memory-mode"],
@@ -201,7 +211,7 @@ internal static class Program
             _ => throw new ArgumentException("Unknown command. Run mehscan --help for supported commands")
         };
         bool supportsJournal = !scan && !project && command is not ("rust-advisories" or "funnel" or "source-review-plan" or "source-review-check" or "source-review-admit") && !command.StartsWith("review-", StringComparison.Ordinal);
-        for (int i = scan ? 1 : 2; i < args.Length; i++)
+        for (int i = scan ? 1 : sync ? 3 : 2; i < args.Length; i++)
         {
             string arg = args[i];
             if (arg is "--help" or "-h") { Console.WriteLine(Help); return; }
@@ -301,6 +311,14 @@ internal static class Program
         {
             if (root != ".") throw new ArgumentException("Memory operations accept named options only");
             Write(ReviewBundles.SharedFacts(Required("--source-root"), Required("--inventory"), options.GetValueOrDefault("--store"), options.GetValueOrDefault("--input")), OutputContext.Default.JsonObject);
+            return;
+        }
+        if (sync)
+        {
+            if (root != ".") throw new ArgumentException("Memory sync accepts named options only");
+            bool context = command == "memory-sync-context";
+            Write(ReviewBundles.InspectReplica(Required("--source-root"), Required("--replica"), Required("--remote"),
+                Required("--repository-key"), context ? Required("--inventory") : null, context ? Required("--stream") : null), OutputContext.Default.JsonObject);
             return;
         }
         if (command is "memory-prepare" or "memory-reuse")

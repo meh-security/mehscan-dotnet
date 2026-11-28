@@ -30,6 +30,10 @@ Linux x64 benchmarks compare the framework-dependent Release build, Native AOT a
 
 The `mehscan benchmark ROOT --manifest PATH --format json` command checks a v0.19.0 SAST benchmark manifest against local source. Each fixture runs twice to check deterministic evidence, paths and coverage. Add `--include-optional` to measure optional corpora against their file counts and source-line expectations. Manifests and fixtures must resolve beneath the workspace root.
 
+Use `mehscan evaluate prepare ROOT --manifest PATH` to generate matched trials with source alone, source plus evidence, and source plus candidates. Use `evaluate review-prepare` for verdicts on individual review packets. Each command writes an offline JSON pack to stdout. Score a saved provider response with the same root and manifest using `evaluate score` or `evaluate review-score` and `--responses FILE`. Pack IDs bind responses to the supplied evidence. Pack preparation includes source text. As in v0.19.0, its default scan runs with secret detection disabled.
+
+For .NET, the v0.19.0 matched-source manifest accepts C# files. The verdict selector requires a review with a matching language, location and optional rule ID. Standalone template packets without a language field remain available through `investigate review-jobs` and `investigate review-bundles`.
+
 ## Repository investigation
 
 | Command | Result |

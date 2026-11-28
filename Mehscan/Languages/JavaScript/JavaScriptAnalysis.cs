@@ -8,16 +8,18 @@ internal static partial class JavaScriptAnalysis
 
     internal static LanguageEvidence Scan(SourceFile[] files, ScanContext context)
     {
-        var selected = files.Select(f => f.Relative).ToHashSet(StringComparer.Ordinal);
-        if (context.IsImpactScan) files = context.Discovered.Where(f => Supports(f.Language) || selected.Contains(f.Relative)).ToArray();
+        // Only impact scans load modules outside the requested output batch.
+        var selected = context.IsImpactScan ? files.Select(f => f.Relative).ToHashSet(StringComparer.Ordinal) : null;
+        if (selected != null) files = context.Discovered.Where(f => Supports(f.Language) || selected.Contains(f.Relative)).ToArray();
         var languages = files.Select(f => f.Language ?? Language.Javascript).ToHashSet();
-        if (files.Any(f => VueSfc.Supports(f.Relative))) languages.UnionWith([Language.Javascript, Language.Typescript, Language.Tsx]);
+        bool hasVue = files.Any(f => VueSfc.Supports(f.Relative));
+        if (hasVue) languages.UnionWith([Language.Javascript, Language.Typescript, Language.Tsx]);
         Dictionary<Language, PatternSet<RulePattern>> catalogs;
         using (context.Profile?.Measure("rule_compilation"))
             catalogs = RuleCatalog.Compile(languages, acceptRule: SupportsRule, includeSymbols: true);
         var ruleIds = catalogs.Values.SelectMany(set => set.Items.Select(r => r.Definition.Id))
             .Concat(catalogs.Keys.SelectMany(ProceduralRules)).Distinct().Order(StringComparer.Ordinal).ToArray();
-        if (files.Any(f => VueSfc.Supports(f.Relative))) ruleIds = [.. ruleIds, "vue-sfc-static-html-control", "vue-sfc-v-html-output"];
+        if (hasVue) ruleIds = [.. ruleIds, "vue-sfc-static-html-control", "vue-sfc-v-html-output"];
         var changes = context.Changes;
         var reports = new FileEvidence<JavaScriptEvidence>[files.Length];
         var documents = new JavaScriptDocument?[files.Length];
@@ -48,7 +50,7 @@ internal static partial class JavaScriptAnalysis
             var doc = documents[i];
             documents[i] = null;
             string path = files[i].Relative;
-            if (doc == null || !selected.Contains(path) || changes != null && !changes.ContainsKey(path)) return;
+            if (doc == null || selected != null && !selected.Contains(path) || changes != null && !changes.ContainsKey(path)) return;
             doc.CollectObjectInput(models, mongoDriver);
             doc.CollectResponseFields(sensitiveUserFields);
             doc.ApplyHelpers(exports, locals, uniqueModules, imports, graph);
@@ -66,7 +68,7 @@ internal static partial class JavaScriptAnalysis
             }
             reports[i] = reports[i] with { Coverage = reports[i].Coverage with { EvidenceCount = doc.Evidence.Count } };
         });
-        return new(reports.Where(r => selected.Contains(r.Coverage.Path)).ToArray(), ruleIds, diagnostics);
+        return new(selected == null ? reports : reports.Where(r => selected.Contains(r.Coverage.Path)).ToArray(), ruleIds, diagnostics);
     }
 
     private static FileEvidence<JavaScriptEvidence> AnalyzeFile(SourceFile file, Dictionary<Language, PatternSet<RulePattern>> catalogs,

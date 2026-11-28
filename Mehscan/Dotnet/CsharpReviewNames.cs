@@ -32,7 +32,8 @@ internal static partial class ReviewBundles
         }
         private static bool Helpful(string token) => token.Length is >= 3 and <= 96 && !Ignored.Contains(token);
         private static bool Sensitive(string name) => name is not ("password" or "passwd" or "secret" or "token" or "credential" or "apikey" or "key") && SensitiveNames.Any(name.Contains);
-        private static int Priority(string name)
+        internal static bool IsReviewMember(string name, bool called) => Helpful(name) && (called || Sensitive(name.ToLowerInvariant()) || Priority(name) > 1);
+        internal static int Priority(string name)
         {
             string lower = name.ToLowerInvariant();
             return Sensitive(lower) ? 4 : PriorityNames.Any(lower.Contains) ? 3 : lower.Contains("model") || lower.Contains("coupon") ? 2 : 1;
@@ -41,6 +42,13 @@ internal static partial class ReviewBundles
         {
             string s = line.TrimStart();
             if (s.Length == 0 || s.StartsWith("//") || s.StartsWith("/*") || s[0] is '*' or '#') return null;
+            if (s.StartsWith("this.", StringComparison.Ordinal) && s.IndexOf('=') is > 5 and var assign)
+            {
+                string member = s[5..assign].Trim();
+                var value = s.AsSpan(assign + 1).TrimStart();
+                if (Helpful(member) && member.All(c => char.IsAsciiLetterOrDigit(c) || c == '_') &&
+                    (value.StartsWith("(") || value.StartsWith("function"))) return member;
+            }
             var matches = Names().Matches(s);
             for (int i = 0; i + 1 < matches.Count; i++)
                 if (matches[i].Value is "class" or "const" or "var" or "let" or "function")
@@ -56,6 +64,8 @@ internal static partial class ReviewBundles
         private static bool DeclaredHere(string line, string name)
         {
             string s = line.TrimStart();
+            if (s.StartsWith("this." + name, StringComparison.Ordinal))
+                return s.AsSpan(5 + name.Length).TrimStart().StartsWith("=");
             foreach (Match token in Names().Matches(s))
             {
                 if (token.Value != name || token.Index == 0) continue;
@@ -73,7 +83,10 @@ internal static partial class ReviewBundles
             foreach (string line in SourceLines(source))
             {
                 string s = line.TrimStart();
-                bool callable = Modifiers.Any(m => s.StartsWith(m, StringComparison.Ordinal)) && s.Contains('(') && s.Contains('{') ||
+                bool callable = s.Contains("function ", StringComparison.Ordinal) ||
+                    (s.StartsWith("const ", StringComparison.Ordinal) || s.StartsWith("let ", StringComparison.Ordinal)) &&
+                        (s.Contains("=>") || s.Contains("function", StringComparison.Ordinal)) ||
+                    Modifiers.Any(m => s.StartsWith(m, StringComparison.Ordinal)) && s.Contains('(') && s.Contains('{') ||
                     s.StartsWith("var ", StringComparison.Ordinal) && s.Contains("=>");
                 string? declared = callable ? Declaration(line) : null;
                 foreach (Match match in Names().Matches(line))

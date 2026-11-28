@@ -108,13 +108,30 @@ internal static partial class ReviewBundles
                 {
                     imported = [];
                     foreach (string line in file.Lines.Where(IsJsImport))
-                        if (Names().Matches(line).Any(m => m.Value == d.Name))
+                    {
+                        var names = Names().Matches(line).Select(m => m.Value).ToArray();
+                        bool matches = names.Contains(d.Name);
+                        if (!matches && line.TrimStart().StartsWith("import * as ", StringComparison.Ordinal) && names.Length >= 3)
+                            matches = JobRenderer.MentionsIdentifier(file.Text, names[2] + "." + d.Name);
+                        if (!matches && line.Contains("require(", StringComparison.Ordinal) && line.IndexOf('=') is > 0 and var assign)
+                        {
+                            string? receiver = Names().Matches(line[..assign]).LastOrDefault()?.Value;
+                            matches = receiver != null && JobRenderer.MentionsIdentifier(file.Text, receiver + "." + d.Name);
+                            foreach (var constructorName in Names().Matches(line[..assign]).Select(m => m.Value).Where(n => char.IsAsciiLetterUpper(n[0])))
+                            {
+                                var creation = file.Lines.Select(l => l.Split('=', 2)).FirstOrDefault(parts => parts.Length == 2 && parts[1].Contains("new " + constructorName + "("));
+                                string? instance = creation == null ? null : Names().Matches(creation[0]).LastOrDefault()?.Value;
+                                matches |= instance != null && JobRenderer.MentionsIdentifier(file.Text, instance + "." + d.Name);
+                            }
+                        }
+                        if (matches)
                             foreach (string module in QuotedValues(line).Take(1))
                                 foreach (string candidate in jsImports.Candidates(file.Path, module))
-                                    imported.Add(JavaScriptDocument.ModuleKey(candidate));
+                                    if (JobRenderer.ResolveFrontendFile(candidate, input.Files) is {} resolved) imported.Add(resolved);
+                    }
                     jsDefinitions[key] = imported;
                 }
-                return imported.Contains(JavaScriptDocument.ModuleKey(d.File.Path));
+                return imported.Contains(d.File.Path);
             }
             if (!receivers.TryGetValue(key, out var type)) receivers.Add(key, type = ReceiverTypes(file, d.Name));
             string? ns = Namespace(d.File);
@@ -124,17 +141,47 @@ internal static partial class ReviewBundles
                 (ns == null || file.Text.Contains($"using {ns};") || file.Text.Contains($"{ns}.{type.Instance}") || file.Text.Contains($"namespace {ns}"));
         }
 
-        internal bool Enrich(List<JsonObject> facts, JsonObject[] evidence, JsonObject[]? steps)
+        private static bool HelperSignature(string name, string signature, string compact) =>
+            name.ToLowerInvariant() is not ("model" or "options" or "order") && (compact.Contains(name + "(") || compact.Contains("this." + name + "=") ||
+                new[] { "var", "let", "const" }.Any(s => compact.Contains(s + name + "=")) ||
+                new[] { "class ", "struct ", "interface ", "record " }.Any(s => (" " + signature.TrimStart()).Contains(" " + s)));
+
+        internal bool FrontendDefinitions(List<JsonObject> context, List<JsonObject> added)
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            var docs = context.Select(EvidencePath).Distinct().Select(p => files.GetValueOrDefault(p)).OfType<FileIndex>().ToArray();
+            foreach (var fact in context) References(Str(fact["excerpt"])!, names);
+            foreach (string name in names.OrderByDescending(Priority).ThenBy(n => n, StringComparer.Ordinal))
+            {
+                foreach (var d in (definitions.GetValueOrDefault(name) ?? []).Where(d => docs.Any(f => Owns(f, d))).Take(2))
+                {
+                    string signature = d.File.Lines[d.Line];
+                    if (!HelperSignature(name, signature, string.Concat(signature.Where(c => !char.IsWhiteSpace(c))))) continue;
+                    var full = d.File.Source.Slice(d.Line + 1, d.End + 1, out _);
+                    if (context.Concat(added).Any(f => EvidencePath(f) == d.File.Path &&
+                        Num(f["location"]!["start"]!["byte_offset"]) <= (ulong)full.Location.Start.ByteOffset &&
+                        Num(f["location"]!["end"]!["byte_offset"]) >= (ulong)full.Location.End.ByteOffset)) continue;
+                    if (added.Count == 2) return true;
+                    var slice = d.End - d.Line < 40 ? full : d.File.Source.Slice(d.Line + 1, d.Line + 40, out _);
+                    added.Add(NeighborhoodFact("helper_definition_context", name, JsonSerializer.SerializeToNode(slice.Location, OutputContext.Default.Location)!,
+                        Redact(name, slice.Text), "textual", "bounded exact helper referenced by observation, lexical non-flow 1"));
+                    if (d.End - d.Line >= 40) return true;
+                }
+            }
+            return false;
+        }
+
+        internal bool Enrich(List<JsonObject> facts, JsonObject[] evidence, JsonObject[]? steps, string? referenceWindow = null, bool preciseResource = false)
         {
             bool path = steps != null;
             var docs = (steps ?? evidence).Select(EvidencePath).Distinct().Order(ChangedSnapshot.PathOrder).Select(p => files.GetValueOrDefault(p)).OfType<FileIndex>().ToArray();
             if (docs.Length == 0) return false;
             var primary = new HashSet<string>();
-            bool limited = HelperFacts(facts, evidence, steps, docs, path, primary);
+            bool limited = HelperFacts(facts, evidence, steps, docs, path, primary, referenceWindow, preciseResource);
             return OriginFacts(facts, evidence, docs, path, primary) || limited;
         }
 
-        private bool HelperFacts(List<JsonObject> facts, JsonObject[] evidence, JsonObject[]? steps, FileIndex[] docs, bool path, HashSet<string> primary)
+        private bool HelperFacts(List<JsonObject> facts, JsonObject[] evidence, JsonObject[]? steps, FileIndex[] docs, bool path, HashSet<string> primary, string? referenceWindow, bool preciseResource)
         {
             foreach (var e in evidence)
                 if (e["captures"] is JsonObject captures)
@@ -145,7 +192,7 @@ internal static partial class ReviewBundles
                         if (!path && (name is "handler" or "callback" or "delegate" || name.StartsWith("related_handler_", StringComparison.Ordinal)) &&
                             Names().Matches(text).Select(m => m.Value).LastOrDefault(Helpful) is { } terminal) primary.Add(terminal);
                     }
-            if (steps == null) References(Str(facts[0]["excerpt"])!, primary, policy: true);
+            if (steps == null) References(referenceWindow ?? Str(facts[0]["excerpt"])!, primary, policy: true);
             else
             {
                 foreach (var step in steps)
@@ -163,7 +210,7 @@ internal static partial class ReviewBundles
             }
             var expanded = new HashSet<string>(primary);
             IEnumerable<Definition> Owned(string name) => (definitions.GetValueOrDefault(name) ?? []).Where(d => docs.Any(file => Owns(file, d)));
-            foreach (string name in primary)
+            foreach (string name in primary.Where(_ => !preciseResource))
                 foreach (var d in Owned(name)) References(d.File.Source.Slice(d.Line + 1, d.End + 1, out _).Text, expanded, policy: true);
             bool limited = false;
             bool Covered(Location loc) => facts.Any(f => EvidencePath(f) == loc.Path &&
@@ -197,9 +244,7 @@ internal static partial class ReviewBundles
                     foreach (var d in Owned(name).Take(2))
                     {
                         string signature = d.File.Lines[d.Line], compact = string.Concat(signature.Where(c => !char.IsWhiteSpace(c)));
-                        if (name.ToLowerInvariant() is "model" or "options" or "order" || !compact.Contains(name + "(") &&
-                            !new[] { "var", "let", "const" }.Any(s => compact.Contains(s + name + "=")) &&
-                            !new[] { "class ", "struct ", "interface ", "record " }.Any(s => (" " + signature.TrimStart()).Contains(" " + s))) continue;
+                        if (!HelperSignature(name, signature, compact)) continue;
                         var full = d.File.Source.Slice(d.Line + 1, d.End + 1, out _);
                         if (Covered(full.Location)) continue;
                         if (facts.Count - start == limit) { limited = true; return; }
@@ -251,7 +296,7 @@ internal static partial class ReviewBundles
                     }
                 }
             }
-            Helpers(primary, !path, path ? 12 : 4);
+            if (!preciseResource) Helpers(primary, !path, path ? 12 : 4);
             int secondStart = facts.Count;
             Helpers(expanded.Except(primary).ToHashSet(), false, 2);
             int secondLimit = path ? 8 : 6;

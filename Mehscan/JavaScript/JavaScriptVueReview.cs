@@ -81,7 +81,7 @@ internal static partial class ReviewBundles
             return partial;
         }
 
-        private static bool MentionsIdentifier(string text, string name)
+        internal static bool MentionsIdentifier(string text, string name)
         {
             static bool Word(char c) => c == '_' || char.IsLetterOrDigit(c);
             for (int start = 0; start < text.Length;)

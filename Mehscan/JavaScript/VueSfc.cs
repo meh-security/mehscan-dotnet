@@ -9,6 +9,7 @@ internal sealed class VueSfc
     internal static bool Supports(string path) => path.EndsWith(".vue", StringComparison.OrdinalIgnoreCase);
     internal Language Language { get; private set; } = Language.Javascript;
     internal byte[] Script { get; }
+    internal bool Setup { get; }
     internal List<string> Gaps { get; } = [];
     internal List<JavaScriptEvidence> Evidence { get; } = [];
     internal Dictionary<string, SourceMatch> Refs { get; } = new(StringComparer.Ordinal);
@@ -93,6 +94,7 @@ internal sealed class VueSfc
         if (scripts.Count > 1) Gaps.Add("Vue dual/multiple script scopes are not linked in this slice; script analysis omitted");
         if (scripts is [var script])
         {
+            Setup = script.Setup;
             Language = script.Language;
             source.Bytes.AsSpan(script.Start, script.End - script.Start).CopyTo(Script.AsSpan(script.Start));
         }

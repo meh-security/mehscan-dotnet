@@ -14,11 +14,25 @@ internal static partial class ReviewBundles
                 .OrderBy(e => Num(e["location"]!["start"]!["byte_offset"])).ThenBy(e => V(e, "rule_id"), ChangedSnapshot.PathOrder).ToArray();
             bool cut = false;
             var facts = new List<JsonObject> { SourceFact("source_context", symbol, anchor["location"]!, items.Min(Start), items.Max(End), null,
-                "mehscan bounded observation-review source 1", ref cut) };
+                "mehscan bounded observation-review source 1", ref cut, anchor) };
+            if (V(anchor, "capability") == "authorization" && items.Any(e => Tagged(e, "generated-crud")))
+                facts.Add(SourceFact("generated_route_registration_context", symbol, anchor["location"]!, items.Min(Start) - 192, items.Max(End) + 12,
+                    null, "bounded generated route and preceding registration scope 1", ref cut, margin: 0));
             bool auxiliary = AddFrameworks(facts, [path]);
             auxiliary |= AddVueDomFacts(facts, anchor);
+            bool frontendTruncated = AddFrontendFacts(facts, anchor, ref auxiliary);
+            auxiliary |= frontendTruncated;
             auxiliary |= input.Files[path].Language == AstGrep.Language.Csharp && csharpNames.Value.Enrich(facts, items, null);
-            if (JavaScriptAnalysis.Supports(input.Files[path].Language)) auxiliary |= javaScriptNames.Value.Enrich(facts, items, null);
+            if (JavaScriptAnalysis.Supports(input.Files[path].Language))
+            {
+                auxiliary |= AddLocalControls(facts, anchor, items);
+                auxiliary |= AddCallerExamples(facts, anchor);
+                if (V(anchor, "capability") != "resource_access") auxiliary |= AddMemberFacts(facts, [anchor], 4);
+                var operation = ResourceOperation(anchor);
+                if (operation != null && FrontendDocument(input.Files[path]) is {} resourceFile) auxiliary |= resourceFile.LocalFacts(operation, facts, 4);
+                string? window = sources[path].Slice(Math.Max(1, items.Min(Start) - context), items.Max(End) + context, out _).Text;
+                auxiliary |= javaScriptNames.Value.Enrich(facts, items, null, window, operation != null);
+            }
             if (V(anchor, "rule_id") == "csharp-razor-html-raw-output" && anchor["captures"]?["html"] != null)
                 auxiliary |= storedModel.Value.AddFacts(anchor, System.Text.Encoding.UTF8.GetString(sources[path].Bytes), facts);
             auxiliary |= items.Length > 100;
@@ -26,6 +40,8 @@ internal static partial class ReviewBundles
 
             input.Profile?.Finish("observation_pre_origin");
             var origin = DecisionOrigin(anchor, items);
+            if (origin != null && JavaScriptAnalysis.Supports(input.Files[path].Language))
+                auxiliary |= javaScriptNames.Value.ExactCallerOrigins(facts, path, symbol, (int)Num(anchor["location"]!["start"]!["byte_offset"])!, origin.Operand);
             input.Profile?.Finish("observation_origin");
             var invariant = items.Select(OperationInvariant).FirstOrDefault(v => v != null);
             string title = Str(invariant?["title"]) ?? origin?.Title ??
@@ -48,8 +64,20 @@ internal static partial class ReviewBundles
             if (marker) established.Add($"The bounded classifier recorded `{CaptureText(anchor, "operation") ?? "unknown operation"}` as a candidate operation with a `{CaptureText(anchor, "effect") ?? "mutation"}` text hint for `{Words(anchor, "tags").FirstOrDefault(t => t.StartsWith("review-invariant:"))?[17..] ?? "security"}` review. Verify the registered boundary and executable effect; names, documentation and this marker do not establish a mutation or missing control.");
             string rule = V(anchor, "rule_id");
             string? cookieOmission = CookieOmission(rule);
-            if (cookieOmission != null)
-                established.Add($"The application source explicitly emits an authentication cookie without the {cookieOmission} attribute. No authoritative deployed rewrite that adds this attribute is supplied; a possible external rewrite changes deployment exposure or remediation ownership, not the source-level omission.");
+            if (cookieOmission != null) established.Add(CookieOmissionFact(cookieOmission));
+            if (rule == "typescript-registration-rejection-fallthrough-review")
+                established.Add("The supplied registration excerpt explicitly establishes that an invalid-input response is sent without returning before execution continues through `next()` to later registration middleware.");
+            bool directSelector = V(anchor, "capability") == "resource_access" && CaptureText(anchor, "filter") is {} filter &&
+                items.Any(e => V(e, "kind") == "source" && V(e, "capability") == "http_request_data" && CaptureText(e, "name")?.Trim() is {} fieldName &&
+                    JsIdentifier(fieldName) && new[] { "req.params.", "req.body.", "req.query." }.Any(prefix => filter.Contains(prefix + fieldName)));
+            var selectedResource = V(anchor, "capability") == "resource_access" ? anchor["context"]?["resource_policy"] : null;
+            string? resourceState = Str(selectedResource?["state"]), resourceBasis = Str(selectedResource?["basis"]) ?? "";
+            if (directSelector && resourceState is null or "unknown")
+                established.Add("The request-data capture is used directly in this exact resource selector; authentication alone does not establish object ownership.");
+            if (resourceState == "owner_scoped")
+                established.Add($"The resource selector has a local owner/tenant identity binding ({resourceBasis}). This establishes selector structure, not the authenticity or integrity of the subject supplying it.");
+            if (resourceState is "public_catalog" or "shared_resource")
+                established.Add($"The selected resource is shared {(resourceState == "public_catalog" ? "public catalog" : "application")} data rather than a user-owned object, affirmatively disproving an object-ownership violation for this exact resource-access review ({resourceBasis}).");
             string? knownOrigin = origin is { Constrained: false } ? RequestOrigin(facts, origin) : null;
             if (origin != null) established.Add(knownOrigin ?? origin.Fact);
             string excerpt = V(facts[0], "excerpt");
@@ -83,13 +111,26 @@ internal static partial class ReviewBundles
                 if (knownOrigin == null) missing.Add(check);
             }
             else if (origin is { Constrained: false } && knownOrigin == null) { open.Add(origin.Question); missing.Add(origin.Question); }
+            else if (directSelector)
+            {
+                const string check = "Does this request-selected resource reach a sensitive read, mutation, or response without a later owner or tenant constraint?";
+                open.Add(check);
+                if (resourceState is null or "unknown") missing.Add(check);
+            }
             else if (kind == "sink") open.Add(items.Any(e => V(e, "kind") == "source") ?
                 "Does the supplied source influence the security-sensitive sink input? The deterministic engine did not admit a path." : "What is the exact origin of the security-sensitive sink input?");
             if (origin == null && DynamicHtmlOperand(anchor, facts))
                 missing.Add($"Does the exact HTML output operand at {path}:{Start(anchor)} come from request-controlled or mutable stored content, and is that value protected for its browser output context? Inspect the producer and rendered binding or response callback before deciding.");
             if (kind == "security_configuration" && cookieOmission == null)
             {
-                if (V(anchor, "capability") == "random_generation" && rule.EndsWith("insecure-security-randomness", StringComparison.Ordinal))
+                if (rule == "typescript-registration-rejection-fallthrough-review")
+                    open.Add("After sending the invalid-registration response, does execution return or otherwise stop before the persistence middleware runs? Calling `next()` after the rejection can preserve the invalid account despite the response status.");
+                else if (rule.EndsWith("-knowledge-based-password-recovery-review", StringComparison.Ordinal))
+                {
+                    const string check = "Can publicly discoverable or guessable personal knowledge satisfy this security-answer check and reset an account password, and does effective per-account throttling materially prevent guessing? Verify the recovery design, not only whether the submitted answer matches its stored HMAC.";
+                    open.Add(check); missing.Add(check);
+                }
+                else if (V(anchor, "capability") == "random_generation" && rule.EndsWith("insecure-security-randomness", StringComparison.Ordinal))
                 {
                     const string check = "Does this generated value serve the captured security lifecycle role, and is `Math.random()` the effective generator rather than an exact later `crypto.randomBytes`, `randomUUID`, or Web Crypto replacement? This control is application-owned; proxy or gateway settings cannot make predictable application randomness cryptographically secure.";
                     open.Add(check); missing.Add(check);
@@ -122,6 +163,13 @@ internal static partial class ReviewBundles
                 open.Add(check); missing.Add(check);
             }
             if (open.Count == 0 && cookieOmission == null) open.Add("Does this bounded observation establish a concrete security issue?");
+            if (facts.Any(f => V(f, "role") == "frontend_imported_helper_context"))
+                established.Add("The packet supplies application helper bodies located through bounded import/workspace/path-alias navigation. These excerpts are not a sanitization or runtime-binding proof. Inspect the complete transformations, actual options and relevant configuration when it could change this call; do not infer safety from helper names or invent an override without evidence.");
+            if (facts.Any(f => V(f, "role") == "frontend_prop_caller_context"))
+            {
+                established.Add("The packet locates JSX callers of the raw-output component and their explicit prop expressions. This is bounded syntax navigation, not proof of attacker control, reaching values, sanitization or caller completeness.");
+                if (frontendTruncated) missing.Add("The JSX caller sample is partial: omitted callers, spread/duplicate props, or parser error regions may remain. Inspect the listed caller's effective prop value and remaining component references before generalizing a caller-specific conclusion.");
+            }
             string? lookup = missing.SelectMany(q => q.Split('`').Where((_, i) => i % 2 == 1)).FirstOrDefault(Identifier) ??
                 items.SelectMany(e => (e["captures"] as JsonObject ?? []).Select(p => V(p.Value!, "text").Trim().TrimStart('@', '$'))).FirstOrDefault(Identifier);
             var result = MakeReview(id, path, basis, established, missing.ToArray(), facts, open.ToArray(), cut, items[0], lookup, auxiliary);
@@ -129,6 +177,8 @@ internal static partial class ReviewBundles
                 result["decision_facts"]!["effective_controls"] = ScanReport.Strings([origin.Kind == "LdapFilter"
                     ? "A context-specific LDAP filter encoder applies to the exact dynamic operand before query construction."
                     : "A context-specific LDAP distinguished-name encoder applies to the exact dynamic operand before use."]);
+            if (resourceState == "owner_scoped")
+                result["decision_facts"]!["effective_controls"] = ScanReport.Strings(["The resource selector is constrained to its supplied subject. Credential acceptance, relevant state writers and check-to-effect ordering require separate review when material."]);
             result["title"] = title;
             result["anchor_evidence_ids"] = new JsonArray(Copy(anchor["id"]));
             result["evidence"] = MapObjects(items.Select(e => (JsonObject)e.DeepClone()));
@@ -137,6 +187,9 @@ internal static partial class ReviewBundles
             if (input.Profile != null) input.Profile.Observations++;
             return review;
         }
+
+        private static string CookieOmissionFact(string attribute) =>
+            $"The application source explicitly emits an authentication cookie without the {attribute} attribute. No authoritative deployed rewrite that adds this attribute is supplied; a possible external rewrite changes deployment exposure or remediation ownership, not the source-level omission.";
 
         private static string? CookieOmission(string rule)
         {

@@ -55,7 +55,7 @@ internal static partial class ReviewBundles
             return Sorted(questions);
         }
 
-        private static JsonObject Investigation(JsonObject anchor, string[] unresolved, string? symbol, bool cut, List<JsonObject> facts)
+        private static JsonObject Investigation(JsonObject anchor, string[] unresolved, string? symbol, bool cut, List<JsonObject> facts, bool pathReview)
         {
             string[] missing = cut ? [.. unresolved, "Retrieve the decision-critical review context omitted by truncation."] : unresolved;
             if (missing.Length == 0) return new() { ["readiness"] = "assessment" };
@@ -67,7 +67,7 @@ internal static partial class ReviewBundles
             if (local.Length > 0)
             {
                 int margin = V(anchor, "capability") == "html_output" ? 64 : 80;
-                var location = facts.Where(f => symbol != null && Str(f["symbol"]) == symbol && Str(f["role"]) is "review_admission_helper_context" or "helper_definition_context" or "captured_definition_context")
+                var location = pathReview ? anchor : facts.Where(f => symbol != null && Str(f["symbol"]) == symbol && Str(f["role"]) is "review_admission_helper_context" or "helper_definition_context" or "captured_definition_context")
                     .OrderBy(f => Str(f["role"]), StringComparer.Ordinal).ThenBy(EvidencePath, ChangedSnapshot.PathOrder)
                     .ThenBy(f => Num(f["location"]!["start"]!["byte_offset"])).FirstOrDefault() ?? anchor;
                 var requests = new List<JsonObject> { new() { ["operation"] = "source", ["arguments"] = new JsonObject { ["path"] = EvidencePath(location),
@@ -78,6 +78,23 @@ internal static partial class ReviewBundles
                 plan["lookup_requests"] = MapObjects(requests);
             }
             if (blockers.Length > 0) plan["blockers"] = ScanReport.Strings(blockers);
+            var callers = facts.Where(f => V(f, "role") == "caller_context").OrderBy(EvidencePath, ChangedSnapshot.PathOrder)
+                .ThenBy(f => Num(f["location"]!["start"]!["byte_offset"])).Take(3).ToArray();
+            if (callers.Length > 0)
+            {
+                var questions = new List<string>(missing);
+                var requests = new List<JsonObject>();
+                foreach (var caller in callers)
+                {
+                    string question = $"For the separate caller at {EvidencePath(caller)}:{Start(caller)}, inspect {V(caller, "symbol")}: establish the actual argument's producer, intended authority and applicable controls. This example does not establish other callers safe or prove a taint flow.";
+                    questions.Add(question);
+                    if (requests.Count < 2) requests.Add(new() { ["operation"] = "source", ["arguments"] = new JsonObject {
+                        ["path"] = EvidencePath(caller), ["start-line"] = Math.Max(1, Start(caller) - 15).ToString(), ["end-line"] = (End(caller) + 25).ToString() },
+                        ["questions"] = ScanReport.Strings([question]), ["purpose"] = "Inspect this resolved consumer independently, then follow its argument or control only as needed; use supplied forwarding locators to reconnect it to the shared operation. Caller examples are incomplete." });
+                }
+                plan["missing_facts"] = ScanReport.Strings(questions);
+                plan["lookup_requests"] = MapObjects(requests);
+            }
             return plan;
         }
 

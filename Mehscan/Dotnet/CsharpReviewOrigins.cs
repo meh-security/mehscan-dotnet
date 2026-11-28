@@ -88,11 +88,11 @@ internal static partial class ReviewBundles
                 }
             }
 
-            if (jsImports != null) return limited;
+            if (jsImports != null && !path) return limited;
             bool registered = false;
-            foreach (string name in primary.Where(registrations.ContainsKey).Order(StringComparer.Ordinal))
+            foreach (string name in (jsImports == null ? primary.Where(registrations.ContainsKey) : registrations.Keys).Order(StringComparer.Ordinal))
             {
-                if (!(definitions.GetValueOrDefault(name)?.Any(d => docs.Contains(d.File) && d.File.Lines[d.Line].Contains("public ")) ?? false)) continue;
+                if (!(definitions.GetValueOrDefault(name)?.Any(d => docs.Contains(d.File) && d.File.Lines[d.Line].Contains(jsImports == null ? "public " : "export ")) ?? false)) continue;
                 foreach (var (file, i) in registrations[name])
                 {
                     var slice = file.Source.Slice(i + 1, i + 1, out _);

@@ -134,7 +134,7 @@ internal sealed partial class CsharpDocument(SourceFile file, SourceText source,
                 (regions ??= new(source.Bytes)).At(tree[node].Start, tree[node].End), includeLiteral ? new() { [role] = Literal(operand) } : null, facts, policy), related);
         Evidence.Add(item);
         if (kind == "source" && Usable(item)) requestValues.Add((node, item));
-        if (kind == "sink" && rule != CookieIssue && Usable(item)) LinkInputParameters(operand, item);
+        if (kind == "sink" && rule is not (CookieIssue or PrivilegeSink) && Usable(item)) LinkInputParameters(operand, item);
         return item;
     }
 

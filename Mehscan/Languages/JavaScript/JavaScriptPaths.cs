@@ -27,7 +27,9 @@ internal sealed partial class JavaScriptDocument
             foreach (string role in relation.Inputs)
             {
                 if (!operandsBySite[site].TryGetValue(role, out int operand)) continue;
-                var sqlBinding = role == "query" ? byNode[site.Node].FirstOrDefault(p => p.Value.Capability == "sql_parameterization" &&
+                // Knex binding slots cannot constrain the SQL text operand.
+                bool knexQuery = role == "query" && sink.Provenance.Engine == KnexEngine;
+                var sqlBinding = role == "query" && !knexQuery ? byNode[site.Node].FirstOrDefault(p => p.Value.Capability == "sql_parameterization" &&
                     operandsBySite[p.Key].GetValueOrDefault("query", -1) == operand).Value : null;
                 var origins = Origins(operand, operand, 0, sink, role);
                 if (sqlBinding != null && operandsBySite[(sqlBinding.RuleId, site.Node)].TryGetValue("parameters", out int parameters))
@@ -57,7 +59,7 @@ internal sealed partial class JavaScriptDocument
                 {
                     if (!relation.Sources.Contains(input.Capability)) continue;
                     if (sink.RuleId.EndsWith("-nextjs-whole-body-persistence", StringComparison.Ordinal) && sink.RelatedEvidence?.Contains(input.Id) != true) continue;
-                    var control = sqlBinding ?? byNode[site.Node].FirstOrDefault(p => p.Value.Capability == relation.Protection && (p.Value.Capability != "process_argument_separation" || role == "arguments") &&
+                    var control = knexQuery ? null : sqlBinding ?? byNode[site.Node].FirstOrDefault(p => p.Value.Capability == relation.Protection && (p.Value.Capability != "process_argument_separation" || role == "arguments") &&
                         operandsBySite[p.Key].TryGetValue(role, out int controlled) && controlled == operand).Value;
                     if (control == null && input.Tags.Contains("postmessage") && relation.Protection == "authorization")
                         control = observations.FirstOrDefault(p => p.Value.RuleId.EndsWith("-browser-message-origin-validation", StringComparison.Ordinal) &&

@@ -20,7 +20,7 @@ internal static partial class JavaScriptAnalysis
             "password-material", "password-kdf-configuration", "password-storage-review", "nextjs-pages-ssr-entrypoint", "nextjs-pages-ssr-request-source", "nextjs-relative-redirect-control",
             "nextjs-whole-body-persistence", "nextjs-response-redirect", "nextjs-response-html-output", "nextjs-web-file-uploaded-path", "filesystem-read", "filesystem-write", "mysql-query", "mysql-parameterization-control", "postgres-js-unsafe-query",
             "parameter-sink-summary", "parameter-return-request-source", "serverless-http-entrypoint", "serverless-request-source",
-            "extended-nosql-command", "extended-nosql-dispatch",
+            "extended-nosql-command", "extended-nosql-dispatch", "extended-sql-query",
             "browser-message-source", "browser-socket-message-source", "browser-wildcard-message-send", "browser-credentialed-request",
             "browser-decoded-storage-source", "browser-http-response-source", "browser-url-attribute-output", "react-response-state-source", "react-url-attribute-output",
             "browser-message-origin-validation", "fastify-http-entrypoint", "fastify-route-schema", "fastify-route-pre-handler",

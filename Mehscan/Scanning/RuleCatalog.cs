@@ -55,12 +55,14 @@ internal static class RuleCatalog
     internal static readonly Lazy<Dictionary<string, HashSet<string>>> RelationSources = new(() =>
         Relations.Value.ToDictionary(g => g.Key, g => g.SelectMany(r => r.Sources).ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal));
 
-    private static IEnumerable<YamlMappingNode> ReadRules(Func<string, bool>? acceptCatalog)
+    private static IEnumerable<YamlMappingNode> ReadRules(Func<string, bool>? acceptCatalog, ScanProfile? profile = null)
     {
         foreach (var catalog in CatalogFiles.Value)
         {
             if (acceptCatalog != null && !acceptCatalog(catalog.Name)) continue;
-            foreach (var rule in catalog.Rules.Value) yield return rule;
+            YamlMappingNode[] rules;
+            using (profile?.Measure("catalog_loading")) rules = catalog.Rules.Value;
+            foreach (var rule in rules) yield return rule;
         }
     }
 
@@ -73,11 +75,11 @@ internal static class RuleCatalog
         return ((YamlSequenceNode)yaml.Documents.Single().RootNode).Cast<YamlMappingNode>().ToArray();
     }
 
-    public static Dictionary<Language, PatternSet<RulePattern>> Compile(HashSet<Language> requested, Func<string, bool>? acceptCatalog = null, Func<string, bool>? acceptRule = null, bool includeSymbols = false)
+    public static Dictionary<Language, PatternSet<RulePattern>> Compile(HashSet<Language> requested, Func<string, bool>? acceptCatalog = null, Func<string, bool>? acceptRule = null, bool includeSymbols = false, ScanProfile? profile = null)
     {
         var rules = requested.ToDictionary(language => language, _ => new List<RulePattern>());
         if (requested.Count == 0) return [];
-        foreach (var rule in ReadRules(acceptCatalog))
+        foreach (var rule in ReadRules(acceptCatalog, profile))
         {
             var language = Enum.Parse<Language>(rule["language"].ToString(), true);
             if (!rules.TryGetValue(language, out var compiled)) continue;
@@ -98,7 +100,8 @@ internal static class RuleCatalog
                 var src = spec[selector == null ? "pattern" : "context"].ToString();
                 try
                 {
-                    var pattern = new Pattern(language, src, selector);
+                    Pattern pattern;
+                    using (profile?.Measure("pattern_compilation")) pattern = new(language, src, selector);
                     var captures = new Dictionary<string, string>(StringComparer.Ordinal);
                     if (spec.Children.TryGetValue("captures", out var mapping))
                         foreach (var (key, value) in (YamlMappingNode)mapping)

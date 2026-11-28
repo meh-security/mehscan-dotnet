@@ -15,6 +15,7 @@ internal static partial class ReviewBundles
                 return JavaScriptObservationFacts(facts, anchor, items);
             if (file.Language == AstGrep.Language.Csharp || TemplateScanner.Supports(file.Relative))
                 return DotnetObservationFacts(facts, anchor, items);
+            if (file.Language == AstGrep.Language.Java) return new(JavaRelatedFacts(facts, anchor), false);
             return default;
         }
 
@@ -22,7 +23,7 @@ internal static partial class ReviewBundles
         {
             var language = input.Files[EvidencePath(sink)].Language;
             if (JavaScriptAnalysis.Supports(language)) return JavaScriptPathFacts(facts, source, sink, steps);
-            if (language == AstGrep.Language.Java) return JavaPathFacts(facts, source);
+            if (language == AstGrep.Language.Java) return JavaPathFacts(facts, source, sink);
             return language == AstGrep.Language.Csharp && DotnetPathFacts(facts, source, sink, candidateSink, steps);
         }
     }

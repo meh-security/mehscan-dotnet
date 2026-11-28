@@ -21,7 +21,8 @@ internal sealed partial class JavaDocument
                 Html(n, "servlet-html-response-output", "sink", new() { ["content"] = content }, ["html", "xss", "servlet", "response-writer", method],
                     new("jakarta.servlet.http.HttpServletResponse.getWriter()." + method, Text(receiver) + "." + method, "alias", "high"));
             }
-            else if (method == "body" && Args(n) is [int body] && ResponseEntityBuilder(receiver) && HtmlBuilder(receiver))
+            else if (method == "body" && Args(n) is [int body] && ResponseEntityBuilder(receiver) &&
+                ((BuilderMedia(receiver) is int media && media >= 0) ? HtmlMedia(media) : MethodProducesHtml(n)))
                 Html(n, "spring-responseentity-html-output", "sink", new() { ["content"] = body }, ["html", "xss", "spring-mvc", "response-entity", "explicit-media-type"],
                     new(ResponseEntity + ".BodyBuilder.body", Text(receiver) + ".body", "alias", "high"));
             else if (method is "print" or "println" or "write" && Args(n) is [int output] &&
@@ -75,13 +76,16 @@ internal sealed partial class JavaDocument
             Operation(n) is "contentType" or "header" or "headers" && ResponseEntityBuilder(Receiver(n), depth + 1);
     }
 
-    private bool HtmlBuilder(int n, int depth = 0)
+    private int BuilderMedia(int n, int depth = 0)
     {
-        if (depth >= 5) return false;
-        if (Lookup(n) is {} b && Stable(b, n)) return HtmlBuilder(b.Value, depth + 1);
-        return Operation(n) == "contentType" ? Args(n) is [int media] && HtmlMedia(media) :
-            Kind(n) == "method_invocation" && HtmlBuilder(Receiver(n), depth + 1);
+        if (depth >= 5) return -1;
+        if (Lookup(n) is {} b && Stable(b, n)) return BuilderMedia(b.Value, depth + 1);
+        return Operation(n) == "contentType" ? Args(n).FirstOrDefault(-1) :
+            Kind(n) == "method_invocation" ? BuilderMedia(Receiver(n), depth + 1) : -1;
     }
+
+    private bool MethodProducesHtml(int n) => Kind(tree[n].Parent) == "return_statement" &&
+        Annotations(Method(n)).Where(IsSpringRoute).Any(annotation => HtmlMedia(AnnotationValue(annotation, "produces")));
 
     private void Html(int n, string rule, string kind, Dictionary<string, int> captures, string[] tags, ResolvedSymbol? symbol = null, string capability = "html_output") =>
         Add(n, "java-" + rule, kind, capability, captures, ["CWE-79"], tags, "high", HtmlEngine, symbol);
@@ -98,6 +102,10 @@ internal sealed partial class JavaDocument
             Html(n, "freemarker-render-boundary", "resource", new() { ["model"] = args[0], ["writer"] = args[1] }, ["html", "template", "freemarker", "autoescape-review"]);
         else if (method == "mergeTemplate" && args.Length >= 4 && Instance(receiver, "org.apache.velocity.app.VelocityEngine"))
             Html(n, "velocity-render-boundary", "sensitive_operation", new() { ["template"] = args[0], ["encoding"] = args[1], ["context"] = args[2], ["writer"] = args[3] },
+                ["html", "template", "velocity", "autoescape-review"]);
+        else if (method == "evaluate" && args is [int model, int writer, int name, int template] &&
+            (Instance(receiver, "org.apache.velocity.app.VelocityEngine") || StaticCall(n, "org.apache.velocity.app.Velocity")))
+            Html(n, "velocity-render-boundary", "sensitive_operation", new() { ["template"] = template, ["log_tag"] = name, ["context"] = model, ["writer"] = writer },
                 ["html", "template", "velocity", "autoescape-review"]);
     }
 }

@@ -14,8 +14,12 @@ internal static class ScanReport
         using (profile?.Measure("discovery")) files = repo.Discover(includeTests: includeTests, listLinks: true, ignoredSubtrees: excluded);
         var result = Scanner.Evidence(files.Where(f => !f.IsLink).ToList(), includeTests, jobs, changes, true, profile);
         using var finalization = profile?.Measure("finalization");
-        var evidence = JsonSerializer.SerializeToNode(result.Evidence, OutputContext.Default.EvidenceItemArray)!.AsArray();
-        var paths = JsonSerializer.SerializeToNode(result.SecurityPaths ?? [], OutputContext.Default.DirectPathArray)!.AsArray();
+        JsonArray evidence, paths;
+        using (profile?.Measure("report_materialization"))
+        {
+            evidence = JsonSerializer.SerializeToNode(result.Evidence, OutputContext.Default.EvidenceItemArray)!.AsArray();
+            paths = JsonSerializer.SerializeToNode(result.SecurityPaths ?? [], OutputContext.Default.DirectPathArray)!.AsArray();
+        }
         var diagnostics = new JsonArray();
         foreach (string message in result.Diagnostics) diagnostics.Add((JsonNode)new JsonObject { ["level"] = "warning", ["message"] = message });
         var coverage = Coverage(files, result, evidence, excluded, !Directory.Exists(repo.Root), diagnostics, profile);

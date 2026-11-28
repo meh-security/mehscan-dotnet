@@ -42,7 +42,8 @@ internal sealed partial class JavaDocument
     {
         if (n < 0 || depth > MaximumFlowDepth || !Valid(n)) yield break;
         n = Unwrap(n);
-        foreach (var source in sourceSites![n]) yield return new(source.Item, []);
+        foreach (var source in sourceSites![n])
+            yield return new(source.Item, source.Item.RuleId == StoredSource ? storedSteps.GetValueOrDefault(n, []) : []);
         if (Kind(n) == "identifier" && Lookup(n) is {} binding && !binding.IsField)
         {
             bool reassigned = writes.GetValueOrDefault(binding.Name, []).Any(write => write < n);
@@ -159,6 +160,7 @@ internal sealed partial class JavaDocument
             key.Append(CultureInfo.InvariantCulture, $"\0{char.ToUpperInvariant(step.Kind[0])}{step.Kind[1..]}\0{step.Location.Start.ByteOffset}\0{step.Location.End.ByteOffset}");
         List<string> reasons = [];
         if (input.Confidence != "high") reasons.Add("source_observation_not_high_confidence");
+        if (input.RuleId == StoredSource) reasons.Add("stored_model_origin_is_syntactic");
         if (conditional && protection == null) reasons.Add("control_flow_context_not_modeled");
         return new(EvidenceId.Hash("path-", key.ToString()), input.Id, sink.Id, sink.Capability, cwes, state.ToLowerInvariant(), [.. steps],
             reasons.Count > 0 ? [.. reasons] : null, new("mehscan bounded-local-flow 1", MaximumFlowDepth),

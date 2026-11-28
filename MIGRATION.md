@@ -37,6 +37,24 @@ The scanner shares per-file import, type and lexical indexes across the Java pas
 
 Across 39 v0.19.0 fixture directories, the port emitted 407 Java observations, 46 paths and 157 review packets. It reproduced 390 of 423 reference observations by rule and source range, 34 of 48 path IDs and 131 of 168 review IDs. The remaining differences include multi-step stored command provenance, some repository and identity controls, and review packet context. The 509 existing JavaScript and TypeScript fixture reviews matched the preceding .NET revision.
 
+### Java evidence follow-up
+
+The initial comparison had 33 Rust-only and 17 .NET-only observations by rule and source range. The audit classified each side of that difference.
+
+| Difference | Rust only | .NET only | Disposition |
+| --- | ---: | ---: | --- |
+| Different source anchors or evidence shape | 6 | 6 | Retain specific JWT and TLS anchors. Attach Spring Data parameter evidence to its query annotation when the named SQL slot is present. |
+| Shadowed or unresolved library identities | 14 | 0 | Require a library or project declaration. The stored-command and randomness fixtures have same-package classes that shadow JDK types. |
+| Duplicate query or process evidence | 1 | 1 | Keep one process observation for the variadic call and one typed JPA observation for a native query. |
+| Spring Data owner selector | 1 | 1 | Recognize the Spring security context and bound principals in derived queries. Keep the custom token helper as a reviewable lookup. |
+| Application-specific identity and lifecycle evidence | 4 | 1 | Retain the key-identifier review signal. A token-helper name or application-specific branch alone has insufficient provenance for a control. |
+| Java API evidence and control gaps | 7 | 1 | Add the typed Jackson, Spring HTML, Velocity, basename and JDBC cases. Drop the fixed Jackson target control for `Object.class`. |
+| Additional typed multipart and path evidence | 0 | 7 | Keep the upload accessors and path normalization observations. |
+
+Stored-value paths link a request-bound property write, a save, and retrieval from the same resolved repository and model field. They carry the persistence evidence and the resolved consumer through the review packet. This bounded relationship leaves row identity and runtime ordering open. Jackson links controls to reads on the same mapper, and Spring owner scope requires an identity from a recognized principal source and a derived query.
+
+The follow-up emitted 412 observations, 46 paths and 159 review packets across the same 39 fixture directories. The reference matches rose to 397 of 423 observations by rule and source range, 39 of 48 paths by source, sink and capability, and 134 of 168 review IDs. All 151 Release tests passed, including positive and negative stored provenance cases. [Java timings](benchmarks/scan/README.md#java-startup-and-repeat-scans)
+
 ## Shared investigation and publication
 
 Publication interoperability was checked against v0.19.0 on Linux x64 with a local Turso 0.8.4 server. Each CLI pushed reviews staged by the other. A refresh preserved offline changes while incorporating another writer’s publication. Checkpointed replicas retained their pending changes across later pulls. A dropped commit acknowledgement was reconciled against seven complete upstream publications, and a retry advanced the local watermark and cleared the pending count. The C# CLI also recovered an interrupted replica file replacement before reopening it to the reference CLI.

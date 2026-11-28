@@ -24,7 +24,7 @@ dotnet publish Mehscan -c Release -r linux-x64 -p:PublishAot=true -p:CppCompiler
 
 Keep the native syntax library beside the executable. The CMake build targets the host architecture. Linux x64 is the verified platform.
 
-Use `scan --timings` to write a JSON profile to standard error. It records source discovery and reading, C# parsing and project indexing, declarative pattern counts, path analysis and finalization. The normal scan output still goes to standard output. `investigate review-inventory --timings true` includes the same profile. Cached marker continuations report zero scan work.
+Use `scan --timings` to write a JSON profile to standard error. It records source discovery and reading, parsing and project indexing, declarative pattern counts, path analysis and finalization. Java scans also report grammar initialization, catalog loading, pattern compilation, report materialization and JSON output separately. The normal scan output still goes to standard output. `investigate review-inventory --timings true` includes the same profile. Cached marker continuations report zero scan work.
 
 Linux x64 benchmarks compare the framework-dependent Release build, Native AOT and the Rust v0.19.0 release on a small Razor project, the eShop Blazor storefront, combined .NET fixtures and the scanner’s own source. The results include startup time, memory use and full report equality checks. [Scan performance comparison](benchmarks/scan/README.md)
 

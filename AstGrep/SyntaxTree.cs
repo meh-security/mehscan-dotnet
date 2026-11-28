@@ -85,6 +85,8 @@ public sealed class SyntaxTree
         for (int i = nodes[node].Parent; i >= 0; i = nodes[i].Parent) yield return i;
     }
 
+    internal static void InitializeJavaGrammar() => _ = JavaGrammar.Language;
+
     public unsafe SyntaxTree(Language language, byte[] utf8)
     {
         Language = language;

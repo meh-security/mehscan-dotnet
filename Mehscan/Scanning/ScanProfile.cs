@@ -11,7 +11,8 @@ internal sealed class ScanProfile
     private readonly ConcurrentDictionary<string, long> counts = new(StringComparer.Ordinal);
     private static readonly string[] ScanPhases = ("rule_loading discovery rule_compilation source_loading_and_secret_scan source_read rust_module_configuration " +
         "loading_secret_scan project_symbols node_project_context object_input_context csharp_model_context csharp_rpc_context java_project_context " +
-        "go_project_context drogon_project_context native_invalidation_context native_copy_context python_project_context finalization").Split(' ');
+        "go_project_context drogon_project_context native_invalidation_context native_copy_context python_project_context finalization " +
+        "grammar_initialization catalog_loading pattern_compilation report_materialization report_serialization").Split(' ');
     private static readonly string[] FilePhases = ["parse_context", "declarative_rules", "symbol_rules", "summaries", "security_paths", "postprocessing"];
     internal readonly struct Interval(ScanProfile profile, string phase) : IDisposable
     {

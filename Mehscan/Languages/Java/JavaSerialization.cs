@@ -20,6 +20,7 @@ internal sealed partial class JavaDocument
 
     private void CollectSerialization()
     {
+        CollectJacksonPolicies();
         foreach (int n in operations)
         {
             if (!Valid(n)) continue;
@@ -62,7 +63,7 @@ internal sealed partial class JavaDocument
         return Kind(n) == "object_creation_expression" ? Named(Field(n, "arguments")).FirstOrDefault(-1) : -1;
     }
 
-    private void Deserialization(int n, string rule, string family, int payload, bool executable, int target = -1)
+    private void Deserialization(int n, string rule, string family, int payload, bool executable, int target = -1, string[]? related = null)
     {
         List<string> tags = ["deserialization", family, executable ? "loader-capability:executable-object" : "loader-capability:structured-data", "deserialization-input:bytes-or-text"];
         if (executable && payload >= 0 && Literal(payload).State != "known") tags.AddRange(["review-origin:decision-critical", "review-language:java"]);
@@ -70,8 +71,8 @@ internal sealed partial class JavaDocument
         if (family == "jackson") tags.Insert(2, "typed-receiver");
         var operands = new Dictionary<string, int>();
         if (payload >= 0) operands.Add("payload", payload);
-        Add(n, "java-" + rule, "sink", "deserialization", operands, ["CWE-502"], [.. tags], "high", SerializationEngine);
-        if (Kind(target) == "class_literal")
+        Add(n, "java-" + rule, "sink", "deserialization", operands, ["CWE-502"], [.. tags], "high", SerializationEngine, related: related);
+        if (Kind(target) == "class_literal" && !IsJavaObject(target))
             SerializationControl(n, family + "-fixed-target-control", family, "fixed-target", new() { ["type"] = target });
     }
 
@@ -89,13 +90,15 @@ internal sealed partial class JavaDocument
         {
             int[] args = Args(n);
             if (args.Length != 0)
-                Deserialization(n, "jackson-object-deserialization", "jackson", args[0], executable: false, target: args.Length >= 2 ? args[1] : -1);
+                Deserialization(n, "jackson-object-deserialization", "jackson", args[0], executable: false, target: args.Length >= 2 ? args[1] : -1, related: MapperControls(n));
         }
         else if (method == "registerSubtypes")
-            SerializationControl(n, "jackson-named-subtype-control", "jackson", "named-subtype-allowlist");
-        else if (method == "setPolymorphicTypeValidator")
-            SerializationControl(n, "jackson-polymorphic-type-allowlist-control", "jackson", "polymorphic-type-allowlist");
-        else
+        {
+            int[] args = Args(n);
+            if (args.Length != 0 && args.All(arg => Kind(arg) == "class_literal" && !IsJavaObject(arg)))
+                SerializationControl(n, "jackson-named-subtype-control", "jackson", "named-subtype-allowlist");
+        }
+        else if (method != "setPolymorphicTypeValidator")
             SerializationPolicy(n, "jackson-default-typing-enabled", "jackson", "polymorphic-default-typing");
     }
 

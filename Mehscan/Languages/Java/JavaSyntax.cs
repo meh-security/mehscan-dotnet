@@ -212,8 +212,8 @@ internal sealed partial class JavaDocument
     private bool FactoryType(int call, string canonical, int depth) => (canonical, Operation(call)) switch
     {
         ("java.lang.Runtime", "getRuntime") => StaticCall(call, canonical),
-        ("java.sql.Statement", "createStatement") => Instance(Receiver(call), "java.sql.Connection", depth),
-        ("java.sql.PreparedStatement", "prepareStatement") or ("java.sql.CallableStatement", "prepareCall") => Instance(Receiver(call), "java.sql.Connection", depth),
+        ("java.sql.Statement", "createStatement") or ("java.sql.PreparedStatement", "prepareStatement") or ("java.sql.CallableStatement", "prepareCall") =>
+            Instance(Receiver(call), "java.sql.Connection", depth) || SnippetType(Receiver(call), "Connection"),
         ("java.nio.file.Path", "of") => StaticCall(call, canonical),
         ("java.nio.file.Path", "get") => StaticCall(call, "java.nio.file.Paths"),
         ("java.nio.file.Path", "resolve" or "normalize" or "toRealPath" or "toAbsolutePath") => Instance(Receiver(call), canonical, depth),

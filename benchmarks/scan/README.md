@@ -1,6 +1,25 @@
 # .NET 11 and Rust scan performance
 
-The Linux x64 tests compared Rust v0.19.0 with two .NET 11 builds, Native AOT and framework-dependent Release. Every workload and worker count produced equal parsed JSON across implementations, including coverage, evidence and security paths.
+The Linux x64 tests compare Rust v0.19.0 and .NET 11 builds. The historical parity benchmarks verified equality of parsed JSON, including coverage, evidence and security paths.
+
+## Java startup and repeat scans
+
+The Java workload contains the 114 `.java` files from the v0.19.0 fixture tree, copied with their relative paths into one Java-only directory. The comparison used `--format json --include-tests --jobs 2`, .NET 11 Release, and a warm filesystem cache. Cold medians use 11 fresh processes per build, with the order rotated between rounds. The .NET baseline is `958e03a`. The runs include different evidence counts following the Java coverage changes.
+
+| Build or mode | Median elapsed time | Sample range |
+| --- | ---: | ---: |
+| Rust v0.19.0, fresh process | 220 ms | 156–367 ms |
+| .NET baseline, fresh process | 922 ms | 708–1,572 ms |
+| .NET with Java evidence follow-up, fresh process | 1,043 ms | 765–1,465 ms |
+| .NET with Java evidence follow-up, same-process repeat | 105 ms | 92–131 ms |
+
+The repeat loop ran the scan and JSON serialization nine times after three initial runs in the same process. Serialization used a null stream. The grammar and catalog were already initialized in the repeat runs.
+
+In seven additional profiled cold runs, median rule compilation took 277 ms, including 180 ms loading YAML catalogs, 62 ms compiling patterns and 7 ms initializing Java grammar tables. Report materialization took 111 ms and writing the JSON took 7 ms. File parsing accumulated 78 ms across both workers. Pattern precompilation addresses a smaller share of startup than catalog loading or report materialization. Some first-use parser work measured during pattern compilation may move to the first source parse with precompiled patterns.
+
+```sh
+DOTNET_PROCESSOR_COUNT=2 dotnet /path/to/mehscan.dll scan "$JAVA_FIXTURE_ROOT" --format json --include-tests --jobs 2 --timings > scan.json
+```
 
 ## Language-pass refactor
 

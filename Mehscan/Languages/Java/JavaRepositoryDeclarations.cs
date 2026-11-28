@@ -14,16 +14,51 @@ internal sealed partial class JavaDocument
             foreach (int annotation in Annotations(method))
             {
                 if (!AnnotationIs(annotation, RepositoryQuery)) continue;
-                int operands = Field(annotation, "arguments");
-                int named = Named(operands).FirstOrDefault(n => Kind(n) == "element_value_pair" && FieldText(n, "key") == "nativeQuery", -1);
-                bool native = Literal(Field(named, "value")).Value is BooleanLiteral { Value: true };
+                bool native = Literal(AnnotationValue(annotation, "nativeQuery")).Value is BooleanLiteral { Value: true };
                 Add(annotation, "java-spring-data-custom-query", "sensitive_operation", "database_query",
                     new() { ["query"] = annotation }, ["CWE-89"], ["database", "spring-data", native ? "native-query" : "jpql-query"], "high", PersistenceEngine);
-                foreach (int parameter in Parameters(method))
-                foreach (int bind in Annotations(parameter))
-                    if (AnnotationIs(bind, RepositoryParam))
-                        Add(bind, "java-spring-data-named-parameter-control", "validation", "sql_parameterization", [], ["CWE-89"],
-                            ["database", "spring-data", "named-parameter"], "high", PersistenceEngine);
+                if (Literal(AnnotationValue(annotation, "value")).Value is not StringLiteral text) continue;
+                var placeholders = NamedQuerySlots(text.Value).ToHashSet(StringComparer.Ordinal);
+                bool bound = Parameters(method).SelectMany(Annotations).Any(bind => AnnotationIs(bind, RepositoryParam) &&
+                    Literal(AnnotationValue(bind, "value")).Value is StringLiteral name && placeholders.Contains(name.Value));
+                if (bound)
+                    Add(annotation, "java-spring-data-named-parameter-control", "validation", "sql_parameterization", [], ["CWE-89"],
+                        ["database", "spring-data", "named-parameter"], "high", PersistenceEngine);
+            }
+        }
+    }
+
+    private static IEnumerable<string> NamedQuerySlots(string text)
+    {
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c is '\'' or '"')
+            {
+                while (++i < text.Length)
+                {
+                    if (text[i] != c) continue;
+                    if (i + 1 < text.Length && text[i + 1] == c) { i++; continue; }
+                    break;
+                }
+            }
+            else if (c == '-' && i + 1 < text.Length && text[i + 1] == '-')
+            {
+                while (++i < text.Length && text[i] is not ('\r' or '\n')) { }
+            }
+            else if (c == '/' && i + 1 < text.Length && text[i + 1] == '*')
+            {
+                int end = text.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                if (end < 0) yield break;
+                i = end + 1;
+            }
+            else if (c == ':' && (i == 0 || text[i - 1] != ':') && i + 1 < text.Length &&
+                (char.IsAsciiLetter(text[i + 1]) || text[i + 1] == '_'))
+            {
+                int end = i + 2;
+                while (end < text.Length && (char.IsAsciiLetterOrDigit(text[end]) || text[end] == '_')) end++;
+                yield return text[(i + 1)..end];
+                i = end - 1;
             }
         }
     }

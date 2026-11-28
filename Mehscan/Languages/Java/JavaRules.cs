@@ -58,7 +58,7 @@ internal sealed partial class JavaDocument
         return rule switch
         {
             "java-database-query" when operation is "prepareStatement" or "prepareCall" => Jdbc(receiver, "Connection"),
-            "java-database-query" when operation == "createNativeQuery" => InstanceAny(receiver, EntityManagers),
+            "java-database-query" when operation == "createNativeQuery" => false, // The typed JPA pass records this operation.
             "java-database-query" => Jdbc(receiver, "Statement") || Instance(receiver, "java.sql.PreparedStatement") || Instance(receiver, "java.sql.CallableStatement"),
             "java-sql-parameterization" when operation == "prepareStatement" => Jdbc(receiver, "Connection"),
             "java-sql-parameterization" => Jdbc(receiver, "PreparedStatement") || Instance(receiver, "java.sql.CallableStatement"),
@@ -79,7 +79,8 @@ internal sealed partial class JavaDocument
             "java-http-redirect" => ServletReceiver(receiver, "HttpServletResponse"),
             "java-file-upload-source" => MultipartAccessor(receiver, operation),
             "java-uploaded-file-path" or "java-uploaded-file-content" => MultipartReceiver(receiver),
-            "java-uploaded-filename-validation" => StaticCall(n, "org.springframework.util.StringUtils") || StaticCall(n, "org.apache.commons.io.FilenameUtils"),
+            "java-uploaded-filename-validation" => Args(n) is [int compared] &&
+                (BasenameComparison(receiver, compared) || BasenameComparison(compared, receiver)),
             "java-http-entrypoint" => IsSpringRoute(n),
             "java-method-authorization" => AnnotationIs(n, "org.springframework.security.access.prepost.PreAuthorize") ||
                 AnnotationIs(n, "org.springframework.security.access.annotation.Secured"),
@@ -136,4 +137,12 @@ internal sealed partial class JavaDocument
 
     private bool MultipartAccessor(int receiver, string operation) => operation is "getPart" or "getParts" ?
         ServletReceiver(receiver, "HttpServletRequest") : MultipartReceiver(receiver);
+
+    private bool BasenameComparison(int expression, int original)
+    {
+        int basename = Receiver(expression);
+        int path = Receiver(basename);
+        return Operation(expression) == "toString" && Operation(basename) == "getFileName" && Operation(path) == "get" &&
+            StaticCall(path, "java.nio.file.Paths") && Args(path) is [int value] && SameValue(value, original);
+    }
 }

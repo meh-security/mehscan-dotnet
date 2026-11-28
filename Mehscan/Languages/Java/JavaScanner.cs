@@ -4,15 +4,29 @@ namespace Mehscan;
 
 internal static class JavaScanner
 {
-    private static readonly Lazy<PatternSet<RulePattern>> Catalog = new(() =>
-        RuleCatalog.Compile([Language.Java], includeSymbols: true)[Language.Java]);
+    private static PatternSet<RulePattern>? catalog;
+    private static readonly Lock CatalogLock = new();
+
+    private static PatternSet<RulePattern> GetCatalog(ScanProfile? profile)
+    {
+        if (Volatile.Read(ref catalog) is {} cached) return cached;
+        lock (CatalogLock)
+        {
+            if (catalog is {} initialized) return initialized;
+            if (profile != null)
+                using (profile.Measure("grammar_initialization")) SyntaxTree.InitializeJavaGrammar();
+            var compiled = RuleCatalog.Compile([Language.Java], includeSymbols: true, profile: profile)[Language.Java];
+            Volatile.Write(ref catalog, compiled);
+            return compiled;
+        }
+    }
 
     internal static LanguageEvidence Scan(SourceFile[] files, ScanContext context)
     {
         var selected = context.IsImpactScan ? files.Select(file => file.Relative).ToHashSet(StringComparer.Ordinal) : null;
         if (selected != null) files = context.Discovered.Where(file => file.Language == Language.Java).ToArray();
         PatternSet<RulePattern> catalog;
-        using (context.Profile?.Measure("rule_compilation")) catalog = Catalog.Value;
+        using (context.Profile?.Measure("rule_compilation")) catalog = GetCatalog(context.Profile);
         var entries = new FileEvidence<JavaEvidence>[files.Length];
         var documents = new JavaDocument?[files.Length];
         Parallel.For(0, files.Length, context.Workers, i =>
@@ -45,7 +59,17 @@ internal static class JavaScanner
             using var time = context.Profile?.Measure("analysis");
             doc.Collect(catalog, project);
         });
-        using (context.Profile?.Measure("java_project_context")) project.LinkControllerParameters(documents.OfType<JavaDocument>());
+        using (context.Profile?.Measure("java_project_context"))
+        {
+            var parsed = documents.OfType<JavaDocument>().ToArray();
+            project.LinkControllerParameters(parsed);
+            var stored = parsed.SelectMany(doc => doc.CollectStoredWrites()).ToLookup(write => write.Slot);
+            if (stored.Count != 0)
+            {
+                var helpers = parsed.SelectMany(doc => doc.ProcessHelperNames()).ToHashSet(StringComparer.Ordinal);
+                foreach (var doc in parsed) doc.CollectStoredReads(stored, helpers);
+            }
+        }
         Parallel.For(0, files.Length, context.Workers, i =>
         {
             if (documents[i] is not {} doc || selected != null && !selected.Contains(doc.Path)) return;

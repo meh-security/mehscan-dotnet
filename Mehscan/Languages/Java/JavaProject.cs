@@ -138,9 +138,38 @@ internal sealed partial class JavaDocument
             !operation.StartsWith("existsBy", StringComparison.Ordinal) && operation != "getReferenceById") return;
         if (Lookup(receiver) is not {} binding || project.Find(TypeReference(Text(binding.Type))) is not { RepositoryEntity: {} entity, SpringRepository: true } repo ||
             Args(n) is not [int selector, ..]) return;
-        string[] tags = ["spring-data", "resource-access", "repository:" + ShortName(repo.QualifiedName), "entity:" + entity, "operation:" + operation, "verify-owner-or-tenant-policy"];
-        Add(n, "java-spring-data-resource-access", "sink", "resource_access", new() { ["filter"] = selector }, ["CWE-639"],
-            tags, "medium", RepositoryEngine);
+        bool ownerScoped = Args(n).Length == 1 && OwnerScopedSelector(operation, selector) && !repo.Document.OverridesDerivedQuery(repo.Node, operation);
+        string[] tags = ["spring-data", "resource-access", "repository:" + ShortName(repo.QualifiedName), "entity:" + entity, "operation:" + operation,
+            ownerScoped ? "authenticated-owner-scoped" : "verify-owner-or-tenant-policy"];
+        Add(n, ownerScoped ? "java-spring-data-owner-scoped-resource-control" : "java-spring-data-resource-access", ownerScoped ? "validation" : "sink",
+            "resource_access", new() { ["filter"] = selector }, ["CWE-639"], tags, "medium", RepositoryEngine,
+            policy: ownerScoped ? new("owner_scoped", "spring_security_principal_selector") : null);
+    }
+
+    private bool OverridesDerivedQuery(int owner, string name) => Named(Field(owner, "body")).Any(method =>
+        FieldText(method, "name") == name && (Field(method, "body") >= 0 || Annotations(method).Any()));
+
+    private bool OwnerScopedSelector(string operation, int selector)
+    {
+        int separator = operation.IndexOf("By", StringComparison.Ordinal);
+        if (separator < 0 || operation[(separator + 2)..] is not ("Owner" or "OwnerId" or "Owner_id" or "OwnerName" or "Owner_Name" or
+            "User" or "UserId" or "User_id" or "Username" or "UserName" or "User_Name")) return false;
+        selector = ValueOrigin(selector);
+        int principal = Receiver(selector);
+        if (Operation(selector) is not ("getName" or "getId" or "getUsername") || Args(selector).Length != 0) return false;
+        if (Lookup(principal) is {} binding && Kind(tree[binding.Name].Parent) == "formal_parameter" &&
+            IsSpringEndpoint(Method(selector)) && SameUnchangedParameter(principal, binding.Name))
+        {
+            int declaration = tree[binding.Name].Parent;
+            if (Annotations(declaration).Any(a => AnnotationIs(a, "org.springframework.security.core.annotation.AuthenticationPrincipal"))) return true;
+            if (!Annotations(declaration).Any() && Operation(selector) == "getName" &&
+                (Instance(principal, "java.security.Principal") || Instance(principal, "org.springframework.security.core.Authentication"))) return true;
+        }
+        principal = ValueOrigin(principal);
+        int authentication = Operation(principal) == "getPrincipal" && Args(principal).Length == 0 ? ValueOrigin(Receiver(principal)) : principal;
+        int context = Receiver(authentication);
+        return Operation(authentication) == "getAuthentication" && Args(authentication).Length == 0 && Operation(context) == "getContext" &&
+            Args(context).Length == 0 && StaticCall(context, "org.springframework.security.core.context.SecurityContextHolder");
     }
 }
 

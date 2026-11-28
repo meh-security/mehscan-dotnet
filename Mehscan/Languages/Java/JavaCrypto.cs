@@ -31,6 +31,9 @@ internal sealed partial class JavaDocument
                     break;
                 }
             }
+            else if (Operation(n) == "random" && StaticCall(n, "java.lang.Math") && Args(n).Length == 0 && SecurityPurpose(n))
+                Crypto(n, "insecure-security-randomness", "random_generation", [], ["CWE-338"],
+                    ["cryptography", "security-randomness", "math-random", "application-fix"]);
             else if (Operation(n) is "nextInt" or "nextLong" or "nextBytes" or "nextDouble" && SecurityPurpose(n))
             {
                 int receiver = Receiver(n);

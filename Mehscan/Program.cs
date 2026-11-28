@@ -102,7 +102,7 @@ internal static class Program
         mehscan investigate review-bundle-diff --before DIR --after DIR
 
         Source queries accept --journal FILE.
-        scan --format evidence emits C#, Razor, Web Forms, JavaScript, TypeScript, TSX, Ruby and C/C++ observations, bounded paths and per-file coverage.
+        scan --format evidence emits C#, Razor, Web Forms, Java, JavaScript, TypeScript, TSX, Ruby and C/C++ observations, bounded paths and per-file coverage.
         """;
 
     static int Main(string[] args)
@@ -487,11 +487,14 @@ internal static class Program
             if (format is "text" or "json" or "candidates" or "sarif" or "sarif-candidates")
             {
                 var report = ScanReport.Read(repo, includeTests, jobs, changes, profile);
+                if (format == "text") ScanReport.WriteSummary(report, Console.Out);
+                else
+                {
+                    if (format != "json") report = ScanCandidates.Build(report);
+                    if (format is "sarif" or "sarif-candidates") report = Reporting.CandidateSarif.Build(report);
+                    using (profile?.Measure("report_serialization")) Write(report, OutputContext.Default.JsonObject);
+                }
                 if (profile != null) ScanProfile.Write(profile.Result());
-                if (format == "text") { ScanReport.WriteSummary(report, Console.Out); return; }
-                if (format != "json") report = ScanCandidates.Build(report);
-                if (format is "sarif" or "sarif-candidates") report = Reporting.CandidateSarif.Build(report);
-                Write(report, OutputContext.Default.JsonObject);
                 return;
             }
             if (format == "evidence")

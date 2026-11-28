@@ -38,8 +38,8 @@ internal static class RuleCatalog
                     int.Parse(rule["version"].ToString(), System.Globalization.CultureInfo.InvariantCulture),
                     Values(rule, "cwe"), Values(rule, "tags"), includeSymbols && rule.Children.TryGetValue("symbols", out var symbols)
                         ? ((YamlSequenceNode)symbols).Cast<YamlMappingNode>().Select(sym => new RuleSymbol(sym["canonical"].ToString(),
-                            ((YamlMappingNode)sym["captures"]).ToDictionary(p => p.Key.ToString(),
-                                p => int.Parse(p.Value.ToString(), System.Globalization.CultureInfo.InvariantCulture)))).ToArray() : []);
+                            sym.Children.TryGetValue("captures", out var operands) ? ((YamlMappingNode)operands).ToDictionary(p => p.Key.ToString(),
+                                p => int.Parse(p.Value.ToString(), System.Globalization.CultureInfo.InvariantCulture)) : [])).ToArray() : []);
                 foreach (YamlMappingNode spec in (YamlSequenceNode)match["any"])
                 {
                     string? selector = spec.Children.TryGetValue("selector", out var kind) ? kind.ToString() : null;

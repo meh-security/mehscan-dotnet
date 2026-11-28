@@ -37,6 +37,8 @@ internal sealed partial class CsharpDocument
             string name = input.Captures!["parameter"].Text;
             if (!Identifier(name)) continue;
             var protections = EncoderProtections(target, sink, input, name, conditional);
+            if (sink.RuleId == ScriptCall && !conditional && pathProtections != null && IdentifierNodes(target).Any(n => Text(n) == name))
+                protections = pathProtections;
             if (sink.Capability == "redirect" && pathProtections != null && !conditional && redirectControls.Any(c =>
                 pathProtections.Contains(c.Item) && IdentifierNodes(c.Value).Any(n => Text(n) == name))) protections = pathProtections;
             if (!conditional && protections != null)

@@ -36,6 +36,8 @@ internal sealed partial class CsharpDocument
                 else namespaces.Add(target);
             }
         }
+        public bool HasAlias(string name) => aliases.ContainsKey(name);
+        public bool ImportsCryptography => namespaces.Concat(statics).Concat(aliases.Values).Any(t => t.Contains("Cryptography", StringComparison.Ordinal));
         public bool HasAliasForStream => aliases.Values.Any(t => t is "System.IO.FileStream" or "global::System.IO.FileStream");
         private static string Normalize(string text) => (text.StartsWith("global::", StringComparison.Ordinal) ? text[8..] : text).Replace("::", ".");
         public DotnetSymbol? Resolve(string observed, string canonical, bool shadowed)

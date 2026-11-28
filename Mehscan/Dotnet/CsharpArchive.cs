@@ -105,6 +105,7 @@ internal sealed partial class CsharpDocument
 
     private DotnetEvidence[]? PathProtections(int target, DotnetEvidence sink)
     {
+        if (sink.RuleId == ScriptCall && scriptRestrictions?.GetValueOrDefault(sink.Location.Start.ByteOffset) is {} restriction) return [restriction];
         if (pathChecks.Count == 0 || sink.Capability is not ("filesystem_read" or "filesystem_write") ||
             sink.Captures?.GetValueOrDefault("path") is not {} path || path.Location.Start.ByteOffset != tree[target].Start) return null;
         var matches = pathChecks.Where(check => (sink.EnclosingSymbol == null || check.Item.EnclosingSymbol == null ||

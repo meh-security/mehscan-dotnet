@@ -4,7 +4,7 @@ using TreeSitter.Grammars.Mehscan;
 
 namespace AstGrep;
 
-public enum Language { C, Cpp, Csharp, Java, Kotlin, Javascript, Typescript, Tsx, Python, Php, Go, Rust, Ruby }
+public enum Language { C, Cpp, Csharp, Java, Kotlin, Javascript, Typescript, Tsx, Python, Php, Go, Rust, Ruby, Html }
 
 // Compact depth-first rows shared by the managed and native tree cursors.
 [StructLayout(LayoutKind.Explicit, Size = 24)]
@@ -96,6 +96,7 @@ public sealed class SyntaxTree
             Language.Javascript => JavaScriptGrammar.Language,
             Language.Typescript => TypeScriptGrammar.Language,
             Language.Tsx => TsxGrammar.Language,
+            Language.Html => HtmlGrammar.Language,
             _ => null
         };
         if (managed != null)

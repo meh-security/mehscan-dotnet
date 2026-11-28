@@ -6,7 +6,7 @@ internal sealed record JavaScriptEvidence(string Id, string RuleId, string Kind,
     string? EnclosingSymbol, Dictionary<string, SourceMatch>? Captures, string[]? CweCandidates, string[] Tags,
     string Confidence, EvidenceProvenance Provenance, JavaScriptContext Context, DotnetSymbol? SymbolResolution, string[]? RelatedEvidence = null) : EvidenceItem;
 internal sealed record JavaScriptContext(bool Comment, Reachability Reachability, Availability Availability,
-    Dictionary<string, LiteralFact>? Literals, string RuntimeEnvironment, OperandFact[]? OperandFacts = null, JavaScriptRoute[]? HttpRoutes = null, JavaScriptTransform? ValueTransform = null, ResourcePolicy? ResourcePolicy = null);
+    Dictionary<string, LiteralFact>? Literals, string? RuntimeEnvironment, OperandFact[]? OperandFacts = null, JavaScriptRoute[]? HttpRoutes = null, JavaScriptTransform? ValueTransform = null, ResourcePolicy? ResourcePolicy = null);
 internal sealed record JavaScriptTransform(string OutputFormat, int ExactLength, string Algorithm);
 internal sealed record JavaScriptResult(EvidenceCoverage Coverage, List<JavaScriptEvidence> Evidence, List<DirectPath> Paths);
 
@@ -14,16 +14,20 @@ internal static class JavaScriptAnalysis
 {
     internal static bool Supports(Language? language) => language is Language.Javascript or Language.Typescript or Language.Tsx;
 
-    internal static JavaScriptResult[] Scan(SourceFile[] files, List<SourceFile> discovered, ImpactScope? scope, bool includeTests, int jobs, ScanProfile? profile, out string[] ruleIds)
+    internal static JavaScriptResult[] Scan(SourceFile[] files, List<SourceFile> discovered, ImpactScope? scope, bool includeTests, int jobs, ScanProfile? profile, out string[] ruleIds, out string[] diagnostics)
     {
+        diagnostics = [];
         if (files.Length == 0) { ruleIds = []; return []; }
         var selected = files.Select(f => f.Relative).ToHashSet(StringComparer.Ordinal);
         if (scope?.ResultPolicy == "impact_scope") files = discovered.Where(f => Supports(f.Language) || selected.Contains(f.Relative)).ToArray();
+        var languages = files.Select(f => f.Language ?? Language.Javascript).ToHashSet();
+        if (files.Any(f => VueSfc.Supports(f.Relative))) languages.UnionWith([Language.Javascript, Language.Typescript, Language.Tsx]);
         Dictionary<Language, PatternSet<RulePattern>> catalogs;
         using (profile?.Measure("rule_compilation"))
-            catalogs = RuleCatalog.Compile(files.Select(f => f.Language ?? Language.Javascript).ToHashSet(), acceptRule: SupportsRule, includeSymbols: true);
+            catalogs = RuleCatalog.Compile(languages, acceptRule: SupportsRule, includeSymbols: true);
         ruleIds = catalogs.Values.SelectMany(set => set.Items.Select(r => r.Definition.Id))
             .Concat(catalogs.Keys.SelectMany(ProceduralRules)).Distinct().Order(StringComparer.Ordinal).ToArray();
+        if (files.Any(f => VueSfc.Supports(f.Relative))) ruleIds = [.. ruleIds, "vue-sfc-static-html-control", "vue-sfc-v-html-output"];
         var changes = scope?.ResultPolicy == "changed_locations" ? scope.ChangedFiles.ToDictionary(c => c.Path, StringComparer.Ordinal) : null;
         var reports = new JavaScriptResult[files.Length];
         var documents = new JavaScriptDocument?[files.Length];
@@ -37,7 +41,7 @@ internal static class JavaScriptAnalysis
             {
                 using var time = profile?.Measure("analysis");
                 var source = new SourceText(file, scanInput: true, profile);
-                if (!includeTests && language == Language.Javascript && !EjsScripts.Supports(file.Relative))
+                if (!includeTests && language == Language.Javascript && !EjsScripts.Supports(file.Relative) && !VueSfc.Supports(file.Relative))
                 {
                     string? reason = Repository.JavascriptAssetReason(file.Relative, "", [], []);
                     if (reason == null && source.Bytes.Length >= 65536)
@@ -62,14 +66,22 @@ internal static class JavaScriptAnalysis
                     }
                     source = new(file.Relative, script, profile);
                 }
+                var component = VueSfc.Supports(file.Relative) ? new VueSfc(file.Relative, source) : null;
+                if (component != null) { language = component.Language; label = language.ToString().ToLowerInvariant(); }
                 SyntaxTree tree;
-                using (profile?.Measure("parse_context")) tree = new(language, source.Bytes);
+                using (profile?.Measure("parse_context")) tree = new(language, component?.Script ?? source.Bytes);
                 bool failed = ParseErrors.HasUnsupported(tree);
                 var doc = new JavaScriptDocument(file.Relative, tree, source);
                 doc.Collect(catalogs[language]);
+                if (component != null) doc.CollectVue(component);
                 documents[i] = doc;
-                reports[i] = new(new(file.Relative, label, failed ? "parse_failed" : "scanned", 0,
-                    failed ? "parser produced ERROR or missing nodes; retained evidence outside invalid syntax ranges" : null), doc.Evidence, doc.Paths);
+                string? detail = failed ? "parser produced ERROR or missing nodes; retained evidence outside invalid syntax ranges" : component switch
+                {
+                    { Gaps.Count: > 0 } => string.Join("; ", component.Gaps),
+                    not null => "Vue SFC script and raw-HTML directive scan; no full Vue compiler",
+                    _ => null
+                };
+                reports[i] = new(new(file.Relative, label, failed || component?.Gaps.Count > 0 ? "parse_failed" : "scanned", 0, detail), doc.Evidence, doc.Paths);
             }
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
             {
@@ -88,6 +100,8 @@ internal static class JavaScriptAnalysis
             .Where(p => p.Model == "User").Select(p => p.Field).Distinct().Order(StringComparer.Ordinal).ToArray();
         bool mongoDriver = documents.OfType<JavaScriptDocument>().Any(d => d.UsesMongoDriver);
         var imports = new JavaScriptImports(discovered);
+        var graph = new JavaScriptModuleGraph(imports, documents.OfType<JavaScriptDocument>());
+        diagnostics = graph.Diagnostics();
         var wrappers = documents.OfType<JavaScriptDocument>().SelectMany(d => d.RouteWrappers()).ToHashSet();
         var routes = documents.OfType<JavaScriptDocument>().SelectMany(d => d.RouteRegistrations(imports, wrappers)).ToLookup(r => r.Module);
         var uniqueModules = files.GroupBy(f => Path.ChangeExtension(f.Relative, null)).Where(g => g.Count() == 1).Select(g => g.Key).ToHashSet();
@@ -99,7 +113,7 @@ internal static class JavaScriptAnalysis
             if (doc == null || !selected.Contains(path) || changes != null && !changes.ContainsKey(path)) return;
             doc.CollectObjectInput(models, mongoDriver);
             doc.CollectResponseFields(sensitiveUserFields);
-            doc.ApplyHelpers(exports, locals, uniqueModules, imports);
+            doc.ApplyHelpers(exports, locals, uniqueModules, imports, graph);
             doc.CollectPasswordStorage(passwordHelpers, imports, uniqueModules);
             doc.ApplyRoutes(routes);
             doc.ApplyBoundaries(callbacks, imports, uniqueModules);

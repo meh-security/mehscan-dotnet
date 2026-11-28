@@ -71,7 +71,7 @@ internal sealed partial class JavaScriptDocument
     }
 
     internal void ApplyHelpers(ILookup<(string Module, string Name), JavaScriptHelper> exported,
-        ILookup<(string Module, string Name), JavaScriptHelper> local, HashSet<string> uniqueModules, JavaScriptImports imports)
+        ILookup<(string Module, string Name), JavaScriptHelper> local, HashSet<string> uniqueModules, JavaScriptImports imports, JavaScriptModuleGraph graph)
     {
         foreach (int call in calls)
         {
@@ -91,10 +91,13 @@ internal sealed partial class JavaScriptDocument
                 string target = Resolve(observed, call).Name ?? "";
                 string? module = moduleNames.Where(m => target == m || target.StartsWith(m + ".", StringComparison.Ordinal)).MaxBy(m => m.Length);
                 if (module == null) continue;
-                string? key = imports.Candidates(path, module).Select(ModuleKey)
+                string name = target == module ? "default" : target[(module.Length + 1)..];
+                bool commonJs = Kind(binding.Value.Declaration) != "import_statement";
+                string? key = imports.Candidates(path, module, commonJs).Select(ModuleKey)
                     .SelectMany(k => new[] { k, k + "/index" }).FirstOrDefault(uniqueModules.Contains);
-                if (key == null) continue;
-                summaries = exported[(key, target == module ? "default" : target[(module.Length + 1)..])];
+                if (graph.Resolve(path, module, name, commonJs) is {} resolved && exported.Contains(resolved)) summaries = exported[resolved];
+                else if (key != null) summaries = exported[(key, name)];
+                else continue;
             }
             var definitions = summaries.Distinct().ToArray();
             if (definitions.Length == 0 || definitions.Any(h => h.Definition != definitions[0].Definition)) continue;

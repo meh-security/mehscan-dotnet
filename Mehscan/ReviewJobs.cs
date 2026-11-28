@@ -10,6 +10,7 @@ internal static partial class ReviewBundles
 {
     private sealed class ReviewJobInputs
     {
+        internal Dictionary<string, string> EmbeddedLanguages { get; } = [];
         internal Dictionary<string, SourceFile> Files = [];
         internal Dictionary<string, JsonObject> Evidence = [];
         internal readonly Dictionary<string, JsonObject> Paths = [];

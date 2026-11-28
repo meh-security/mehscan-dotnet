@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace Mehscan;
 
 // Resolve literal tsconfig paths only against modules admitted by repository discovery.
-internal sealed class JavaScriptImports
+internal sealed partial class JavaScriptImports
 {
     private sealed record Mapping(string Prefix, string Suffix, bool Wildcard, string[] Targets);
     private sealed record Config(string Base, Mapping[] Mappings);
@@ -11,6 +11,7 @@ internal sealed class JavaScriptImports
 
     internal JavaScriptImports(IEnumerable<SourceFile> discovered)
     {
+        LoadPackages(discovered);
         foreach (var file in discovered.Where(f => Path.GetFileName(f.Relative) is "tsconfig.json" or "jsconfig.json")
                      .OrderBy(f => Path.GetFileName(f.Relative) == "tsconfig.json"))
         {
@@ -52,7 +53,7 @@ internal sealed class JavaScriptImports
         return string.Join('/', parts);
     }
 
-    internal IEnumerable<string> Candidates(string path, string module)
+    internal IEnumerable<string> Candidates(string path, string module, bool commonJs = false)
     {
         string dir = Path.GetDirectoryName(path)?.Replace('\\', '/') ?? "";
         if (module.StartsWith("./", StringComparison.Ordinal) || module.StartsWith("../", StringComparison.Ordinal))
@@ -60,9 +61,34 @@ internal sealed class JavaScriptImports
             if (Join(dir, module) is {} relative) yield return relative;
             yield break;
         }
+        string name = PackageName(module);
+        if (packages.TryGetValue(name, out var pkg))
+        {
+            if (pkg == null) yield break;
+            string subpath = module == name ? "." : "." + module[name.Length..];
+            if (pkg.Manifest.TryGetProperty("exports", out var map))
+            {
+                foreach (var target in PackageMapping(map, subpath, commonJs))
+                    if (Join(pkg.Directory, target) is {} candidate) yield return candidate;
+            }
+            else
+            {
+                if (subpath == "." && pkg.Manifest.TryGetProperty("main", out var main) && main.ValueKind == JsonValueKind.String &&
+                    Join(pkg.Directory, main.GetString()!) is {} entry) yield return entry;
+                if (Join(pkg.Directory, subpath) is {} direct) yield return direct;
+            }
+            yield break;
+        }
         for (;;)
         {
-            if (configs.TryGetValue(dir, out var config))
+            if (module.StartsWith('#') && manifests.TryGetValue(dir, out var manifest))
+            {
+                if (manifest.TryGetProperty("imports", out var aliases))
+                    foreach (string target in PackageMapping(aliases, module, commonJs))
+                        if (Join(dir, target) is {} candidate) yield return candidate;
+                yield break;
+            }
+            if (!module.StartsWith('#') && configs.TryGetValue(dir, out var config))
             {
                 foreach (var m in config.Mappings)
                 {

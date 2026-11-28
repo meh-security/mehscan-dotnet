@@ -1,6 +1,6 @@
 # Mehscan for .NET 11
 
-Mehscan’s .NET 11 CLI runs structural queries, declarative rules and evidence scans for C#, Razor, Blazor, Web Forms, JavaScript, TypeScript, TSX, Ruby, C and C++. Scans can target a directory, Git changes or a file list. The C# ast-grep matcher and its internal tree-sitter runtime parse C#, JavaScript, TypeScript and TSX directly from UTF-8. The remaining structural-query languages use native tree-sitter. [Port status and verification](MIGRATION.md)
+Mehscan’s .NET 11 CLI runs structural queries, declarative rules and evidence scans for C#, Razor, Blazor, Web Forms, JavaScript, JSX, TypeScript, TSX, EJS, Vue, Ruby, C and C++. Scans can target a directory, Git changes or a file list. The C# ast-grep matcher and its internal tree-sitter runtime parse C#, HTML, JavaScript, JSX, TypeScript and TSX directly from UTF-8. The remaining structural-query languages use native tree-sitter. [Port status and verification](MIGRATION.md)
 
 ## Build and run
 
@@ -36,9 +36,9 @@ For .NET, the v0.19.0 matched-source manifest accepts C# files. The verdict sele
 
 ## Scanning JavaScript and TypeScript
 
-Run `mehscan scan ./app --format json` to get evidence, bounded security paths and per-file coverage. The scanner recognizes JavaScript, JSX, TypeScript, TSX and the CommonJS and ES module extensions. It also scans executable inline JavaScript in EJS templates. Use `mehscan investigate structural ./app --language tsx --pattern 'fetch($URL)'` to query a syntax pattern directly.
+Run `mehscan scan ./app --format json` to get evidence, bounded security paths and per-file coverage. The scanner recognizes JavaScript, JSX, TypeScript, TSX and the CommonJS and ES module extensions. It scans executable inline JavaScript in EJS templates and inspects scripts, template directives and DOM refs in Vue single-file components. Embedded evidence points to the original file. Use `mehscan investigate structural ./app --language tsx --pattern 'fetch($URL)'` to query a syntax pattern directly.
 
-The source analysis resolves ES imports, CommonJS bindings and local helpers. It includes browser HTML and navigation, request handling in Express, Fastify, NestJS and Next.js, serverless handlers, SQL, filesystem operations and authentication policy. The migration notes give the measured coverage against v0.19.0. [JavaScript and TypeScript verification](MIGRATION.md#javascript-and-typescript)
+The source analysis resolves ES imports, CommonJS bindings, package re-exports, TypeScript path aliases, npm and pnpm workspace packages, and local helpers. It includes browser HTML and navigation, request handling in Express, Fastify, NestJS and Next.js, serverless handlers, SQL, filesystem operations and authentication policy. The migration notes give the measured coverage against v0.19.0. [JavaScript and TypeScript verification](MIGRATION.md#javascript-and-typescript)
 
 ## Repository investigation
 

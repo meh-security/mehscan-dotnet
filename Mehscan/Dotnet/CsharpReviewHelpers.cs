@@ -25,7 +25,7 @@ internal static partial class ReviewBundles
         {
             this.input = input;
             if (javascript) jsImports = new(input.Files.Values);
-            foreach (var file in input.Files.Values.Where(f => javascript ? JavaScriptAnalysis.Supports(f.Language) : f.Language == Language.Csharp).OrderBy(f => f.Relative, ChangedSnapshot.PathOrder))
+            foreach (var file in input.Files.Values.Where(f => javascript ? f.Language != null || VueSfc.Supports(f.Relative) : f.Language == Language.Csharp).OrderBy(f => f.Relative, ChangedSnapshot.PathOrder))
             {
                 if (IsReviewMaterial(file.Relative) || Repository.IsNonproduction(file.Relative)) continue;
                 SourceText source;
@@ -33,11 +33,15 @@ internal static partial class ReviewBundles
                 catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { continue; }
                 string text = Encoding.UTF8.GetString(source.Bytes);
                 var doc = new FileIndex(file.Relative, source, text, SourceLines(text));
-                files.Add(file.Relative, doc);
+                bool names = !javascript || JavaScriptAnalysis.Supports(file.Language);
+                if (names) files.Add(file.Relative, doc);
                 var wanted = new HashSet<string>();
                 for (int i = 0; i < doc.Lines.Length; i++)
                 {
                     string line = doc.Lines[i];
+                    if (WriterCalls.Any(marker => line.Contains(marker, StringComparison.OrdinalIgnoreCase)))
+                        writerLines.Add((doc, i));
+                    if (!names) continue;
                     wanted.Clear(); References(line, wanted);
                     foreach (string name in wanted)
                     {
@@ -52,8 +56,6 @@ internal static partial class ReviewBundles
                             routes.Add((doc, i));
                         }
                     }
-                    if (!javascript && WriterCalls.Any(marker => line.Contains(marker, StringComparison.OrdinalIgnoreCase)))
-                        writerLines.Add((doc, i));
                     if (Declaration(line) is not { } declared || !DeclaredHere(line, declared)) continue;
                     if (!definitions.TryGetValue(declared, out var entries)) definitions[declared] = entries = [];
                     entries.Add(new(doc, declared, i, DefinitionEnd(doc.Lines, i, 64)));
@@ -129,7 +131,7 @@ internal static partial class ReviewBundles
             if (docs.Length == 0) return false;
             var primary = new HashSet<string>();
             bool limited = HelperFacts(facts, evidence, steps, docs, path, primary);
-            return jsImports == null && OriginFacts(facts, evidence, docs, path, primary) || limited;
+            return OriginFacts(facts, evidence, docs, path, primary) || limited;
         }
 
         private bool HelperFacts(List<JsonObject> facts, JsonObject[] evidence, JsonObject[]? steps, FileIndex[] docs, bool path, HashSet<string> primary)

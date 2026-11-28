@@ -61,9 +61,16 @@ internal static partial class ReviewBundles
                 _ => null
             };
             if (policy != null) established.Add(policy);
-            if (rule == "csharp-client-controlled-state-transition-review" && CaptureText(anchor, "request_field") is {} field &&
+            if (Tagged(anchor, "review-invariant:authoritative-value-binding"))
+            {
+                string qualifier = CaptureText(anchor, "financial_resource") is {} financial ? " for resource " + financial : "";
+                established.Add($"The bounded Next.js classifier established that request-body field `{CaptureText(anchor, "request_field") ?? "unknown request field"}` supplies expression `{CaptureText(anchor, "supplied_value") ?? "unknown value"}` to financial effect field `{CaptureText(anchor, "effect_field") ?? "financial value"}`{qualifier} at {path}:{Start(anchor)}. This is an explicit value relationship, not a claim about arbitrary dataflow; a separate authoritative value protects it only if supplied facts show comparison, rejection, and use for this exact effect.");
+            }
+            if (Tagged(anchor, "review-invariant:shared-state-limit-enforcement"))
+                established.Add($"The bounded Next.js classifier established a read-check-derive-write sequence for resource `{CaptureText(anchor, "state_resource") ?? "unknown resource"}`: loaded value `{CaptureText(anchor, "current_value") ?? "unknown current value"}`, caller-requested delta `{CaptureText(anchor, "requested_delta") ?? "unknown requested delta"}`, and derived value `{CaptureText(anchor, "derived_value") ?? "unknown derived value"}` reach the persisted effect at {path}:{Start(anchor)}. The supplied local limit check is established separately; database atomicity remains unresolved until exact adapter semantics are supplied.");
+            if (Tagged(anchor, "review-invariant:state-transition-enforcement") && CaptureText(anchor, "request_field") is {} field &&
                 CaptureText(anchor, "next_state") is {} next && CaptureText(anchor, "state_resource") is {} resource)
-                established.Add($"The bounded ASP.NET Core classifier established that request field `{field}` supplies next-state expression `{next}` to the state-changing operation for resource `{resource}` at {path}:{Start(anchor)}. This establishes the exact operation relationship; it does not prove which current-to-next transitions policy allows.");
+                established.Add($"The bounded {(rule.StartsWith("csharp-", StringComparison.Ordinal) ? "ASP.NET Core" : "Next.js")} classifier established that request field `{field}` supplies next-state expression `{next}` to the state-changing operation for resource `{resource}` at {path}:{Start(anchor)}. This establishes the exact operation relationship; it does not prove which current-to-next transitions policy allows.");
             var open = new List<string>(); var missing = new List<string>();
             if (origin is { Constrained: false } && knownOrigin == null) { open.Add(origin.Question); missing.Add(origin.Question); }
             else if (kind == "sink") open.Add(items.Any(e => V(e, "kind") == "source") ?
@@ -80,7 +87,19 @@ internal static partial class ReviewBundles
                 else open.Add("What is the effective runtime or deployed control value at the authoritative layer?");
             }
             if (kind == "sensitive_operation") open.Add("Does the observed sensitive operation establish a concrete weakness in this context?");
-            if (rule == "csharp-client-controlled-state-transition-review" && CaptureText(anchor, "transition_helper") is {} helper)
+            bool HasHelper(string name) => facts.Any(f => Str(f["symbol"]) == name &&
+                Str(f["role"]) is "helper_definition_context" or "captured_definition_context" or "imported_member_definition_context");
+            if (Tagged(anchor, "review-invariant:authoritative-value-binding") && CaptureText(anchor, "authority_helper") is {} authority && !HasHelper(authority))
+            {
+                string check = $"Does exact helper `{authority}` produce the applicable server-authoritative price, quote, order amount, or catalog value for this financial effect, and where is the caller-supplied value compared and rejected before persistence?";
+                open.Add(check); missing.Add(check);
+            }
+            if (Tagged(anchor, "review-invariant:shared-state-limit-enforcement") && CaptureText(anchor, "persistence_helper") is {} persistence && !HasHelper(persistence))
+            {
+                string check = $"What database operation does exact helper `{persistence}` execute, and does it combine the limit predicate and state change in one conditional write, locked transaction, or other adapter-established atomic operation?";
+                open.Add(check); missing.Add(check);
+            }
+            if (Tagged(anchor, "review-invariant:state-transition-enforcement") && CaptureText(anchor, "transition_helper") is {} helper)
             {
                 string check = $"What exact current-to-next transitions does helper `{helper}` allow for this resource, and how does it reject a disallowed edge before persistence?";
                 open.Add(check); missing.Add(check);

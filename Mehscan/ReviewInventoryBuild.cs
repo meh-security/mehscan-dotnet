@@ -56,6 +56,9 @@ internal static partial class ReviewBundles
         if (job != null)
         {
             job.Files = files;
+            foreach (var file in Objects(scan["coverage"]?["files"]))
+                if (Str(file["path"]) is {} path && (VueSfc.Supports(path) || EjsScripts.Supports(path)) && Str(file["language"]) is {} language)
+                    job.EmbeddedLanguages[path] = language;
             job.Evidence = byId;
             job.Recognized = candidates.Length;
         }

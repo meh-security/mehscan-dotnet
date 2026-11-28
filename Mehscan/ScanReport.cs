@@ -17,6 +17,7 @@ internal static class ScanReport
         var evidence = JsonSerializer.SerializeToNode(result.Evidence, OutputContext.Default.EvidenceItemArray)!.AsArray();
         var paths = JsonSerializer.SerializeToNode(result.SecurityPaths ?? [], OutputContext.Default.DirectPathArray)!.AsArray();
         var diagnostics = new JsonArray();
+        foreach (string message in result.Diagnostics) diagnostics.Add((JsonNode)new JsonObject { ["level"] = "warning", ["message"] = message });
         var coverage = Coverage(files, result, evidence, excluded, !Directory.Exists(repo.Root), diagnostics, profile);
         if (result.ImpactScope is { ResultPolicy: "changed_locations" } scope)
             RetainChanged(scope, evidence, paths);
@@ -98,7 +99,7 @@ internal static class ScanReport
             var entry = entries.GetValueOrDefault(path);
             string? language = file.Language?.ToString().ToLowerInvariant();
             if (entry?.Status == "ignored") language = null;
-            if (entry != null && EjsScripts.Supports(path) && entry.Status != "ignored") language = entry.Language;
+            if (entry != null && (EjsScripts.Supports(path) || VueSfc.Supports(path)) && entry.Status != "ignored") language = entry.Language;
             string? reason = null, omit = null;
             string status = "ignored";
             var phase = discovered;
@@ -130,6 +131,7 @@ internal static class ScanReport
                         status = failed ? "parse_failed" : "scanned";
                         Increment(metrics, status);
                         Increment(metrics, "evidence", entry.EvidenceCount);
+                        if (!failed && VueSfc.Supports(path)) reason = entry.Detail;
                         if (failed)
                         {
                             reason = entry.Detail ?? "parser produced ERROR or missing nodes";
@@ -184,7 +186,7 @@ internal static class ScanReport
             ["ignored_subtrees"] = Strings(excluded.Order(ChangedSnapshot.PathOrder))
         };
         if (omitted.Count > 0) coverage["omitted_files_by_extension"] = omitted;
-        AddCweCoverage(coverage, evidence, profile);
+        AddCweCoverage(coverage, evidence, entries, profile);
         return coverage;
     }
 
@@ -205,7 +207,7 @@ internal static class ScanReport
 
     private static void Increment(JsonObject counts, string key, int amount = 1) => counts[key] = ((int?)counts[key] ?? 0) + amount;
 
-    private static void AddCweCoverage(JsonObject coverage, JsonArray evidence, ScanProfile? profile)
+    private static void AddCweCoverage(JsonObject coverage, JsonArray evidence, Dictionary<string, EvidenceCoverage> entries, ScanProfile? profile)
     {
         Dictionary<string, (Language Language, string[] Cwes, string[] Guidance)> catalog;
         using (profile?.Measure("rule_loading")) catalog = RuleCatalog.Metadata.Value;
@@ -218,6 +220,8 @@ internal static class ScanReport
             procedural++;
             string path = (string)item["location"]!["path"]!;
             var language = Repository.LanguageFor(path) ?? (Path.GetExtension(path).ToLowerInvariant() is ".aspx" or ".ascx" or ".cshtml" ? Language.Csharp : (Language?)null);
+            if (language == null && (VueSfc.Supports(path) || EjsScripts.Supports(path)) && entries.TryGetValue(path, out var entry) &&
+                Enum.TryParse<Language>(entry.Language, true, out var script)) language = script;
             if (language == null) { unattributed++; continue; }
             if (item["cwe_candidates"] is not JsonArray candidates) continue;
             foreach (var value in candidates)

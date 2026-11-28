@@ -197,8 +197,7 @@ internal static partial class ReviewBundles
                     .ThenBy(f => Num(f["location"]!["start"]!["byte_offset"])).ThenBy(f => Str(f["symbol"]), StringComparer.Ordinal).DistinctBy(f => (V(f, "role"), WireJson(f["location"]!), V(f, "symbol"), V(f, "excerpt")))),
                 ["open_questions"] = ScanReport.Strings(questions), ["truncation"] = ExcerptTruncation(cut, auxiliary) };
             if (input.Files[path].Language is {} language) result["language"] = language.ToString().ToLowerInvariant();
-            else if (System.IO.Path.GetExtension(path).Equals(".ejs", StringComparison.OrdinalIgnoreCase) &&
-                Str(anchor["rule_id"])?.StartsWith("javascript-", StringComparison.Ordinal) == true) result["language"] = "javascript";
+            else if (input.EmbeddedLanguages.TryGetValue(path, out var embedded)) result["language"] = embedded;
             return result;
         }
 

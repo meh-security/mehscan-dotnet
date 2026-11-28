@@ -53,6 +53,11 @@ internal static partial class ReviewBundles
             if (writerLines.Count > 0)
             {
                 var fields = OriginFields(evidence, facts, path);
+                if (jsImports != null && facts.Any(f => Str(f["excerpt"])!.Contains("eval(")))
+                {
+                    var words = facts.SelectMany(f => Names().Matches(Str(f["excerpt"])!).Select(m => m.Value)).ToHashSet(StringComparer.Ordinal);
+                    fields.UnionWith(new[] { "username", "comment", "description", "content", "title", "name" }.Where(words.Contains));
+                }
                 int found = 0;
                 foreach (var (file, lineIndex) in writerLines)
                 {
@@ -66,7 +71,9 @@ internal static partial class ReviewBundles
                     {
                         string signature = file.Lines[i].TrimStart();
                         if (!(Modifiers.Any(m => signature.StartsWith(m, StringComparison.Ordinal)) && signature.Contains('(') && signature.Contains('{') ||
-                            signature.StartsWith("var ", StringComparison.Ordinal) && signature.Contains("=>"))) continue;
+                            signature.StartsWith("var ", StringComparison.Ordinal) && signature.Contains("=>") ||
+                            jsImports != null && (signature.Contains("function ") || signature.StartsWith("func ") || signature.StartsWith("fun ") ||
+                                signature.StartsWith("fn ") || signature.StartsWith("def ") || (signature.StartsWith("const ") || signature.StartsWith("let ")) && signature.Contains("=>")))) continue;
                         first = i;
                         last = DefinitionEnd(file.Lines, i, 96);
                         break;
@@ -81,6 +88,7 @@ internal static partial class ReviewBundles
                 }
             }
 
+            if (jsImports != null) return limited;
             bool registered = false;
             foreach (string name in primary.Where(registrations.ContainsKey).Order(StringComparer.Ordinal))
             {

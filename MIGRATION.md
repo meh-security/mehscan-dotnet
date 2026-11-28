@@ -1,6 +1,6 @@
 # Migration to C# on .NET 11
 
-The goal is to build, scan, resume existing reviews, and publish reports using the C# CLI and managed ast-grep matcher. The build uses the .NET SDK, CMake, and a C compiler. Ast-grep uses a managed tree-sitter runtime and external scanners for C# (tree-sitter-c-sharp 0.23.5), JavaScript and JSX (tree-sitter-javascript 0.25.0), and TypeScript and TSX (tree-sitter-typescript 0.23.2). Other structural-query languages use the native tree-sitter runtime.
+The goal is to build, scan, resume existing reviews, and publish reports using the C# CLI and managed ast-grep matcher. The build uses the .NET SDK, CMake, and a C compiler. Ast-grep uses a managed tree-sitter runtime and external scanners for C# (tree-sitter-c-sharp 0.23.5), JavaScript and JSX (tree-sitter-javascript 0.25.0), TypeScript and TSX (tree-sitter-typescript 0.23.2), and HTML (tree-sitter-html 0.23.2). Other structural-query languages use the native tree-sitter runtime.
 
 The managed runtime under `AstGrep/Parsing/` comes from upstream revision `d34a61e763ffafa550a699750001f70d1dc9b261`. Its error costs, recovery ordering and missing-token states follow tree-sitter 0.26.12 to preserve scan behavior on incomplete files. The C# grammar lexer and compressed tables can be regenerated with `TreeSitter.Managed.Generator` 1.0.0 (`ts2cs`) on the PATH and `python3 AstGrep/Grammars/generate.py`. The external scanner in `AstGrep/Grammars/CSharpScanner.cs` implements the same grammar revision’s interpolation and raw-string tokens.
 
@@ -21,11 +21,11 @@ The v0.19.0 corpus has 71 fixture directories containing C#, Razor, Blazor or We
 
 ## JavaScript and TypeScript
 
-The C# ast-grep matcher and tree-sitter runtime handle JavaScript, JSX, TypeScript and TSX. The scanner resolves relative ES and CommonJS imports, TypeScript path mappings, framework registrations, and bounded data flow through local and imported helpers. Both structural queries and scans use the managed parsers. The EJS adapter preserves original source positions for executable inline browser scripts.
+The C# ast-grep matcher and tree-sitter runtime parse JavaScript, JSX, TypeScript, TSX and HTML. The scanner resolves ES and CommonJS imports, barrel re-exports, TypeScript path mappings, and npm and pnpm workspace packages. The EJS and Vue adapters preserve original file positions for embedded scripts. Vue single-file analysis also inspects template directives and connects DOM operations to template refs.
 
-Against v0.19.0, all 1,316 evidence records originating in JavaScript-family files and all 255 security paths touching those files matched across 69 upstream fixture directories. The comparison includes IDs, locations, captures, context, path steps and protection links, and found no additional records or paths in those languages. The EJS browser fixture separately matched all 20 evidence records and eight paths. A parser comparison on 421 upstream test inputs matched every syntax-tree row in all three grammar modes.
+Across 69 v0.19.0 fixture directories, all 1,316 JavaScript-family evidence records and all 255 paths touching those files matched the reference. All 40 directories limited to these languages matched the complete scan report, including ordering, coverage and diagnostics. The EJS browser fixture matched all 20 evidence records and eight paths. Five fixtures exercising Vue components and imported helpers also matched the complete scan report, including 37 observations in Vue files. The Vue fixture set overlaps the 69-directory set. Managed and pinned native parsers produced identical syntax-tree rows on 421 upstream JavaScript, TypeScript and TSX inputs and 41 HTML and Vue inputs.
 
-These counts measure the scan command. Investigation review admission, framework context in review packets and Vue single-file component analysis have separate coverage. In particular, scanning JavaScript render functions does not establish coverage for Vue templates or their component relationships.
+The comparison for `investigate review-jobs` covers the same 69 directories. The port admits the same 259 path reviews and 250 observation reviews as v0.19.0. Packet-level differences remain in framework context, helper and caller excerpts, decision facts and investigation questions.
 
 ## Shared investigation and publication
 

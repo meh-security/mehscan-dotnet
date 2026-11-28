@@ -268,7 +268,14 @@ internal sealed partial class JavaScriptDocument(string path, SyntaxTree tree, S
 
     internal void Finish()
     {
-        Evidence.AddRange(observations.Values.OrderBy(e => e.Location.Start.ByteOffset).ThenBy(e => e.RuleId, StringComparer.Ordinal));
+        Evidence.AddRange(observations.Values);
+        Evidence.Sort((left, right) =>
+        {
+            int start = left.Location.Start.ByteOffset.CompareTo(right.Location.Start.ByteOffset);
+            if (start != 0) return start;
+            int rule = string.CompareOrdinal(left.RuleId, right.RuleId);
+            return rule != 0 ? rule : string.CompareOrdinal(left.Id, right.Id);
+        });
         CollectPaths();
         CollectVmPaths();
     }

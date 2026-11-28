@@ -141,7 +141,7 @@ internal sealed partial class JavaScriptDocument
         CollectDecodedStorage(reads);
         var consumers = observations.Values.Where(e => e.Capability is "html_output" or "browser_navigation").Select(e => e.EnclosingSymbol).ToHashSet();
         foreach (var read in reads)
-            if (consumers.Contains(Enclosing(read.Node)))
+            if (VueSfc.Supports(path) || consumers.Contains(Enclosing(read.Node)))
                 Procedural(read.Node, read.Family, "source", "browser_input", new() { ["value"] = read.Node }, ["CWE-20"], read.Tags, "medium", BrowserEngine,
                     new(read.Canonical, read.Observed, "fully_qualified", "exact"));
     }

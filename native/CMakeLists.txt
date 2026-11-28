@@ -11,7 +11,7 @@ foreach(record IN LISTS archives)
     string(REPLACE " " ";" fields "${record}")
     list(GET fields 0 digest)
     list(GET fields 1 name)
-    if(name MATCHES "^tree-sitter-(c-sharp|javascript|typescript)$")
+    if(name MATCHES "^tree-sitter-(c-sharp|html|javascript|typescript)$")
         continue() # Managed grammars are generated ahead of time.
     endif()
     set(archive "${CMAKE_CURRENT_SOURCE_DIR}/vendor/${name}.tar.xz")

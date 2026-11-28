@@ -49,7 +49,7 @@ internal static class Scanner
         profile?.SelectWorkers(jobs, selected);
         var analysisScope = deferLocationFilter && scope?.ResultPolicy == "changed_locations" ? null : scope;
         var native = Scan<CallEvidence>(selected.Where(f => f.Language.HasValue && !JavaScriptAnalysis.Supports(f.Language) && f.Language is not (Language.Ruby or Language.Csharp)).ToArray(), analysisScope, jobs, true, NativeEvidence.Collect, profile);
-        var scripts = JavaScriptAnalysis.Scan(selected.Where(f => JavaScriptAnalysis.Supports(f.Language) || EjsScripts.Supports(f.Relative)).ToArray(), discovered, analysisScope, includeTests, jobs, profile, out var scriptRules);
+        var scripts = JavaScriptAnalysis.Scan(selected.Where(f => JavaScriptAnalysis.Supports(f.Language) || EjsScripts.Supports(f.Relative) || VueSfc.Supports(f.Relative)).ToArray(), discovered, analysisScope, includeTests, jobs, profile, out var scriptRules, out var scriptDiagnostics);
         var ruby = RubyScanner.Scan(selected.Where(f => f.Language == Language.Ruby).ToArray(), analysisScope, jobs);
         var csharp = CsharpScanner.Scan(selected.Where(f => f.Language == Language.Csharp).ToArray(), discovered, analysisScope, jobs, profile);
         var templates = TemplateScanner.Scan(selected.Where(f => !f.Language.HasValue && TemplateScanner.Supports(f.Relative)).ToArray(), analysisScope, jobs, profile);
@@ -72,13 +72,13 @@ internal static class Scanner
         if (templates.Any(f => f.Coverage.Language == "razor")) rules.AddRange(Razor.RuleIds);
         if (templates.Any(f => f.Coverage.Language == "webforms")) rules.AddRange(WebForms.RuleIds);
         return new("mehscan.source-evidence/v1", ".", [.. rules], coverage, evidence, scope,
-            scripts.SelectMany(f => f.Paths).Concat(ruby.SelectMany(f => f.Paths)).Concat(csharp.SelectMany(f => f.Paths)).Concat(templates.SelectMany(f => f.Paths)).OrderBy(p => p.Id, StringComparer.Ordinal).ToArray());
+            scripts.SelectMany(f => f.Paths).Concat(ruby.SelectMany(f => f.Paths)).Concat(csharp.SelectMany(f => f.Paths)).Concat(templates.SelectMany(f => f.Paths)).OrderBy(p => p.Id, StringComparer.Ordinal).ToArray()) { Diagnostics = scriptDiagnostics };
     }
 
     private static (SourceFile[], ImpactScope?) Select(List<SourceFile> discovered, bool includeTests, ChangeRequest? request)
     {
         var files = discovered.Where(f => f.Language.HasValue ||
-            (TemplateScanner.Supports(f.Relative) || EjsScripts.Supports(f.Relative)) && (includeTests || !Repository.IsNonproduction(f.Relative))).ToArray();
+            (TemplateScanner.Supports(f.Relative) || EjsScripts.Supports(f.Relative) || VueSfc.Supports(f.Relative)) && (includeTests || !Repository.IsNonproduction(f.Relative))).ToArray();
         var scope = request?.Plan(files);
         if (scope is { FullScan: false })
         {

@@ -58,6 +58,12 @@ Use `investigate review-facts ROOT --inventory DIR --notes notes.json --output f
 
 For a large ASP.NET review, `investigate review-inventory ROOT --continue-from DIR --marker-page N --output NEXT_DIR` opens the next page of mutation-handler questions. The inventory overview records how many markers were recognized, admitted and deferred.
 
+Start a local project review with `mehscan project prepare ROOT --config FILE --output NEW_DIR`. Place the config and output outside the source directory. The JSON config needs a stable `repository_key` and can set a default `stream`. Preparation writes an inventory and a project receipt, and captures a local source snapshot. Pass `--memory-mode temporary` for a run without persistent review memory. Remote context pulls are pending.
+
+Use `mehscan project bind --source-root ROOT --inventory DIR --stream NAME` to attach an inventory to a review stream. The command returns the path to its new `project-run.json`. Open it with `mehscan project resolve --project-run FILE`. A Git-backed inventory needs an explicit repository key at creation time.
+
+`mehscan memory location --source-root ROOT --inventory DIR` prints the local journal and database paths. `mehscan memory snapshot --source-root ROOT --inventory DIR` captures the source fingerprint and file hashes. Pass a previous snapshot ID with `--base ID` to list added, modified and removed files. Both the .NET and v0.19.0 CLIs can update the same local database.
+
 Use `investigate review-ledger --inventory DIR --history RUN_ROOT[,RUN_ROOT] --output ledger.json` to consolidate completed decisions from earlier runs. Each history root supplies its inventory overview and bound review requests. Conflicting decisions stay open.
 
 Inventory queries support filters for capability, CWE, path prefix, operand kind and contract. Group by `contract` to find shared evidence questions or by `implementation` to plan source reads. A ledger must match both inventory fingerprints and the entry count. The value queue omits completed entries and reopens deferred questions when their dependencies or related observations warrant another look.

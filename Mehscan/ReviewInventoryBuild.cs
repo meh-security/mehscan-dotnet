@@ -12,6 +12,13 @@ internal static partial class ReviewBundles
     public static JsonObject CreateInventory(string root, string output, bool material, ChangeRequest? changes, string? key, string? sourceKey, out TimeSpan scanTime)
     {
         root = BoundRoot(root);
+        var cache = InitialInventory(root, material, changes, key, sourceKey, out scanTime);
+        WriteNewInventory(output, root, cache, InventoryFingerprint(cache), allowExisting: true);
+        return new() { ["overview"] = Path.Combine(output, "overview.json"), ["inventory"] = Path.Combine(output, "inventory.json"), ["review_count"] = cache["entries"]!.AsArray().Count };
+    }
+
+    private static JsonObject InitialInventory(string root, bool material, ChangeRequest? changes, string? key, string? sourceKey, out TimeSpan scanTime)
+    {
         var repository = new Repository(root);
         if (key == null && sourceKey == null && changes == null && Directory.Exists(root))
         {
@@ -30,9 +37,7 @@ internal static partial class ReviewBundles
         var cache = new JsonObject { ["identity_catalog"] = catalog, ["schema_version"] = "38", ["portable_input_fingerprint"] = true,
             ["source_fingerprint"] = fingerprint, ["include_review_material"] = material, ["scan"] = scan };
         BuildReviewEntries(files, scan, catalog, cache, material);
-        cache = FindingContract.ReadInventory(JsonSerializer.SerializeToElement(cache, OutputContext.Default.JsonObject));
-        WriteNewInventory(output, root, cache, InventoryFingerprint(cache), allowExisting: true);
-        return new() { ["overview"] = Path.Combine(output, "overview.json"), ["inventory"] = Path.Combine(output, "inventory.json"), ["review_count"] = cache["entries"]!.AsArray().Count };
+        return FindingContract.ReadInventory(JsonSerializer.SerializeToElement(cache, OutputContext.Default.JsonObject));
     }
 
     private static string EvidencePath(JsonNode e) => Str(e["location"]!["path"])!;

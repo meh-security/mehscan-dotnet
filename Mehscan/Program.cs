@@ -18,6 +18,11 @@ internal static class Program
         mehscan scan [ROOT] [--format text|matches|matches-text|evidence|json|candidates|sarif-candidates] [--include-tests] [--jobs N]
                      [--changed-from REV | --files-from FILE] [--diff-mode full|impact|files]
                      [--target REV] [--merge-base]
+        mehscan memory location --source-root ROOT --inventory DIR
+        mehscan memory snapshot --source-root ROOT --inventory DIR [--store FILE] [--base SNAPSHOT]
+        mehscan project prepare ROOT --config FILE --output NEW_DIR [--stream NAME] [--base SNAPSHOT] [--artifact LABEL] [--memory-mode persistent|temporary]
+        mehscan project bind --source-root ROOT --inventory DIR --stream NAME [--store DIR] [--memory-store FILE | --memory-mode temporary]
+        mehscan project resolve --project-run FILE
         mehscan investigate funnel [ROOT]
         mehscan investigate evidence [ROOT] [--kind KIND] [--capability NAME] [--language LANG] [--path FILE] [--limit N]
         mehscan investigate units [ROOT] [--kind KIND] [--capability NAME] [--language LANG] [--path FILE] [--limit N] [--context-lines N]
@@ -82,8 +87,9 @@ internal static class Program
     private static void Run(string[] args)
     {
         bool scan = args[0] == "scan";
-        string command = scan ? "scan" : args.Length >= 2 && args[0] == "investigate" ? args[1] : "";
-        if (args[0] == "investigate" && (args.Length == 1 || command is "--help" or "-h" or "help"))
+        bool project = args[0] is "project" or "memory";
+        string command = scan ? "scan" : project && args.Length >= 2 ? args[0] + "-" + args[1] : args.Length >= 2 && args[0] == "investigate" ? args[1] : "";
+        if ((args[0] == "investigate" || project) && (args.Length == 1 || args[1] is "--help" or "-h" or "help"))
         {
             Console.WriteLine(Help);
             return;
@@ -99,6 +105,11 @@ internal static class Program
             "source-review-plan" => ["--close-receipt", "--inventory", "--review-ids", "--include-supporting-source"],
             "review-facts" => ["--inventory", "--notes", "--facts", "--output", "--contract"],
             "review-inventory" => ["--changed-from", "--files-from", "--diff-mode", "--target", "--merge-base", "--continue-from", "--marker-page", "--output", "--repository-key", "--source-repository-key", "--include-review-material", "--timings"],
+            "memory-location" => ["--source-root", "--inventory"],
+            "memory-snapshot" => ["--source-root", "--inventory", "--store", "--base"],
+            "project-prepare" => ["--config", "--output", "--stream", "--base", "--artifact", "--pull", "--memory-mode"],
+            "project-bind" => ["--source-root", "--inventory", "--stream", "--store", "--memory-store", "--memory-mode"],
+            "project-resolve" => ["--project-run"],
             "review-ledger" => ["--inventory", "--history", "--output"],
             "review-inventory-list" => ["--inventory", "--ledger", "--selection", "--capability", "--cwe", "--path-prefix",
                 "--contract", "--operand-kind", "--group-by", "--offset", "--limit"],
@@ -124,7 +135,7 @@ internal static class Program
             "structural" => ["--path", "--pattern", "--limit", "--language"],
             _ => throw new ArgumentException("Unknown command. Run mehscan --help for supported commands")
         };
-        bool supportsJournal = !scan && command is not ("rust-advisories" or "funnel" or "source-review-plan" or "source-review-check" or "source-review-admit") && !command.StartsWith("review-", StringComparison.Ordinal);
+        bool supportsJournal = !scan && !project && command is not ("rust-advisories" or "funnel" or "source-review-plan" or "source-review-check" or "source-review-admit") && !command.StartsWith("review-", StringComparison.Ordinal);
         for (int i = scan ? 1 : 2; i < args.Length; i++)
         {
             string arg = args[i];
@@ -177,6 +188,30 @@ internal static class Program
         {
             Write(ReviewBundles.ReviewFacts(Required("--inventory"), root, options.GetValueOrDefault("--notes"), options.GetValueOrDefault("--facts"),
                 options.GetValueOrDefault("--output"), options.GetValueOrDefault("--contract")), OutputContext.Default.JsonObject);
+            return;
+        }
+        if (command is "memory-snapshot" or "memory-location")
+        {
+            if (root != ".") throw new ArgumentException("Memory operations accept named options only");
+            Write(ReviewBundles.MemorySnapshot(Required("--source-root"), Required("--inventory"), options.GetValueOrDefault("--store"),
+                options.GetValueOrDefault("--base"), command == "memory-location"), OutputContext.Default.JsonObject);
+            return;
+        }
+        if (command == "project-prepare")
+        {
+            Write(ReviewBundles.PrepareProject(root, Required("--config"), Required("--output"), options.GetValueOrDefault("--stream"),
+                options.GetValueOrDefault("--base"), options.GetValueOrDefault("--artifact"), options.GetValueOrDefault("--memory-mode"), ReviewFlag("--pull")), OutputContext.Default.JsonObject);
+            return;
+        }
+        if (command == "project-resolve")
+        {
+            Write(Reporting.ProjectReceipt.Resolve(Required("--project-run")), OutputContext.Default.JsonObject);
+            return;
+        }
+        if (command == "project-bind")
+        {
+            Write(ReviewBundles.BindProject(Required("--source-root"), Required("--inventory"), Required("--stream"), options.GetValueOrDefault("--store"),
+                options.GetValueOrDefault("--memory-store"), options.GetValueOrDefault("--memory-mode")), OutputContext.Default.JsonObject);
             return;
         }
         if (command == "review-inventory")

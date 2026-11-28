@@ -10,9 +10,11 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="YamlDotNet" Version="18.1.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
     <PackageReference Include="Tomlyn" Version="2.11.1" />
     <EmbeddedResource Include="../rules/code/**/*.yml" LogicalName="rules/%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="../rules/relations/security-paths.yml" LogicalName="security-paths.yml" />
+    <EmbeddedResource Include="Contracts/memory-*.sql" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="Contracts/triage-contract.json" LogicalName="triage-contract.json" />
     <EmbeddedResource Include="Contracts/review-response.schema.json" LogicalName="review-response.schema.json" />
     <EmbeddedResource Include="Contracts/finding-report.schema.json" LogicalName="finding-report.schema.json" />

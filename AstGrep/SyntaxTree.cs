@@ -5,40 +5,37 @@ namespace AstGrep;
 
 public enum Language { C, Cpp, Csharp, Java, Kotlin, Javascript, Typescript, Tsx, Python, Php, Go, Rust, Ruby }
 
-public readonly record struct SyntaxNode(ushort Kind, int Start, int End, int Parent, ushort Field, bool Named, bool Missing, bool Extra, bool HasError)
+// The native tree-sitter cursor fills this pointer-only layout directly.
+[StructLayout(LayoutKind.Explicit, Size = 24)]
+public readonly record struct SyntaxNode(
+    [field: FieldOffset(16)] ushort Kind,
+    [field: FieldOffset(0)] int Start,
+    [field: FieldOffset(4)] int End,
+    [field: FieldOffset(8)] int Parent,
+    [field: FieldOffset(18)] ushort Field,
+    [field: FieldOffset(20)] bool Named,
+    [field: FieldOffset(21)] bool Missing,
+    [field: FieldOffset(22)] bool Extra,
+    [field: FieldOffset(23)] bool HasError)
 {
     // The first index after this subtree in a depth-first traversal.
-    public int Next { get; internal init; }
+    [field: FieldOffset(12)] public int Next { get; internal init; }
 }
 
 public sealed class SyntaxTree
 {
-    private readonly nint grammar;
-    private readonly Dictionary<ushort, string> kindNames = [];
-    private readonly Dictionary<ushort, string> fieldNames = [];
-    private readonly List<SyntaxNode> nodes = [];
+    private static readonly Lazy<Grammar>[] Grammars = Enum.GetValues<Language>()
+        .Select(language => new Lazy<Grammar>(() => new Grammar(language))).ToArray();
+    private readonly Grammar grammar;
+    private readonly SyntaxNode[] nodes;
     private readonly byte[] source;
     public Language Language { get; }
-    public int Count => nodes.Count;
+    public int Count => nodes.Length;
     public ReadOnlySpan<byte> Source => source;
     public SyntaxNode this[int index] => nodes[index];
     public ReadOnlySpan<byte> Text(int index) => source.AsSpan(nodes[index].Start, nodes[index].End - nodes[index].Start);
-    public string KindName(int index)
-    {
-        ushort kind = nodes[index].Kind;
-        if (!kindNames.TryGetValue(kind, out string? name))
-            kindNames[kind] = name = Marshal.PtrToStringUTF8(ts_language_symbol_name(grammar, kind))!;
-        return name;
-    }
-
-    public string? FieldName(int index)
-    {
-        ushort field = nodes[index].Field;
-        if (field == 0) return null;
-        if (!fieldNames.TryGetValue(field, out string? name))
-            fieldNames[field] = name = Marshal.PtrToStringUTF8(ts_language_field_name_for_id(grammar, field))!;
-        return name;
-    }
+    public string KindName(int index) => grammar.KindName(nodes[index].Kind);
+    public string? FieldName(int index) => grammar.FieldName(nodes[index].Field);
 
     public int Field(int node, string name)
     {
@@ -64,26 +61,23 @@ public sealed class SyntaxTree
     {
         Language = language;
         source = utf8;
-        grammar = language switch
-        {
-            Language.C => tree_sitter_c(), Language.Cpp => tree_sitter_cpp(),
-            Language.Csharp => tree_sitter_c_sharp(), Language.Java => tree_sitter_java(),
-            Language.Kotlin => tree_sitter_kotlin(), Language.Javascript => tree_sitter_javascript(),
-            Language.Typescript => tree_sitter_typescript(), Language.Tsx => tree_sitter_tsx(),
-            Language.Python => tree_sitter_python(), Language.Php => tree_sitter_php(),
-            Language.Go => tree_sitter_go(), Language.Rust => tree_sitter_rust(),
-            Language.Ruby => tree_sitter_ruby(), _ => throw new ArgumentOutOfRangeException(nameof(language))
-        };
+        if ((uint)language >= Grammars.Length) throw new ArgumentOutOfRangeException(nameof(language));
+        grammar = Grammars[(int)language].Value;
         var parser = ts_parser_new();
         nint tree = 0;
         try
         {
-            if (ts_parser_set_language(parser, grammar) == 0)
+            if (ts_parser_set_language(parser, grammar.Handle) == 0)
                 throw new InvalidDataException($"Incompatible {language} grammar");
             fixed (byte* buffer = utf8)
                 tree = ts_parser_parse_string(parser, 0, buffer, (uint)utf8.Length);
             if (tree == 0) throw new InvalidDataException($"Could not parse {language} source");
-            ReadNodes(ts_tree_root_node(tree));
+            uint count = mehscan_node_count(tree);
+            if (count == 0 || count > Array.MaxLength) throw new InvalidDataException("Syntax tree exceeds the supported node count");
+            nodes = GC.AllocateUninitializedArray<SyntaxNode>((int)count);
+            fixed (SyntaxNode* buffer = nodes)
+                if (mehscan_read_nodes(tree, buffer, nodes.Length) != nodes.Length)
+                    throw new InvalidDataException("Tree-sitter cursor disagrees with its descendant count");
         }
         finally
         {
@@ -92,34 +86,35 @@ public sealed class SyntaxTree
         }
     }
 
-    private void ReadNodes(Node root)
+    // Symbol and field IDs are grammar-wide. Once populated, names can be shared
+    // by all scans and all worker threads, even after their trees are released.
+    private sealed class Grammar
     {
-        var cursor = ts_tree_cursor_new(root);
-        try
+        internal nint Handle { get; }
+        private readonly string?[] kinds;
+        private readonly string?[] fields;
+
+        internal Grammar(Language language)
         {
-            int parent = -1;
-            while (true)
+            Handle = language switch
             {
-                var node = ts_tree_cursor_current_node(ref cursor);
-                int index = nodes.Count;
-                nodes.Add(new(ts_node_symbol(node), (int)ts_node_start_byte(node), (int)ts_node_end_byte(node),
-                    parent, ts_tree_cursor_current_field_id(ref cursor), ts_node_is_named(node) != 0, ts_node_is_missing(node) != 0,
-                    ts_node_is_extra(node) != 0, ts_node_has_error(node) != 0));
-                if (ts_tree_cursor_goto_first_child(ref cursor) != 0)
-                {
-                    parent = index;
-                    continue;
-                }
-                while (true)
-                {
-                    nodes[index] = nodes[index] with { Next = nodes.Count };
-                    if (ts_tree_cursor_goto_next_sibling(ref cursor) != 0) break;
-                    if (ts_tree_cursor_goto_parent(ref cursor) == 0) return;
-                    index = parent;
-                    parent = nodes[index].Parent;
-                }
-            }
+                Language.C => tree_sitter_c(), Language.Cpp => tree_sitter_cpp(),
+                Language.Csharp => tree_sitter_c_sharp(), Language.Java => tree_sitter_java(),
+                Language.Kotlin => tree_sitter_kotlin(), Language.Javascript => tree_sitter_javascript(),
+                Language.Typescript => tree_sitter_typescript(), Language.Tsx => tree_sitter_tsx(),
+                Language.Python => tree_sitter_python(), Language.Php => tree_sitter_php(),
+                Language.Go => tree_sitter_go(), Language.Rust => tree_sitter_rust(),
+                Language.Ruby => tree_sitter_ruby(), _ => throw new ArgumentOutOfRangeException(nameof(language))
+            };
+            kinds = new string?[ts_language_symbol_count(Handle)];
+            fields = new string?[ts_language_field_count(Handle) + 1];
         }
-        finally { ts_tree_cursor_delete(ref cursor); }
+
+        internal string KindName(ushort id) => id < kinds.Length
+            ? kinds[id] ??= Marshal.PtrToStringUTF8(ts_language_symbol_name(Handle, id))!
+            : Marshal.PtrToStringUTF8(ts_language_symbol_name(Handle, id))!;
+
+        internal string? FieldName(ushort id) => id == 0 ? null :
+            fields[id] ??= Marshal.PtrToStringUTF8(ts_language_field_name_for_id(Handle, id));
     }
 }

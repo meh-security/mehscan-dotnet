@@ -48,29 +48,75 @@ internal static partial class ReviewBundles
         return binding;
     }
 
-    private static bool RequiresWorkPackage(string root, string store, JsonObject cache, string input, JsonArray records)
+    private static JsonObject? LocalizeKnowledge(JsonObject item, string? prefix)
     {
-        CheckStore(root, store);
-        if (!File.Exists(store)) return false;
-        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = store, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
-        db.Open();
-        using var tx = db.BeginTransaction(deferred: true);
-        using var cmd = db.CreateCommand();
-        cmd.Transaction = tx;
-        if (SharingBinding(cmd) != null) return true;
-        if (!HasMemoryTable(cmd, "review_knowledge")) return false;
-        var snapshot = CaptureSources(root, cache, input);
-        var now = (ulong)DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        Bind(cmd, "SELECT revision_json FROM review_knowledge WHERE repository_id=$p0 AND is_head=1", snapshot.RepositoryId);
-        using var rows = cmd.ExecuteReader();
-        while (rows.Read())
+        prefix = prefix?.TrimEnd('/');
+        if (string.IsNullOrEmpty(prefix)) return item;
+        var local = item.DeepClone().AsObject();
+        var scope = local["scope"]!.AsObject();
+        if (Str(scope["path"]) is { } path)
         {
-            var revision = JsonNode.Parse(rows.GetString(0))?.AsObject() ?? throw new InvalidDataException("Invalid knowledge revision");
-            var scope = revision["scope"]?.AsObject() ?? throw new InvalidDataException("Missing knowledge scope");
-            if (Str(revision["author"]) == "mehscan:review" || !UsableKnowledge(revision, snapshot, now)) continue;
-            if (records.Any(r => KnowledgeApplies(scope, r!["identity"]!))) return true;
+            if (path == prefix || prefix.StartsWith(path + "/", StringComparison.Ordinal)) scope.Remove("path");
+            else if (path.StartsWith(prefix + "/", StringComparison.Ordinal)) scope["path"] = path[(prefix.Length + 1)..];
+            else return null;
         }
-        return false;
+        var sources = local["source_sha256"]!.AsObject();
+        if (!sources.All(p => p.Key.StartsWith(prefix + "/", StringComparison.Ordinal))) return null;
+        local["source_sha256"] = new JsonObject(sources.Select(p => KeyValuePair.Create(p.Key[(prefix.Length + 1)..], Copy(p.Value))));
+        return local;
+    }
+
+    private sealed record WorkKnowledge(JsonObject[] Items, JsonObject? Sharing)
+    {
+        internal static readonly WorkKnowledge Empty = new([], null);
+
+        internal static WorkKnowledge Load(string root, string? store, JsonObject cache, string input)
+        {
+            if (store == null || !File.Exists(store)) return Empty;
+            CheckStore(root, store);
+            using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = store, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+            db.Open();
+            using var tx = db.BeginTransaction(deferred: true);
+            using var cmd = db.CreateCommand();
+            cmd.Transaction = tx;
+            if (!HasMemoryTable(cmd, "review_knowledge") && !HasMemoryTable(cmd, "review_sharing")) return Empty;
+            var snapshot = CaptureSources(root, cache, input);
+            var sharing = SharingBinding(cmd, snapshot.Repository);
+            var listed = ListKnowledge(cmd, snapshot, null, false, sharing);
+            return new(Objects(listed["items"]).Where(i => Flag(i["applicable_to_current_source"])).Select(i => i["sharing"] == null ?
+                i["revision"]!.AsObject() : LocalizeKnowledge(i["revision"]!.AsObject(), Str(snapshot.Repository["path_prefix"]))!).ToArray(), sharing);
+        }
+
+        internal IEnumerable<string> Premises(JsonNode identity) => Items.Where(i => Str(i["author"]) != "mehscan:review" && KnowledgeApplies(i["scope"]!.AsObject(), identity))
+            .Select(i => Str(i["revision_id"])!);
+
+        internal JsonObject? Context(JsonNode payload, JsonObject binding)
+        {
+            var ids = Words(payload, "review_ids").ToArray();
+            bool full = ids.Length == 0 || ids.SequenceEqual(Words(payload, "planned_review_ids"));
+            var items = new JsonArray();
+            var links = new SortedDictionary<string, JsonArray>(ChangedSnapshot.PathOrder);
+            int auto = 0, omitted = 0;
+            foreach (var item in Items)
+            {
+                var scope = item["scope"]!.AsObject();
+                var matches = ids.Where(id => binding["subjects"]![id] is {} subject && KnowledgeApplies(scope, subject)).ToArray();
+                if (matches.Length == 0 && !(full && scope["subject_key"] == null)) continue;
+                if (Str(item["author"]) == "mehscan:review" && ++auto > 32) { omitted++; continue; }
+                items.Add(Copy(item));
+                foreach (string id in matches)
+                {
+                    if (!links.TryGetValue(id, out var list)) links[id] = list = [];
+                    list.Add(Copy(item["revision_id"]));
+                }
+            }
+            if (items.Count == 0 && Sharing == null) return null;
+            var context = new JsonObject { ["items"] = items, ["by_review"] = new JsonObject(links.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)p.Value))) };
+            if (omitted > 0) context["omitted_source_links"] = omitted;
+            if (Sharing != null) context["sharing"] = Copy(Sharing);
+            Require(System.Text.Encoding.UTF8.GetByteCount(WireJson(context)) <= 256 * 1024, "Applicable knowledge exceeds 256 KiB");
+            return context;
+        }
     }
 
     private static bool UsableKnowledge(JsonObject revision, LocalSnapshot snapshot, ulong now)

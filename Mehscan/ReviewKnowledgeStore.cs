@@ -139,20 +139,8 @@ internal static partial class ReviewBundles
             while (rows.Read())
             {
                 var revision = JsonNode.Parse(rows.GetString(0))!.AsObject();
-                bool usable = UsableKnowledge(revision, snapshot, now);
-                if (shared && Str(snapshot.Repository["path_prefix"])?.TrimEnd('/') is { Length: > 0 } prefix)
-                {
-                    var local = revision.DeepClone().AsObject();
-                    string? path = Str(local["scope"]!["path"]);
-                    var sources = local["source_sha256"]!.AsObject();
-                    usable = (path == null || path == prefix || path.StartsWith(prefix + "/", StringComparison.Ordinal) || prefix.StartsWith(path + "/", StringComparison.Ordinal)) &&
-                        sources.All(p => p.Key.StartsWith(prefix + "/", StringComparison.Ordinal));
-                    if (usable)
-                    {
-                        local["source_sha256"] = new JsonObject(sources.Select(p => KeyValuePair.Create(p.Key[(prefix.Length + 1)..], Copy(p.Value))));
-                        usable = UsableKnowledge(local, snapshot, now);
-                    }
-                }
+                var localized = shared ? LocalizeKnowledge(revision, Str(snapshot.Repository["path_prefix"])) : revision;
+                bool usable = localized != null && UsableKnowledge(localized, snapshot, now);
                 var entry = new JsonObject { ["applicable_to_current_source"] = usable, ["revision"] = revision };
                 if (shared) entry["sharing"] = Copy(sharing);
                 items.Add((JsonNode)entry);

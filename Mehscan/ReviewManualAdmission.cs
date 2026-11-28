@@ -14,11 +14,12 @@ internal static partial class ReviewBundles
         void Supply(string option, string field) => Require(options.TryAdd(option, Str(project[field])!), $"Project run already supplies {option}");
         Supply("--store", "state_store");
         Supply("--stream", "stream");
-        Supply("--inventory", "inventory");
-        if (command is not ("state-status" or "state-history")) Supply("--source-root", "source_root");
+        if (command == "state-release") Supply("--repository-key", "repository_key");
+        else Supply("--inventory", "inventory");
+        if (command is not ("state-status" or "state-history" or "state-release")) Supply("--source-root", "source_root");
         if (command == "state-end" && options.TryGetValue("--repository-key", out var key))
             Require(key == Str(project["repository_key"]), "Repository key differs from project run");
-        if (command is "state-plan" or "state-record" or "state-end")
+        if (command is "state-plan" or "state-record" or "state-end" or "state-work" or "state-allocate")
         {
             if (Str(project["memory"]?["reason"]) == "temporary_mode")
                 Require(options.TryAdd("--memory-mode", "temporary"), "Project run already supplies the memory mode");
@@ -74,8 +75,9 @@ internal static partial class ReviewBundles
             return Convert.ToHexStringLower(SHA256.HashData(input));
         }
 
-        internal void Seal(JsonObject project, ulong generation, JsonObject report)
+        internal void Seal(JsonObject project, ulong generation, JsonObject report, JsonObject? work)
         {
+            if (work != null) File.WriteAllText(Path.Combine(directory, "work.json"), WireJson(work, pretty: true));
             string findings = Path.Combine(directory, "findings.json");
             File.WriteAllText(findings, WireJson(report, pretty: true));
             project["admitted_report"] = new JsonObject { ["generation"] = generation, ["findings_sha256"] = FileHash(findings) };

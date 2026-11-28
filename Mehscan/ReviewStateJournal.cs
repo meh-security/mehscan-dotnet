@@ -67,7 +67,7 @@ internal static partial class ReviewBundles
         }
         else
         {
-            Require(WireJson(prior["command"]!) == WireJson(command), "Operation key belongs to a different command");
+            Require(JsonNode.DeepEquals(prior["command"], command), "Operation key belongs to a different command");
             sequence = Num(prior["sequence"])!.Value;
             resultNode = prior["result"]!.AsObject();
         }

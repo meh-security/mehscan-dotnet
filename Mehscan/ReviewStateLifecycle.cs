@@ -17,6 +17,7 @@ internal static partial class ReviewBundles
             internal string Status = "running";
             internal readonly JsonArray Plans = [];
             internal string? ReportDigest;
+            internal readonly Dictionary<string, string[]> Premises = new(StringComparer.Ordinal);
             internal ulong ClosedAt;
             internal readonly SortedSet<string> Admissions = new(StringComparer.Ordinal);
             internal JsonObject History() => new() { ["generation"] = Generation, ["attempt_id"] = Id, ["snapshot_id"] = Snapshot,
@@ -26,6 +27,9 @@ internal static partial class ReviewBundles
         {
             internal readonly string Repository = repository, Name = name;
             internal readonly List<Attempt> Attempts = [];
+            internal JsonNode? Sharing;
+            internal readonly SortedDictionary<string, JsonObject> Pending = new(StringComparer.Ordinal), Facts = new(StringComparer.Ordinal), Assignments = new(StringComparer.Ordinal);
+            internal readonly Dictionary<string, SortedSet<string>> FactReviews = new(StringComparer.Ordinal);
             internal Attempt Current => Attempts[^1];
             internal readonly Dictionary<string, SortedSet<string>> Heads = new(StringComparer.Ordinal);
             internal readonly JsonObject Decisions = [], Lineage = [], Provenance = [];
@@ -53,6 +57,11 @@ internal static partial class ReviewBundles
                 "plan" => ["kind","key","generation","owner","expected_plan_id","plan","work_package"],
                 "claim" => ["kind","repository_key","stream","binding","attempt_id","expected_generation","retry","audit_parent","continuation_policy","routed_source_generation"],
                 "record" => ["kind","key","generation","owner","records","supersessions","provenance","work_package","assignment"],
+                "allocate" => ["kind","key","generation","owner","assignment","worker","reserve_calls","work_package"],
+                "release" => ["kind","key","generation","owner","assignment"],
+                "pending" => ["kind","key","generation","owner","inventory_input_fingerprint","draft"],
+                "pending_batch" => ["kind","key","generation","owner","inventory_input_fingerprint","drafts"],
+                "fact" => ["kind","key","generation","owner","inventory_input_fingerprint","question_id","answer","evidence"],
                 "end" => ["kind","key","generation","owner","status","inventory_input_fingerprint","findings_sha256"],
                 _ => throw new InvalidDataException($"Unsupported journal operation {kind}")
             };
@@ -63,7 +72,9 @@ internal static partial class ReviewBundles
             var current = stream.Current;
             Require(current.Status == "running" && current.Generation == Number(cmd, "generation") && current.Owner == String(cmd, "owner"),
                 "A stale generation, wrong owner or terminal attempt cannot update state");
-            if (kind == "plan") return Plan(cmd, current);
+            if (kind == "plan") return Plan(cmd, stream);
+            if (kind is "allocate" or "release") return AssignmentCommand(stream, cmd);
+            if (kind is "pending" or "pending_batch" or "fact") return AddPending(stream, cmd);
             if (kind == "record") return Record(cmd, stream);
             string status = String(cmd, "status");
             Require(status is "finished" or "cancelled" or "incomplete", "Invalid terminal review state");
@@ -99,12 +110,13 @@ internal static partial class ReviewBundles
 
         private static JsonObject Record(JsonObject cmd, StreamState stream)
         {
-            Require(cmd["work_package"] == null && cmd["assignment"] == null, "Assigned reviews require the corresponding work package");
             Require(cmd["records"] is JsonArray decisions && decisions.All(item => item is JsonObject) &&
                 cmd["supersessions"] is JsonArray links && links.All(item => item is JsonObject) && cmd["provenance"] is JsonObject, "Invalid record command");
             var attempt = stream.Current;
             var binding = attempt.Binding;
-            Require(attempt.Plans.Count == 0 || attempt.Plans[^1]!["plan"]!["runtime"] == null, "Runtime-bound review requires its exact work package");
+            if (cmd["work_package"] != null) ValidatePackage(stream, cmd);
+            else CheckSharing(stream, null);
+            Require(cmd["work_package"] != null || attempt.Plans.Count == 0 || attempt.Plans[^1]!["plan"]!["runtime"] == null, "Runtime-bound review requires its exact work package");
             var incoming = new SortedDictionary<string, JsonObject>(StringComparer.Ordinal);
             foreach (var record in Objects(cmd["records"]))
             {
@@ -113,6 +125,7 @@ internal static partial class ReviewBundles
                     record["identity"] != null && JsonNode.DeepEquals(record["identity"], binding["subjects"]?[review]), "Decision differs from the active source or inventory");
                 Require(incoming.TryAdd(id, record) && (stream.Decisions[id] == null || JsonNode.DeepEquals(stream.Decisions[id], record)), "Conflicting or duplicate immutable decision");
             }
+            var assignment = CompleteAssignment(stream, cmd);
             var replaced = new HashSet<string>(StringComparer.Ordinal);
             foreach (var link in Objects(cmd["supersessions"]))
             {
@@ -140,7 +153,34 @@ internal static partial class ReviewBundles
             }
             string generation = attempt.Generation.ToString(CultureInfo.InvariantCulture);
             stream.Provenance[generation] ??= new JsonArray();
-            stream.Provenance[generation]!.AsArray().Add(Copy(cmd["provenance"]));
+            var provenance = Object(cmd, "provenance").DeepClone().AsObject();
+            if (cmd["work_package"]?["payload"] is {} payload)
+            {
+                var context = payload["knowledge"];
+                var revisions = new SortedDictionary<string, JsonNode?>(ChangedSnapshot.PathOrder);
+                if (context?["sharing"] is {} sharing)
+                {
+                    stream.Sharing = Copy(sharing);
+                    provenance["sharing"] = Copy(sharing);
+                }
+                foreach (var (decision, record) in incoming)
+                {
+                    string review = String(record["response"]!, "review_id");
+                    attempt.Premises[decision] = PackagePremises(context, review);
+                    if (context?["by_review"]?[review] is JsonArray { Count: > 0 } knowledgeLinks) revisions[review] = Copy(knowledgeLinks);
+                    foreach (var fact in Objects(payload["evidence_updates"]))
+                    {
+                        var origin = stream.Pending[String(fact, "question_id")]["origin"]!;
+                        if (Str(origin["decision_id"]) is not {} prior || Str(stream.Decisions[prior]!["response"]!["review_id"]) != review) continue;
+                        string id = String(fact, "fact_id");
+                        if (!stream.FactReviews.TryGetValue(id, out var reviews)) stream.FactReviews[id] = reviews = new(StringComparer.Ordinal);
+                        reviews.Add(decision);
+                    }
+                }
+                if (revisions.Count > 0) provenance["knowledge_revisions"] = new JsonObject(revisions);
+            }
+            if (assignment != null) provenance["assignment"] = assignment;
+            stream.Provenance[generation]!.AsArray().Add((JsonNode)provenance);
             return new() { ["status"] = "recorded", ["generation"] = attempt.Generation, ["decision_ids"] = ScanReport.Strings(incoming.Keys) };
         }
 
@@ -161,7 +201,7 @@ internal static partial class ReviewBundles
                 "Memory admission does not match the current generation and inventory");
             Require(attempt.Status is "finished" or "incomplete", "Memory retention requires a finished or incomplete attempt");
             return new() { ["generation"] = generation, ["attempt"] = attempt.Id, ["status"] = attempt.Status, ["records"] = CurrentRecords(key, true),
-                ["close_sequence"] = attempt.ClosedAt, ["findings_sha256"] = attempt.ReportDigest };
+                ["sharing"] = Copy(stream.Sharing), ["close_sequence"] = attempt.ClosedAt, ["findings_sha256"] = attempt.ReportDigest };
         }
 
         internal JsonObject View(string key, bool history)
@@ -185,8 +225,9 @@ internal static partial class ReviewBundles
                 ["subjects"] = MapObjects(subjects.Values), ["historical_only_subjects"] = MapObjects(stream.Heads.Where(p => !subjects.ContainsKey(p.Key)).OrderBy(p => p.Key, StringComparer.Ordinal)
                     .Select(p => new JsonObject { ["state_subject_key"] = p.Key, ["decision_ids"] = ScanReport.Strings(p.Value) })), ["alert_disposition"] = "not_established",
                 ["completion"] = new JsonObject { ["status"] = "not_planned", ["review_work_complete"] = false, ["accounting_complete"] = false, ["security_resolution"] = "not_established" },
-                ["pending_questions"] = new JsonArray() };
+                ["pending_questions"] = PendingView(stream) };
             if (current.Plans.Count > 0) result["completion"] = CompletionView(current.Plans[^1]!, current.Binding, subjects);
+            if (stream.Assignments.Count > 0) result["assignments"] = AssignmentView(stream, history);
             if (history)
             {
                 result["attempts"] = MapObjects(stream.Attempts.Select(a => a.History()));
@@ -195,7 +236,9 @@ internal static partial class ReviewBundles
                 result["admission_provenance"] = Copy(stream.Provenance);
                 result["completion_plans"] = new JsonObject(stream.Attempts.Where(a => a.Plans.Count > 0).Select(a =>
                     KeyValuePair.Create(a.Generation.ToString(CultureInfo.InvariantCulture), Copy(a.Plans))));
-                foreach (string field in new[] { "pending_history", "fact_history", "fact_review_admissions" }) result[field] = new JsonObject();
+                result["pending_history"] = new JsonObject(stream.Pending.Select(p => KeyValuePair.Create(p.Key, Copy(p.Value))));
+                result["fact_history"] = new JsonObject(stream.Facts.Select(p => KeyValuePair.Create(p.Key, Copy(p.Value))));
+                result["fact_review_admissions"] = new JsonObject(stream.FactReviews.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)JsonStrings(p.Value))));
             }
             return result;
         }

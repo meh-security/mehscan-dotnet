@@ -85,6 +85,12 @@ Save the template as a JSON file and submit it with `mehscan state plan --projec
 
 To bind a plan to a reviewer package, add `--skill-root DIR`. The runtime contract records its content hash, worker protocol and research limits. It accepts optional primary and expert provider contracts. Use `mehscan state runtime-template --skill-root DIR` to inspect this contract independently. Native AOT records the SHA-256 of the running executable. Framework-dependent builds bind the managed scanner and its analysis dependencies. A runtime-bound plan identifies the build that prepared it.
 
+Export reviewer work with `mehscan state work --project-run FILE --claim CLAIM`. Save its JSON and pass it to `state record --work-package FILE` or to a plan replacement. The package binds the review IDs, parent decisions, source, plan, pending evidence and applicable knowledge. Use `--review-ids ID,ID` to select a subset. For a runtime-bound plan, supply the same skill and provider contract when requesting and recording work.
+
+For multiple reviewers, reserve a package with `state allocate --project-run FILE --claim CLAIM --work-package FILE --worker LABEL --operation-key KEY`. Pass the returned assignment ID and original package to `state record`. Use `state release` to make unfinished work available again. Tiered review accepts a `--review-execution FILE` receipt with its source-bound assessment files.
+
+Record an open question with `state pending` or a group with `state pending-batch`. Pass `--input FILE` to identify the explicit check on a pending decision or changed path. Use `state fact` to attach an answer and current-source line references. Then `state work --resume-only true` returns decision reviews with fresh evidence. Recording a response updates the review history.
+
 `mehscan memory location --source-root ROOT --inventory DIR` prints the local journal and database paths. `mehscan memory snapshot --source-root ROOT --inventory DIR` captures the source fingerprint and file hashes. Pass a previous snapshot ID with `--base ID` to list added, modified and removed files. Both the .NET and v0.19.0 CLIs can update the same local database.
 
 A manual review stream can span several CLI invocations. Start with the inventory and repository key used to create the review bundles. Keep the journal outside the source root. The claim receipt supplies the owner token and generation for recording and closing the attempt.

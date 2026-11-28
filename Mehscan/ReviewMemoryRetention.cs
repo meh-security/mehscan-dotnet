@@ -18,7 +18,7 @@ internal static partial class ReviewBundles
     private static JsonObject RetainDecisions(SqliteCommand cmd, LocalSnapshot snapshot, string stream, JsonObject admission)
     {
         var records = Objects(admission["records"]).ToArray();
-        Require(SharingBinding(cmd, snapshot.Repository) == null || records.Length == 0, "Local retention requires the same sharing audience as native admission");
+        Require(JsonNode.DeepEquals(SharingBinding(cmd, snapshot.Repository), admission["sharing"]) || records.Length == 0 && admission["sharing"] == null, "Local retention requires the same sharing audience as native admission");
         string batch = RetainedBatchId(snapshot, stream, admission);
         bool created = Execute(cmd, "INSERT INTO assessment_batches VALUES ($p0,$p1,$p2,$p3,$p4,$p5,$p6) ON CONFLICT(id) DO NOTHING",
             batch, snapshot.Id, snapshot.Inventory, stream, IntegerText(admission["generation"]), Str(admission["attempt"]), Str(admission["status"])) > 0;

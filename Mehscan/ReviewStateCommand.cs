@@ -25,7 +25,7 @@ internal static partial class ReviewBundles
             throw new ArgumentException("Persistent retention requires a source root and inventory");
         if (root != null) { root = BoundRoot(root); ProjectReceipt.Outside(root, store); }
         JsonObject? cache = null, binding = null;
-        if (command is "state-claim" or "state-record" or "state-plan")
+        if (command is "state-claim" or "state-record" or "state-plan" or "state-work" or "state-allocate" or "state-pending" or "state-pending-batch" or "state-fact")
         {
             inventory = Need("--inventory");
             root ??= BoundRoot(Need("--source-root"));
@@ -55,19 +55,76 @@ internal static partial class ReviewBundles
         if (command is "state-history" or "state-status") return Journal(store, key, command == "state-history");
         if (options.TryGetValue("--claim", out var claim))
         {
-            Require(root != null && (command == "state-end" || project != null) && !options.ContainsKey("--owner") && !options.ContainsKey("--generation"),
+            Require((root != null && command == "state-end" || project != null) && !options.ContainsKey("--owner") && !options.ContainsKey("--generation"),
                 "A private claim supplies the generation and owner for this project or source root");
-            ProjectReceipt.Outside(root!, Path.GetFullPath(claim));
+            ProjectReceipt.Outside(root ?? Str(project!["source_root"])!, Path.GetFullPath(claim));
             var receipt = Typed(Read(claim), "result", JsonValueKind.Object);
             Require(Text(receipt, "status") == "claimed" && Text(receipt, "stream_key") == key, "Private claim does not own this review stream");
             options.Add("--generation", Number(receipt, "generation").ToString(CultureInfo.InvariantCulture));
             options.Add("--owner", Text(receipt, "owner"));
         }
+        if (command == "state-work")
+        {
+            string[]? ids = options.TryGetValue("--review-ids", out var list) ? list.Length == 0 ? [] : list.Split(',') : null;
+            using var guard = temporary ? null : LockKnowledgeStore(root!, binding!["repository"]!, ref memory);
+            var work = Journal(store, key, false, project: state => state.Work(key, Count("--generation"), Need("--owner"), binding!, ids,
+                Switch("--resume-only"), options.GetValueOrDefault("--assignment"), Switch("--read-completed-assignment"),
+                WorkKnowledge.Load(root!, memory, cache!, Str(binding!["inventory_input_fingerprint"])!)));
+            ValidateLiveRuntime(work["payload"]!["runtime"], root!, options);
+            return work;
+        }
+        JsonObject? package = null;
+        if (options.TryGetValue("--work-package", out var workPath))
+        {
+            if (command == "state-allocate") ProjectReceipt.Outside(root!, Path.GetFullPath(workPath));
+            var work = Read(workPath);
+            ContractFields(work, "package_id", "payload");
+            package = new() { ["package_id"] = Text(work, "package_id"), ["payload"] = JsonObject.Create(Typed(work, "payload", JsonValueKind.Object)) };
+            if (command is "state-allocate" or "state-record") ValidateLiveRuntime(package["payload"]!["runtime"], root!, options);
+        }
+        JsonObject Owned(string kind) => new() { ["kind"] = kind, ["key"] = key, ["generation"] = Count("--generation"), ["owner"] = Need("--owner") };
         using var stage = project != null && command == "state-record" ? ManualAdmission.Stage(store, root!, Need("--run")) : null;
         JsonObject action;
         if (command == "state-claim")
             action = new() { ["kind"] = "claim", ["repository_key"] = repository, ["stream"] = name, ["binding"] = binding, ["attempt_id"] = Need("--attempt-id"),
                 ["expected_generation"] = Count("--expected-generation"), ["retry"] = Switch("--retry") };
+        else if (command == "state-release")
+        {
+            action = Owned("release");
+            action["assignment"] = Need("--assignment");
+        }
+        else if (command == "state-allocate")
+        {
+            Require(package != null && JsonNode.DeepEquals(package["payload"]!["inventory_input_fingerprint"], binding!["inventory_input_fingerprint"]), "Allocation requires a work package for this inventory");
+            string worker = Need("--worker");
+            ProjectReceipt.ValidateLabel(worker, "worker");
+            action = Owned("allocate");
+            action["assignment"] = IdentityHash("mehscanAssignment/v1", new JsonArray((JsonNode)key, Copy(action["generation"]), (JsonNode)Need("--operation-key")));
+            action["worker"] = worker;
+            action["reserve_calls"] = options.ContainsKey("--reserve-calls") ? Count("--reserve-calls") : null;
+        }
+        else if (command is "state-pending" or "state-pending-batch" or "state-fact")
+        {
+            action = Owned(command[6..].Replace('-', '_'));
+            action["inventory_input_fingerprint"] = Copy(binding!["inventory_input_fingerprint"]);
+            var input = Read(Need("--input"));
+            if (command == "state-fact")
+            {
+                ContractFields(input, "schema_version", "question_id", "answer", "evidence");
+                Require(Text(input, "schema_version") == "1", "Unsupported fact schema");
+                action["question_id"] = Text(input, "question_id");
+                action["answer"] = Text(input, "answer");
+                action["evidence"] = MapObjects(Array(input, "evidence").Select(e => MaterializeReference(root!, binding!, e)));
+                BoundProjectInventory(root!, inventory!, out var rechecked);
+                Require(rechecked == Str(binding["inventory_input_fingerprint"]), "Source or inventory changed while reading evidence");
+            }
+            else if (command == "state-pending-batch")
+            {
+                Require(input.ValueKind == JsonValueKind.Array && input.GetArrayLength() is >= 1 and <= 256, "Expected one to 256 pending questions");
+                action["drafts"] = MapObjects(input.EnumerateArray().Select(ReadPendingDraft));
+            }
+            else action["draft"] = ReadPendingDraft(input);
+        }
         else if (command == "state-plan")
         {
             var plan = MaterializePlan(root!, binding!, cache!, Read(Need("--input")));
@@ -83,7 +140,6 @@ internal static partial class ReviewBundles
             if (reviewer != null) ProjectReceipt.ValidateLabel(reviewer, "reviewer");
             var report = FindingReport(stage?.Run ?? Need("--run"), null, root, Switch("--allow-partial"), false, reviewer, InventoryRequestValidator(cache!, root!));
             report = FindingContract.ReadReview(JsonSerializer.SerializeToElement(report, OutputContext.Default.JsonObject), "FindingReport");
-            stage?.Seal(project!, Count("--generation"), report);
             var records = report["decision_records"]?.AsArray() ?? [];
             Require((ulong)records.Count == Num(report["summary"]!["reviewed"]), "State requires native decision records for every reviewed item");
             var links = new JsonArray();
@@ -100,9 +156,26 @@ internal static partial class ReviewBundles
             }
             action = new() { ["kind"] = "record", ["key"] = key, ["generation"] = Count("--generation"), ["owner"] = Need("--owner"),
                 ["records"] = Copy(records), ["supersessions"] = links, ["provenance"] = new JsonObject { ["tool"] = Copy(report["tool"]), ["triage"] = Copy(report["triage"]), ["impact_scope"] = Copy(report["scan"]!["impact_scope"]) } };
+            var provenance = action["provenance"]!.AsObject();
+            if (package != null)
+            {
+                var payload = package["payload"]!;
+                provenance["work_package_id"] = Copy(package["package_id"]);
+                if (payload["runtime"] is {} runtime)
+                {
+                    provenance["runtime"] = PlanRuntime(JsonSerializer.SerializeToElement(runtime.AsObject(), OutputContext.Default.JsonObject), Str(payload["policy"])!);
+                    if (runtime["orchestration"] != null)
+                        provenance["review_execution"] = ReviewExecution(Need("--review-execution"), package, records, stage?.Run ?? Need("--run"), root!);
+                }
+                provenance["evidence_update_ids"] = JsonStrings(Objects(payload["evidence_updates"]).Select(f => Str(f["fact_id"])!));
+            }
+            Require(!options.ContainsKey("--review-execution") || provenance["review_execution"] != null, "Execution receipt requires a tiered runtime");
+            stage?.Seal(project!, Count("--generation"), report, package);
         }
         else
             action = new() { ["kind"] = "end", ["key"] = key, ["generation"] = Count("--generation"), ["owner"] = Need("--owner"), ["status"] = Need("--status") };
+        if (package != null) action["work_package"] = package;
+        if (command == "state-record" && options.TryGetValue("--assignment", out var assignment)) action["assignment"] = assignment;
         var admitted = project?["admitted_report"];
         if (command == "state-end" && project != null && (admitted != null || claim != null))
         {
@@ -120,7 +193,7 @@ internal static partial class ReviewBundles
         Microsoft.Win32.SafeHandles.SafeFileHandle? knowledgeLock = null;
         try
         {
-            if (command == "state-record" && !temporary)
+            if ((command == "state-record" || package != null) && !temporary)
                 knowledgeLock = LockKnowledgeStore(root!, cache!["identity_catalog"]!["repository"]!, ref memory);
             else if (finish)
             {
@@ -133,16 +206,28 @@ internal static partial class ReviewBundles
             }
             void Validate(LocalReviewState state)
             {
-                if (knowledgeLock == null) return;
-                bool requiresPackage;
-                try
+                if (command == "state-end" && Str(action["status"]) == "finished")
                 {
-                    var records = finish ? state.CurrentRecords(key, false) : action["records"]!.AsArray();
-                    requiresPackage = RequiresWorkPackage(root!, memory!, cache!, finish ? InventoryFingerprint(cache!) : Str(binding!["inventory_input_fingerprint"])!, records);
+                    WorkKnowledge? selection = null;
+                    if (knowledgeLock != null)
+                    {
+                        try { selection = WorkKnowledge.Load(root!, memory, cache!, InventoryFingerprint(cache!)); }
+                        catch (Exception e) when (MemoryUnavailable(e)) { /* The state determines whether a memory binding is required. */ }
+                    }
+                    state.CheckCloseKnowledge(key, selection);
                 }
-                catch (Exception e) when (finish && MemoryUnavailable(e)) { return; }
-                catch (Microsoft.Data.Sqlite.SqliteException e) { throw new InvalidDataException($"Local knowledge database: {e.Message}", e); }
-                Require(!requiresPackage, "Review with applicable knowledge requires its exact work package");
+                else if (command == "state-record" || package != null)
+                {
+                    var selection = WorkKnowledge.Load(root!, memory, cache!, Str(binding!["inventory_input_fingerprint"])!);
+                    if (package != null)
+                    {
+                        var payload = package["payload"]!.AsObject();
+                        var context = selection.Context(payload, binding!);
+                        Require(JsonNode.DeepEquals(payload["knowledge"], context), "Applicable knowledge changed. Request fresh work.");
+                        if (context != null) payload["knowledge"] = context;
+                    }
+                    else Require(selection.Sharing == null && Objects(action["records"]).All(r => !selection.Premises(r["identity"]!).Any()), "Review with applicable knowledge requires its exact work package");
+                }
             }
             result = Journal(store, key, false, operation, action, Validate);
         }

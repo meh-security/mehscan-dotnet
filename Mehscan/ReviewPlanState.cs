@@ -6,15 +6,23 @@ internal static partial class ReviewBundles
 {
     private sealed partial class LocalReviewState
     {
-        private static JsonObject Plan(JsonObject cmd, Attempt attempt)
+        private static JsonObject Plan(JsonObject cmd, StreamState stream)
         {
-            Require(cmd["work_package"] == null, "Plan replacement requires validation of the supplied work package");
+            Require(Reserved(stream).Count == 0, "Release active assignments before replacing the plan");
+            if (cmd["work_package"] != null) ValidatePackage(stream, cmd);
+            var attempt = stream.Current;
             var plan = Object(cmd, "plan");
             ValidatePlan(attempt.Binding, plan);
             string? parent = attempt.Plans.Count == 0 ? null : Str(attempt.Plans[^1]!["plan_id"]);
             Require(parent == Str(cmd["expected_plan_id"]), "Completion plan changed. Supply the current parent plan ID.");
             string id = IdentityHash("mehscanCompletionPlan/v1", new JsonArray(Copy(cmd["key"]), Copy(cmd["generation"]), (JsonNode?)parent, Copy(plan)));
-            attempt.Plans.Add((JsonNode)new JsonObject { ["plan_id"] = id, ["parent_plan_id"] = parent, ["generation"] = attempt.Generation, ["plan"] = Copy(plan) });
+            var saved = new JsonObject { ["plan_id"] = id, ["parent_plan_id"] = parent, ["generation"] = attempt.Generation, ["plan"] = Copy(plan) };
+            if (cmd["work_package"] is {} package)
+            {
+                saved["work_package_id"] = Copy(package["package_id"]);
+                if (package["payload"]!["knowledge"]?["sharing"] is {} sharing) stream.Sharing = Copy(sharing);
+            }
+            attempt.Plans.Add((JsonNode)saved);
             return new() { ["status"] = "planned", ["generation"] = attempt.Generation, ["plan_id"] = id };
         }
 

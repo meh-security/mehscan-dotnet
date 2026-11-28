@@ -34,12 +34,7 @@ internal static partial class ReviewBundles
             ContractFields(change, "path", "status", "summary", "questions", "native_review_ids", "evidence");
             var artifacts = new JsonArray();
             foreach (var reference in Array(change, "evidence"))
-            {
-                ContractFields(reference, "side", "path", "start_line", "end_line");
-                var source = new JsonObject { ["side"] = Text(reference, "side"), ["path"] = Text(reference, "path"),
-                    ["start_line"] = Number(reference, "start_line"), ["end_line"] = Number(reference, "end_line") };
-                artifacts.Add((JsonNode)ReadPlanEvidence(root, binding, source));
-            }
+                artifacts.Add((JsonNode)MaterializeReference(root, binding, reference));
             changes.Add((JsonNode)new JsonObject { ["path"] = Text(change, "path"), ["status"] = Text(change, "status"), ["summary"] = Text(change, "summary"),
                 ["questions"] = JsonStrings(Strings(change, "questions")), ["native_review_ids"] = JsonStrings(Strings(change, "native_review_ids")), ["evidence"] = artifacts });
         }
@@ -57,6 +52,13 @@ internal static partial class ReviewBundles
         plan["native_coverage_limits"] = limits;
         ValidatePlan(binding, plan);
         return plan;
+    }
+
+    private static JsonObject MaterializeReference(string root, JsonObject binding, JsonElement reference)
+    {
+        ContractFields(reference, "side", "path", "start_line", "end_line");
+        return ReadPlanEvidence(root, binding, new JsonObject { ["side"] = Text(reference, "side"), ["path"] = Text(reference, "path"),
+            ["start_line"] = Number(reference, "start_line"), ["end_line"] = Number(reference, "end_line") });
     }
 
     private static void ValidateSourceReference(JsonNode source)

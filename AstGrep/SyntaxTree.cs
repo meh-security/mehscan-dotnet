@@ -93,6 +93,7 @@ public sealed class SyntaxTree
         managed = language switch
         {
             Language.Csharp => CSharpGrammar.Language,
+            Language.Java => JavaGrammar.Language,
             Language.Javascript => JavaScriptGrammar.Language,
             Language.Typescript => TypeScriptGrammar.Language,
             Language.Tsx => TsxGrammar.Language,
@@ -147,7 +148,6 @@ public sealed class SyntaxTree
             Handle = language switch
             {
                 Language.C => tree_sitter_c(), Language.Cpp => tree_sitter_cpp(),
-                Language.Java => tree_sitter_java(),
                 Language.Kotlin => tree_sitter_kotlin(),
                 Language.Python => tree_sitter_python(), Language.Php => tree_sitter_php(),
                 Language.Go => tree_sitter_go(), Language.Rust => tree_sitter_rust(),

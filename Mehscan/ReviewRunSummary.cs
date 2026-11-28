@@ -27,9 +27,13 @@ internal static partial class ReviewBundles
         return file;
     }
 
-    public static JsonObject Summary(string directory, string? responses, string? root, bool partial)
+    public static JsonObject Summary(string directory, string? responses, string? root, bool partial) =>
+        ReadRun(directory, responses, root, partial, null, out _);
+
+    private static JsonObject ReadRun(string directory, string? responses, string? root, bool partial,
+        Action<BoundRequest, JsonObject>? consume, out JsonObject manifest)
     {
-        var manifest = FindingContract.ReadReview(Read(Path.Combine(directory, "manifest.json")), "PathReviewBundleManifest");
+        manifest = FindingContract.ReadReview(Read(Path.Combine(directory, "manifest.json")), "PathReviewBundleManifest");
         JsonElement? binding = manifest["impact_scope"] is JsonObject scope ? ValidateRunBinding(directory, scope, root) : null;
         var entries = Objects(manifest["bundles"]).ToArray();
         string job = Str(manifest["job_fingerprint"])!;
@@ -65,6 +69,7 @@ internal static partial class ReviewBundles
             var set = FindingContract.ReadReview(raw, "PathReviewBundleResponseSet");
             var request = BindRequest(bundle);
             CheckAnswers(request, set, root);
+            consume?.Invoke(request, set);
             Require(hashes.TryAdd(Str(bundle["bundle_fingerprint"])!, ResponseFingerprint(set)), "Duplicate completed bundle");
             foreach (var result in Objects(set["results"]))
             {
@@ -76,9 +81,10 @@ internal static partial class ReviewBundles
         Require((ulong)answers.Count + (ulong)missing.Count == scheduled, "Review work accounting does not match the validated selection");
         var rows = answers.Values.ToArray();
         var groups = IssueGroups(rows);
-        var warnings = QualityWarnings(rows).Concat(Words(manifest, "scope").Where(s => s.StartsWith("Partial triage:", StringComparison.Ordinal))).ToList();
+        var warnings = QualityWarnings(rows).ToList();
         if (hashes.Count != entries.Length)
-            warnings.Add($"Partial triage: {hashes.Count}/{entries.Length} bundles and {rows.Length}/{scheduled} reviews completed; unreviewed bundles are excluded, not dismissed.");
+            (manifest["scope"] ??= new JsonArray()).AsArray().Add((JsonNode)$"Partial triage: {hashes.Count}/{entries.Length} bundles and {rows.Length}/{scheduled} reviews completed; unreviewed bundles are excluded, not dismissed.");
+        if (consume is null) warnings.AddRange(Words(manifest, "scope").Where(s => s.StartsWith("Partial triage:", StringComparison.Ordinal)));
         var hashRows = new JsonArray(hashes.Select(h => (JsonNode)new JsonArray((JsonNode)h.Key, (JsonNode)h.Value)).ToArray());
         var work = new JsonObject
         {

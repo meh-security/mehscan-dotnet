@@ -52,13 +52,16 @@ Run `review-bundle-list` to get a review ID for `review-card`. A card shows the 
 
 Inventory queries support filters for capability, CWE, path prefix, operand kind and contract. Group by `contract` to find shared evidence questions or by `implementation` to plan source reads. A ledger must match both inventory fingerprints and the entry count. The value queue omits completed entries and reopens deferred questions when their dependencies or related observations warrant another look.
 
-The response schema binds the fingerprint, result count, review IDs and selected anchors to the request. The diff checks each manifest against its request files, compares historical review payloads, and reports whether content, bundle membership, layout or the shared review contract changed. The migration plan tracks bundle generation and response adjudication.
+The response schema binds the fingerprint, result count, review IDs and selected anchors to the request. The diff checks each manifest against its request files, compares historical review payloads, and reports whether content, bundle membership, layout or the shared review contract changed. Use `investigate review-bundle-triage` to bind answers to their request, `review-bundle-finalize` to validate responses, and `review-bundle-summary` to inspect the verdicts and outstanding work in a run.
 
-## Exporting a closed review
+## Reporting reviewed findings
+
+Pass a review run directory to build findings from its manifest, requests and validated responses. Use `--allow-partial true` to export completed bundles while recording the outstanding reviews in the report scope.
 
 Given a v0.19.0 project close receipt, `report` reads `findings.json` beside the project run named in the receipt. It checks the attempt status, generation and SHA-256 digest before writing an export.
 
 ```sh
+mehscan report --run review-run --source-root . --format json --output findings.json
 mehscan report --close-receipt close-receipt.json --format markdown --output review.md
 mehscan report --close-receipt close-receipt.json --format json-sarif --sarif-category mehscan/triaged --sarif-run-id attempt-2 --output export.json
 ```
@@ -185,11 +188,11 @@ The reference is [meh-security/mehscan v0.19.0](https://github.com/meh-security/
 | Source navigation | Repository discovery, bounded reads and searches, portable locations and JSON query journals | Source, structural, outline, symbol, imports, enclosing-at, references, paths, native call sites, provenance and offline RustSec version checks |
 | Declarative detection | 432 rules across 50 YAML catalogs. 415 rules supply 2,219 structural patterns. The other 17 require captures from native analysis passes | Compiles the shipped patterns for the languages present and emits raw matches with semantic capture names |
 | Security evidence and candidate admission | Language-specific checks resolve APIs, operands, guards and configuration. Procedural passes add evidence. 51 relation contracts contribute to bounded security paths | C# evidence covers ASP.NET input and output, file operations, streaming uploads, standalone C# and EF model policies. Razor, Blazor and Web Forms templates produce output evidence. All 15 built-in Ruby rules emit scoped evidence and link direct Rails operands. Six C/C++ call rules and two local buffer validation rules emit scoped evidence. The reference provides additional semantic passes, paths, candidate JSON and candidate SARIF |
-| Review and reporting | Investigation bundles and identity, review state, Turso memory, project workflows, final reports, benchmark and evaluation commands | C# reads request IDs, emits response schemas and compares saved runs. Review execution, resumption and final reports remain in the reference CLI |
+| Review and reporting | Investigation bundles and identity, review state, Turso memory, project workflows, final reports, benchmark and evaluation commands | C# inspects saved inventories and bundles, validates responses, summarizes runs and exports triaged findings. Generating inventories and bundles from scans and managing project attempts remain in progress |
 
 ## Output and performance
 
-`scan --format matches` emits one entry per selected source file. Each raw match contains the rule ID, repository-relative location, and declared captures. Files with syntax or read failures carry an explicit status. Ruby receives `no_declarative_rules` in raw matches mode because its detectors are procedural. Use `--format evidence` for Ruby operations and Rails paths. A broad pattern such as a two-argument C call can match ordinary application functions. The C# evidence pass checks the callee and arity before emitting buffer-write observations. Use the Rust CLI for vulnerability candidates and triaged findings during migration.
+`scan --format matches` emits one entry per selected source file. Each raw match contains the rule ID, repository-relative location, and declared captures. Files with syntax or read failures carry an explicit status. Ruby receives `no_declarative_rules` in raw matches mode because its detectors are procedural. Use `--format evidence` for Ruby operations and Rails paths. A broad pattern such as a two-argument C call can match ordinary application functions. The C# evidence pass checks the callee and arity before emitting buffer-write observations. Use `report --run` for triaged findings from a saved bundle run.
 
 The managed matcher indexes a tree in depth-first order and works on UTF-8 byte spans. A scan shares compiled patterns between file workers, filters by required literal and syntax kind, and emits results in path order. Locations use byte offsets and one-based Unicode scalar columns. ASCII positions use byte distances directly. Non-ASCII files use indexed continuation-byte counts. Source-generated JSON serialization supports both JIT and Native AOT builds.
 

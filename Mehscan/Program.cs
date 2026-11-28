@@ -9,6 +9,8 @@ internal static class Program
     const string Help = """
         mehscan (.NET 11 port)
 
+        mehscan report --run DIR [--source-root ROOT] [--responses DIR] [--reviewer NAME] [--allow-partial true|false]
+                       [--include-dismissed true|false] [--format json|sarif|markdown|json-sarif] [--output FILE]
         mehscan report --close-receipt FILE [--format json|sarif|markdown|json-sarif] [--output FILE]
                        [--scope-label TEXT] [--project NAME] [--revision REF] [--sarif-category CATEGORY] [--sarif-run-id ID]
 
@@ -40,7 +42,7 @@ internal static class Program
         mehscan investigate review-bundle-diff --before DIR --after DIR
 
         Source queries accept --journal FILE.
-        scan --format evidence emits Ruby operations and direct Rails paths, C/C++ calls and validations, and per-file coverage.
+        scan --format evidence emits C#, Razor, Web Forms, Ruby and C/C++ observations, bounded paths and per-file coverage.
         """;
 
     static int Main(string[] args)

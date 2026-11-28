@@ -13,7 +13,7 @@ internal static partial class ClosedReport
         for (int i = 0; i < args.Length; i += 2)
         {
             string key = args[i];
-            if (key is not ("--close-receipt" or "--format" or "--output" or "--project" or "--revision" or "--scope-label" or "--sarif-category" or "--sarif-run-id"))
+            if (key is not ("--close-receipt" or "--format" or "--output" or "--project" or "--revision" or "--scope-label" or "--sarif-category" or "--sarif-run-id" or "--run" or "--responses" or "--source-root" or "--allow-partial" or "--reviewer" or "--include-dismissed"))
                 throw new ArgumentException($"Unexpected report argument {key}");
             if (i + 1 == args.Length || args[i + 1].StartsWith('-') || !options.TryAdd(key, args[i + 1])) throw new ArgumentException($"Missing or repeated report argument {key}");
         }
@@ -21,8 +21,23 @@ internal static partial class ClosedReport
         if (format is not ("json" or "json-sarif" or "sarif" or "markdown" or "md")) throw new ArgumentException($"Unsupported report format {format}");
         string? category = options.GetValueOrDefault("--sarif-category"), runId = options.GetValueOrDefault("--sarif-run-id");
         ValidateAutomation(category ?? "mehscan/triaged", runId);
-        string receipt = options.GetValueOrDefault("--close-receipt") ?? throw new ArgumentException("Expected --close-receipt FILE");
-        var report = ReadReceipt(receipt, format is "json" or "json-sarif");
+        JsonObject report;
+        if (options.TryGetValue("--close-receipt", out var receipt))
+        {
+            if (options.Keys.Any(key => key is "--run" or "--responses" or "--allow-partial" or "--source-root" or "--reviewer" or "--include-dismissed"))
+                throw new ArgumentException("Run options require --run DIR");
+            report = ReadReceipt(receipt, format is "json" or "json-sarif");
+        }
+        else
+        {
+            string directory = options.GetValueOrDefault("--run") ?? throw new ArgumentException("Expected --run DIR or --close-receipt FILE");
+            report = ReviewBundles.FindingReport(directory, options.GetValueOrDefault("--responses"), options.GetValueOrDefault("--source-root"),
+                BooleanOption("--allow-partial"), BooleanOption("--include-dismissed"), options.GetValueOrDefault("--reviewer"));
+        }
+        bool BooleanOption(string key) => options.GetValueOrDefault(key) switch
+        {
+            null or "false" => false, "true" => true, _ => throw new ArgumentException($"Expected true or false for {key}")
+        };
         var scan = report["scan"]!.AsObject();
         if (scan["sarif_automation"] is JsonObject recorded) ValidateAutomation(S(recorded, "category"), (string?)recorded["run_id"]);
         category ??= scan["impact_scope"] == null ? "mehscan/triaged" : "mehscan/triaged/changed";
@@ -99,7 +114,8 @@ internal static partial class ClosedReport
     }
 
     private static string S(JsonNode node, string key) => (string)node[key]!;
-    private static ulong N(JsonNode node, string key) => (ulong)node[key]!;
+    private static ulong N(JsonNode node, string key) =>
+        node[key] is JsonValue value && value.TryGetValue<int>(out int count) ? checked((ulong)count) : (ulong)node[key]!;
     private static IEnumerable<JsonNode> Items(JsonNode node, string key) =>
         node[key] is JsonArray a ? a.Select(x => x!) : [];
     private static IEnumerable<string> Strings(JsonNode node, string key) => Items(node, key).Select(x => x.GetValue<string>());

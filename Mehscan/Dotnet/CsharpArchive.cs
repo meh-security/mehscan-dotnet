@@ -42,22 +42,16 @@ internal sealed partial class CsharpDocument
             {
                 var sink = AddObservation(call, args[0], ZipExtract, "sink", "filesystem_write", "path", ["CWE-22"],
                     ["filesystem", "archive", "zip-extraction", "destination-path"], ArchiveEngine, "medium");
-                AddArchiveCapture(sink, "entry", receiver);
+                AddLiteralCapture(sink, "entry", receiver);
             }
             if (method == "StartsWith" && args.Length >= 2 && Compact(Text(args[1])) == "StringComparison.Ordinal" && IsRootedBoundary(call, receiver, args[0]))
             {
                 var item = AddObservation(call, receiver, ZipBoundary, "validation", "path_containment_check", "path", ["CWE-22"],
                     ["archive", "zip", "canonicalized", "component-boundary", "ordinal"], ArchiveEngine, "medium");
-                AddArchiveCapture(item, "base", args[0]);
+                AddLiteralCapture(item, "base", args[0]);
                 if (Usable(item)) pathChecks.Add((call, item));
             }
         }
-    }
-
-    private void AddArchiveCapture(DotnetEvidence item, string role, int node)
-    {
-        item.Captures!.Add(role, Capture(node));
-        item.Context.Literals!.Add(role, Literal(node));
     }
 
     private bool ArchiveReceiver(int site, int receiver, string canonical)

@@ -21,7 +21,7 @@ internal sealed partial class CsharpDocument
                     string[]? cwes = input.Capability switch
                     {
                         "external_input" when sink.Capability is "database_query" or "process_execution" or "dynamic_code_execution" or
-                            "deserialization" or "filesystem_read" or "filesystem_write" => sink.CweCandidates,
+                            "deserialization" or "xpath_query" or "filesystem_read" or "filesystem_write" => sink.CweCandidates,
                         "http_request_data" => sink.Capability is "html_output" ? ["CWE-79"] : sink.CweCandidates,
                         "uploaded_file_content" when sink.Capability is "file_upload" or "deserialization" => sink.CweCandidates,
                         "archive_entry_path" when sink.Capability == "filesystem_write" && sink.Captures?.GetValueOrDefault("path")?.Location.Start.ByteOffset == tree[target].Start => ["CWE-22"],
@@ -31,10 +31,10 @@ internal sealed partial class CsharpDocument
                     if (cwes == null || sink.Capability == "authentication") continue;
                     bool conditional = InControlFlow(node, scope) || InControlFlow(target, scope);
                     bool direct = tree[target].Start <= tree[node].Start && tree[node].End <= tree[target].End;
-                    var protections = sink.Capability == "html_output" ? encoders.Where(e => conditional ? EncoderAttached(e.Site, target) :
-                        tree[e.Site].Start <= tree[node].Start && tree[node].End <= tree[e.Site].End).Select(e => e.Evidence).ToArray() : [];
+                    var protections = sink.Capability is "html_output" or "ldap_query" ? encoders.Where(e => ProtectsOperand(sink, e.Evidence) && (conditional ? EncoderAttached(e.Site, target) :
+                        tree[e.Site].Start <= tree[node].Start && tree[node].End <= tree[e.Site].End)).Select(e => e.Evidence).ToArray() : [];
                     if (protections.Length == 0) protections = pathProtections;
-                    if (!conditional && (direct || protections != null && sink.Capability == "html_output") || conditional && direct && (input.Capability == "archive_entry_path" || sink.Capability is "file_upload" or "process_execution"))
+                    if (!conditional && (direct || protections != null && sink.Capability is "html_output" or "ldap_query") || conditional && direct && (input.Capability == "archive_entry_path" || sink.Capability is "file_upload" or "process_execution"))
                     {
                         AddInputPath(input, sink, [], protections: protections, cwes: cwes);
                         continue;

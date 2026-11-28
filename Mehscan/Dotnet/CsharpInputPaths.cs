@@ -36,7 +36,7 @@ internal sealed partial class CsharpDocument
             if (!Usable(input) || input.Location.End.ByteOffset > tree[target].Start) continue;
             string name = input.Captures!["parameter"].Text;
             if (!Identifier(name)) continue;
-            var protections = HtmlProtections(target, sink, input, name, conditional);
+            var protections = EncoderProtections(target, sink, input, name, conditional);
             if (!conditional && protections != null)
             {
                 AddInputPath(input, sink, [], false, protections);

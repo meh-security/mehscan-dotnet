@@ -97,7 +97,9 @@ ADO.NET and Dapper scans record command constructors, assignments to `CommandTex
 
 ZIP extraction analysis tracks archive entry names into destination paths and reports the guard used for rooted containment. It recognizes typed entries and entries iterated from a known archive, including archives opened through `ZipFile.OpenRead`. Canonicalization and ordinal prefix comparisons also produce separate evidence.
 
-ASP.NET Core scans record minimal API registrations, endpoint guards, middleware ordering, and cookie, token, CORS and proxy settings. For anonymous or antiforgery-exempt state-changing routes, the scanner links observed filesystem, database and other sensitive operations to the route.
+ASP.NET Core scans record minimal API registrations, endpoint guards, middleware ordering, and cookie, token, CORS and proxy settings. For anonymous or antiforgery-exempt state-changing routes, the scanner links observed filesystem, database and other sensitive operations to the route. Registered handlers also record request-selected state changes when the code persists a state field or calls a transition helper.
+
+Directory Services and XPath scans track filter, distinguished-name and expression operands. They distinguish LDAP filter encoding from distinguished-name encoding and record which encoder protects a query. Process scans also report arguments added individually through `ProcessStartInfo.ArgumentList`.
 
 EF model analysis also follows a request-selected key into a resource lookup, records owner or tenant comparisons in the query, and distinguishes whole-model writes from explicit field mapping. It checks reflected response-field names against sensitive properties declared on the model. An adjacent repeat lookup with the same receiver and stable scalar key links back to the original review.
 

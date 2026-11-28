@@ -58,12 +58,20 @@ internal sealed partial class CsharpDocument
             tags.AddRange(["review-origin:decision-critical", "review-language:csharp"]);
     }
 
-    private DotnetEvidence[]? HtmlProtections(int target, DotnetEvidence sink, DotnetEvidence input, string parameter, bool conditional)
+    private static bool ProtectsOperand(DotnetEvidence sink, DotnetEvidence control) => sink.Capability switch
     {
-        if (encoders.Count == 0 || sink.Capability != "html_output") return null;
+        "html_output" => control.Capability == "html_encoding",
+        "ldap_query" => control.Capability == (sink.Captures!.ContainsKey("filter") ? "ldap_filter_encoding" : "ldap_distinguished_name_encoding"),
+        _ => false
+    };
+
+    private DotnetEvidence[]? EncoderProtections(int target, DotnetEvidence sink, DotnetEvidence input, string parameter, bool conditional)
+    {
+        if (encoders.Count == 0 || sink.Capability is not ("html_output" or "ldap_query")) return null;
         List<DotnetEvidence>? matches = null;
         foreach (var (site, value, item) in encoders)
         {
+            if (!ProtectsOperand(sink, item)) continue;
             if (sink.EnclosingSymbol != null && item.EnclosingSymbol != null && sink.EnclosingSymbol != item.EnclosingSymbol) continue;
             bool matchesOperand = conditional
                 ? EncoderAttached(site, target)

@@ -136,6 +136,12 @@ internal sealed partial class CsharpDocument(SourceFile file, SourceText source,
         return item;
     }
 
+    private void AddLiteralCapture(DotnetEvidence item, string role, int node)
+    {
+        item.Captures!.Add(role, Capture(node));
+        item.Context.Literals!.Add(role, Literal(node));
+    }
+
     private IEnumerable<int> ArgumentValues(int call) =>
         Named(tree.Field(call, "arguments")).Select(n => Kind(n) == "argument" ? Named(n).LastOrDefault(n) : n);
 }

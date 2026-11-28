@@ -7,7 +7,7 @@ internal sealed record CsharpFileResult(EvidenceCoverage Coverage, List<DotnetEv
 internal static class CsharpScanner
 {
     public static readonly string[] RuleIds = [CsharpDocument.Controller, CsharpDocument.Minimal, CsharpDocument.Grpc,
-        CsharpDocument.Hub, CsharpDocument.Wcf, .. CsharpDocument.SerializerRuleIds, .. CsharpDocument.OutputRuleIds, .. CsharpDocument.LegacyRuleIds, .. CsharpDocument.FilesystemRuleIds, .. CsharpDocument.StandaloneRuleIds, .. CsharpDocument.EfSqlRuleIds, .. CsharpDocument.EfPolicyRuleIds, .. CsharpDocument.StreamingRuleIds, .. CsharpDocument.ProcessRuleIds, .. CsharpDocument.DatabaseRuleIds, .. CsharpDocument.ArchiveRuleIds, .. CsharpDocument.IdentityRuleIds, .. CsharpDocument.HttpPolicyRuleIds];
+        CsharpDocument.Hub, CsharpDocument.Wcf, .. CsharpDocument.SerializerRuleIds, .. CsharpDocument.OutputRuleIds, .. CsharpDocument.LegacyRuleIds, .. CsharpDocument.FilesystemRuleIds, .. CsharpDocument.StandaloneRuleIds, .. CsharpDocument.EfSqlRuleIds, .. CsharpDocument.EfPolicyRuleIds, .. CsharpDocument.StreamingRuleIds, .. CsharpDocument.ProcessRuleIds, .. CsharpDocument.DatabaseRuleIds, .. CsharpDocument.ArchiveRuleIds, .. CsharpDocument.IdentityRuleIds, .. CsharpDocument.HttpPolicyRuleIds, .. CsharpDocument.DirectoryRuleIds, CsharpDocument.StateTransition];
 
     public static CsharpFileResult[] Scan(SourceFile[] files, List<SourceFile> discovered, ImpactScope? scope, int jobs)
     {
@@ -81,9 +81,11 @@ internal static class CsharpScanner
                 document.CollectRpc(contracts);
                 document.CollectSerializers(projects);
                 document.CollectHttpPolicy();
+                document.CollectStateTransitions();
                 document.CollectIdentity();
                 document.CollectArchive();
                 document.CollectOutput();
+                document.CollectDirectoryQueries(fileImports);
                 document.CollectLegacyWeb();
                 document.CollectStreamingUploads();
                 document.CollectFilesystem(fileImports);

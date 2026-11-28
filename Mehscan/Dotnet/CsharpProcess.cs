@@ -5,13 +5,19 @@ namespace Mehscan;
 internal sealed partial class CsharpDocument
 {
     private const string ProcessStart = "csharp-process-start", ResolvedStart = "csharp-process-start-info",
-        LaunchApi = "System.Diagnostics.Process.Start";
-    public static readonly string[] ProcessRuleIds = [ProcessStart, ResolvedStart];
+        LaunchApi = "System.Diagnostics.Process.Start", ArgumentSeparation = "csharp-process-argument-separation";
+    public static readonly string[] ProcessRuleIds = [ProcessStart, ResolvedStart, ArgumentSeparation];
     private static readonly Lazy<List<RulePattern>> LaunchPatterns = new(() => RuleCatalog.Compile([Language.Csharp],
         name => name.Replace('\\', '/') == "rules/cwe-78/process-execution.yml", id => id == ProcessStart, includeSymbols: true)[Language.Csharp]);
 
+    private static readonly Lazy<List<RulePattern>> ArgumentPatterns = new(() => RuleCatalog.Compile([Language.Csharp],
+        name => name.Replace('\\', '/') == "rules/cwe-78/process-argument-separation.yml", id => id == ArgumentSeparation)[Language.Csharp]);
+
     public void CollectProcessLaunches(ImportScope project)
     {
+        if (tree.Source.IndexOf("ArgumentList"u8) >= 0)
+            foreach (var match in Scanner.Matches(tree, source, ArgumentPatterns.Value, true, null))
+                AddCatalogObservation(match);
         if (tree.Source.IndexOf("Start"u8) < 0) return;
         Dictionary<int, Dictionary<string, int>> matched = [];
         foreach (var hit in Scanner.Matches(tree, source, LaunchPatterns.Value, true, null))

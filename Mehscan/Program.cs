@@ -17,6 +17,10 @@ internal static class Program
         mehscan scan [ROOT] [--format text|matches|evidence|json|candidates|sarif-candidates] [--include-tests] [--jobs N]
                      [--changed-from REV | --files-from FILE] [--diff-mode full|impact|files]
                      [--target REV] [--merge-base]
+        mehscan investigate funnel [ROOT]
+        mehscan investigate evidence [ROOT] [--kind KIND] [--capability NAME] [--language LANG] [--path FILE] [--limit N]
+        mehscan investigate units [ROOT] [--kind KIND] [--capability NAME] [--language LANG] [--path FILE] [--limit N] [--context-lines N]
+        mehscan investigate enclosing [ROOT] --evidence-id ID
         mehscan investigate structural [ROOT] --language LANG --pattern PATTERN [--path FILE] [--limit N]
         mehscan investigate outline [ROOT] --path FILE
         mehscan investigate native-call-sites [ROOT] --callee NAME [--path FILE] [--limit N]
@@ -94,6 +98,10 @@ internal static class Program
             "rust-advisories" => ["--database", "--include-informational", "--output"],
             "provenance" => ["--inventory", "--path-prefix", "--limit"],
             "outline" => ["--path"],
+            "enclosing" => ["--evidence-id"],
+            "funnel" => [],
+            "evidence" => ["--kind", "--capability", "--language", "--path", "--limit"],
+            "units" => ["--kind", "--capability", "--language", "--path", "--limit", "--context-lines"],
             "enclosing-at" => ["--path", "--line"],
             "imports" or "paths" => ["--name", "--limit"],
             "references" => ["--symbol", "--path", "--path-prefix", "--limit", "--summary"],
@@ -101,7 +109,7 @@ internal static class Program
             "structural" => ["--path", "--pattern", "--limit", "--language"],
             _ => throw new ArgumentException("Unknown command. Run mehscan --help for supported commands")
         };
-        bool supportsJournal = !scan && command != "rust-advisories" && !command.StartsWith("review-", StringComparison.Ordinal);
+        bool supportsJournal = !scan && command is not ("rust-advisories" or "funnel") && !command.StartsWith("review-", StringComparison.Ordinal);
         for (int i = scan ? 1 : 2; i < args.Length; i++)
         {
             string arg = args[i];
@@ -223,6 +231,21 @@ internal static class Program
                 Console.WriteLine($"{result.Files.Sum(f => f.Matches.Count)} declarative pattern matches across {result.Files.Length} selected files");
             }
         }
+        else if (command is "units" or "evidence")
+        {
+            Emit(() =>
+            {
+                var filter = ScanInvestigation.Filter(options, options.TryGetValue("--language", out var lang) ? ParseLanguage(lang).ToString().ToLowerInvariant() : null);
+                var index = new ScanInvestigation(repo);
+                if (command == "evidence") return index.Evidence(filter, Number("--limit", 200));
+                int context = options.TryGetValue("--context-lines", out var value) ? int.TryParse(value, out int n) ? n : -1 : 20;
+                return index.Units(filter, Number("--limit", 25), context);
+            }, OutputContext.Default.JsonObject);
+        }
+        else if (command == "enclosing")
+            Emit(() => new ScanInvestigation(repo).EnclosingById(Required("--evidence-id")), OutputContext.Default.QueryEnclosing);
+        else if (command == "funnel")
+            Write(new ScanInvestigation(repo).Funnel(), OutputContext.Default.JsonObject);
         else if (command == "rust-advisories")
         {
             if (!bool.TryParse(options.GetValueOrDefault("--include-informational", "true"), out bool include))

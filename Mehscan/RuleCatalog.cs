@@ -13,9 +13,28 @@ internal static class RuleCatalog
     private static string[] Values(YamlMappingNode rule, string name) =>
         rule.Children.TryGetValue(name, out var list) ? ((YamlSequenceNode)list).Select(node => node.ToString()).ToArray() : [];
 
-    internal static readonly Lazy<Dictionary<string, (Language Language, string[] Cwes)>> Metadata = new(() =>
+    internal static readonly Lazy<Dictionary<string, (Language Language, string[] Cwes, string[] Guidance)>> Metadata = new(() =>
         ReadRules(null).ToDictionary(rule => rule["id"].ToString(), rule =>
-            (Enum.Parse<Language>(rule["language"].ToString(), true), Values(rule, "cwe")), StringComparer.Ordinal));
+            (Enum.Parse<Language>(rule["language"].ToString(), true), Values(rule, "cwe"), rule.Children.TryGetValue("ai", out var ai) ? Values((YamlMappingNode)ai, "investigate") : []), StringComparer.Ordinal));
+
+    // The relation catalog describes which source capabilities are eligible for each sink.
+    internal static readonly Lazy<Dictionary<string, HashSet<string>>> RelationSources = new(() =>
+    {
+        using var stream = typeof(RuleCatalog).Assembly.GetManifestResourceStream("security-paths.yml")!;
+        using var reader = new StreamReader(stream);
+        var yaml = new YamlStream();
+        yaml.Load(reader);
+        var result = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (YamlMappingNode relation in (YamlSequenceNode)yaml.Documents.Single().RootNode)
+        {
+            string sink = relation["sink"]["capability"].ToString();
+            var source = (YamlMappingNode)relation["source"];
+            if (!result.TryGetValue(sink, out var capabilities)) result.Add(sink, capabilities = new(StringComparer.Ordinal));
+            if (source.Children.TryGetValue("capability", out var single)) capabilities.Add(single.ToString());
+            capabilities.UnionWith(Values(source, "capabilities"));
+        }
+        return result;
+    });
 
     private static IEnumerable<YamlMappingNode> ReadRules(Func<string, bool>? acceptCatalog)
     {

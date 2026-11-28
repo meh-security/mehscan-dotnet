@@ -70,6 +70,8 @@ The default JSON export includes decision records for all verdicts. Markdown put
 
 ## C# and ASP.NET analysis
 
+Use `investigate evidence` to filter observations by kind, capability, language or exact path. `investigate enclosing --evidence-id ID` locates the enclosing C# symbol. `investigate units` packs nearby evidence, source and imports for a review, using bounded source windows for templates. `investigate funnel` measures compatible sources and sinks in the same symbol alongside actual linked paths.
+
 Use `investigate structural` and `investigate outline` on `.cs` files. The managed ast-grep matcher uses the checked-in C# tree-sitter grammar. The shipped C# catalog has 40 rules with 169 pattern alternatives. Use `scan --format matches` for their raw matches.
 
 ```sh

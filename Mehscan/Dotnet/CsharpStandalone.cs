@@ -115,7 +115,7 @@ internal sealed partial class CsharpDocument
                 case "object_creation_expression" when IsStart(n):
                     var args = Named(tree.Field(n, "arguments")).Take(2).ToArray();
                     for (int i = 0; i < args.Length; i++)
-                        if (ContainsInput(args[i])) Observe(n, args[i], i == 0, i == 1 && Shell(Text(args[0])));
+                        if (ContainsInput(args[i])) Observe(n, args[i], i == 0, i == 1 && ShellExecutable(Text(args[0]).Trim().TrimStart('@').Trim('"')));
                     break;
             }
         }
@@ -125,12 +125,6 @@ internal sealed partial class CsharpDocument
             if (n < 0) return false;
             int i = inputs.BinarySearch(n);
             return i >= 0 || ~i < inputs.Count && inputs[~i] < tree[n].Next;
-        }
-        static bool Shell(string expression)
-        {
-            string path = expression.Trim().TrimStart('@').Trim('"').Replace('\\', '/');
-            return path[(path.LastIndexOf('/') + 1)..].ToLowerInvariant() is "cmd" or "cmd.exe" or "powershell" or
-                "powershell.exe" or "pwsh" or "pwsh.exe" or "sh" or "bash" or "zsh";
         }
         void Observe(int node, int value, bool executable, bool shell)
         {

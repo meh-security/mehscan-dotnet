@@ -7,7 +7,7 @@ internal sealed record CsharpFileResult(EvidenceCoverage Coverage, List<DotnetEv
 internal static class CsharpScanner
 {
     public static readonly string[] RuleIds = [CsharpDocument.Controller, CsharpDocument.Minimal, CsharpDocument.Grpc,
-        CsharpDocument.Hub, CsharpDocument.Wcf, .. CsharpDocument.SerializerRuleIds, .. CsharpDocument.OutputRuleIds, .. CsharpDocument.LegacyRuleIds, .. CsharpDocument.FilesystemRuleIds, .. CsharpDocument.StandaloneRuleIds, .. CsharpDocument.EfSqlRuleIds, .. CsharpDocument.EfPolicyRuleIds, .. CsharpDocument.StreamingRuleIds];
+        CsharpDocument.Hub, CsharpDocument.Wcf, .. CsharpDocument.SerializerRuleIds, .. CsharpDocument.OutputRuleIds, .. CsharpDocument.LegacyRuleIds, .. CsharpDocument.FilesystemRuleIds, .. CsharpDocument.StandaloneRuleIds, .. CsharpDocument.EfSqlRuleIds, .. CsharpDocument.EfPolicyRuleIds, .. CsharpDocument.StreamingRuleIds, .. CsharpDocument.ProcessRuleIds];
 
     public static CsharpFileResult[] Scan(SourceFile[] files, List<SourceFile> discovered, ImpactScope? scope, int jobs)
     {
@@ -89,7 +89,9 @@ internal static class CsharpScanner
                     document.CollectEfSql(model);
                     document.CollectEfPolicy(model);
                 }
+                document.CollectProcessLaunches(fileImports);
                 document.CollectStandalone();
+                document.FilterInvalidSyntax();
                 document.LinkRequestValues();
                 if (changes?.GetValueOrDefault(path)?.ChangedLines is { Length: > 0 } lines)
                 {
@@ -105,7 +107,9 @@ internal static class CsharpScanner
                 document.Evidence.Sort((a, b) => a.Location.Start.ByteOffset != b.Location.Start.ByteOffset
                     ? a.Location.Start.ByteOffset.CompareTo(b.Location.Start.ByteOffset) : string.CompareOrdinal(a.RuleId, b.RuleId));
             }
-            results[i] = new(new(path, "csharp", "scanned", document.Evidence.Count, "ASP.NET HTTP and RPC parameter bindings, deserialization, response output, logging, classic ASP.NET, filesystem, standalone C# operations and EF model policies"), document.Evidence, document.Paths);
+            string detail = document.HasSyntaxErrors ? "parser produced ERROR or missing nodes; retained evidence outside invalid syntax ranges" :
+                "ASP.NET HTTP and RPC parameter bindings, deserialization, response output, logging, classic ASP.NET, filesystem, standalone C# operations and EF model policies";
+            results[i] = new(new(path, "csharp", document.HasSyntaxErrors ? "parse_failed" : "scanned", document.Evidence.Count, detail), document.Evidence, document.Paths);
             documents[i] = null;
         }
 
@@ -116,11 +120,6 @@ internal static class CsharpScanner
             catch (InvalidDataException e)
             {
                 results[i] = new(new(files[i].Relative, "csharp", "unreadable", 0, e.Message), [], []);
-                return null;
-            }
-            if (ParseErrors.HasUnsupported(tree))
-            {
-                results[i] = new(new(files[i].Relative, "csharp", "parse_failed", 0), [], []);
                 return null;
             }
             var document = new CsharpDocument(files[i], snapshot, tree);

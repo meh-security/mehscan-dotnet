@@ -62,10 +62,10 @@ internal sealed partial class CsharpDocument
         return [.. imports];
     }
 
-    private sealed record FileBindings(ImportScope Imports, HashSet<string> Types,
+    private sealed record ApiBindings(ImportScope Imports, HashSet<string> Types,
         Dictionary<string, List<(int Node, int Scope, bool Hoisted)>> Declarations);
 
-    private FileBindings IndexFileBindings(ImportScope project)
+    private ApiBindings IndexApiBindings(ImportScope project)
     {
         var directives = new List<string>();
         var types = new HashSet<string>(StringComparer.Ordinal);
@@ -92,6 +92,19 @@ internal sealed partial class CsharpDocument
         return new(new(directives, project), types, bindings);
     }
 
+    private ApiBindings? apiBindings;
+    private DotnetSymbol? OwnedSymbol(ImportScope project, int site, string observed, string canonical)
+    {
+        apiBindings ??= IndexApiBindings(project);
+        string name = observed.StartsWith("global::", StringComparison.Ordinal) ? observed[8..] : observed;
+        string head = name.Split('.', 2)[0];
+        if (ShadowsApi(head, site)) return null;
+        return apiBindings.Imports.Resolve(observed, canonical, apiBindings.Types.Contains(head));
+    }
+
+    private bool ShadowsApi(string head, int site) => apiBindings!.Declarations.TryGetValue(head, out var declarations) &&
+        declarations.Any(d => (d.Hoisted || d.Node < site) && d.Scope <= site && site < tree[d.Scope].Next);
+
     private static bool MayCallFileApi(ReadOnlySpan<byte> text) =>
         text.IndexOf("File"u8) >= 0 || text.IndexOf("Read"u8) >= 0 || text.IndexOf("Write"u8) >= 0 ||
         text.IndexOf("Open"u8) >= 0 || text.IndexOf("Delete"u8) >= 0 || text.IndexOf("Move"u8) >= 0 ||
@@ -108,18 +121,6 @@ internal sealed partial class CsharpDocument
             foreach (var (role, variable) in hit.Rule.Captures)
                 if (hit.Matcher.CaptureFirstNode(variable) is int operand) patternCaptures.Add(role, operand);
             raw.Add(hit.Node, (hit.Rule.Definition, patternCaptures));
-        }
-
-        FileBindings? symbols = null;
-        DotnetSymbol? Owned(int site, string observed, string canonical)
-        {
-            symbols ??= IndexFileBindings(project);
-            string name = observed.StartsWith("global::", StringComparison.Ordinal) ? observed[8..] : observed;
-            int dot = name.IndexOf('.');
-            string head = dot < 0 ? name : name[..dot];
-            if (symbols.Declarations.TryGetValue(head, out var declarations) &&
-                declarations.Any(d => (d.Hoisted || d.Node < site) && d.Scope <= site && site < tree[d.Scope].Next)) return null;
-            return symbols.Imports.Resolve(observed, canonical, symbols.Types.Contains(head));
         }
 
         foreach (int call in invocations)
@@ -141,7 +142,7 @@ internal sealed partial class CsharpDocument
                         ["filesystem", "path", verb, "destination"], "mehscan csharp-mainstream-summary 1", 1, "medium");
                 }
             }
-            if (method == "Open" && args.Length >= 2 && Owned(call, observed, "System.IO.File.Open") != null)
+            if (method == "Open" && args.Length >= 2 && OwnedSymbol(project, call, observed, "System.IO.File.Open") != null)
             {
                 AddOpen(call, observed, args);
                 continue;
@@ -150,7 +151,7 @@ internal sealed partial class CsharpDocument
             raw.TryGetValue(call, out var pattern);
             foreach (var (rule, signature) in FileMethods.Value[method])
             {
-                var symbol = Owned(call, observed, signature.Canonical);
+                var symbol = OwnedSymbol(project, call, observed, signature.Canonical);
                 if (symbol == null) continue;
                 bool matched = rule == pattern.Rule;
                 Dictionary<string, int> captures = matched ? pattern.Captures : signature.Captures.Where(p => p.Value < args.Length)
@@ -182,7 +183,7 @@ internal sealed partial class CsharpDocument
         foreach (int call in creations)
         {
             string type = Text(tree.Field(call, "type"));
-            if (Owned(call, type, "System.IO.FileStream") == null) continue;
+            if (OwnedSymbol(project, call, type, "System.IO.FileStream") == null) continue;
             int[] args = Named(tree.Field(call, "arguments")).ToArray();
             if (args.Length >= 2) AddOpen(call, type, args);
         }
@@ -193,10 +194,10 @@ internal sealed partial class CsharpDocument
             if (path < 0) path = Kind(args[0]) == "argument" ? Named(args[0]).LastOrDefault(args[0]) : args[0];
             string modeText = Text(mode);
             string label;
-            if (WriteModes.Any(m => Owned(site, modeText, "System.IO.FileMode." + m) != null)) label = "write";
-            else if (Owned(site, modeText, "System.IO.FileMode.Open") == null) label = "unresolved";
-            else if (access < 0 || Owned(site, Text(access), "System.IO.FileAccess.ReadWrite") != null || Owned(site, Text(access), "System.IO.FileAccess.Write") != null) label = "write";
-            else label = Owned(site, Text(access), "System.IO.FileAccess.Read") != null ? "read" : "unresolved";
+            if (WriteModes.Any(m => OwnedSymbol(project, site, modeText, "System.IO.FileMode." + m) != null)) label = "write";
+            else if (OwnedSymbol(project, site, modeText, "System.IO.FileMode.Open") == null) label = "unresolved";
+            else if (access < 0 || OwnedSymbol(project, site, Text(access), "System.IO.FileAccess.ReadWrite") != null || OwnedSymbol(project, site, Text(access), "System.IO.FileAccess.Write") != null) label = "write";
+            else label = OwnedSymbol(project, site, Text(access), "System.IO.FileAccess.Read") != null ? "read" : "unresolved";
             bool write = label == "write";
             string rule = observed.EndsWith("FileStream", StringComparison.Ordinal) ? "csharp-filestream-" + (write ? "write" : "read") : write ? FileWrite : FileRead;
             var captures = new Dictionary<string, int> { ["path"] = path };

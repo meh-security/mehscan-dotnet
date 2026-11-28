@@ -23,7 +23,7 @@ internal sealed partial class CsharpDocument
                     for (int child = Math.Max(n + 1, value); child < tree[n].Next; child++)
                     {
                         if (Kind(child) != "object_creation_expression" || !TypeIs(Text(tree.Field(child, "type")), MultipartReader)) continue;
-                        int stream = UploadArguments(child).Skip(1).FirstOrDefault(-1);
+                        int stream = ArgumentValues(child).Skip(1).FirstOrDefault(-1);
                         if (Compact(Text(stream)) is not ("Request.Body" or "HttpContext.Request.Body")) continue;
                         Bind(readers, Name(n), n);
                         break;
@@ -50,7 +50,7 @@ internal sealed partial class CsharpDocument
                     string method = Name(fn);
                     if (method == "TryParse" && multipart && TypeIs(Text(receiver), "Microsoft.Net.Http.Headers.ContentDispositionHeaderValue"))
                     {
-                        int[] args = [.. UploadArguments(n).Take(2)];
+                        int[] args = [.. ArgumentValues(n).Take(2)];
                         if (args.Length != 2 || Kind(args[0]) != "member_access_expression" || Name(args[0]) != "ContentDisposition" ||
                             !Prior(sections, Compact(Text(tree.Field(args[0], "expression"))), n)) break;
                         string output = Text(args[1]).Trim();
@@ -151,7 +151,4 @@ internal sealed partial class CsharpDocument
             item.Context.Literals!.Add(name, Literal(value));
         }
     }
-
-    private IEnumerable<int> UploadArguments(int call) =>
-        Named(tree.Field(call, "arguments")).Select(n => Kind(n) == "argument" ? Named(n).LastOrDefault(n) : n);
 }

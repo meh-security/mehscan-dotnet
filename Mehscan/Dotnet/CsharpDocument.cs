@@ -6,6 +6,22 @@ namespace Mehscan;
 internal sealed partial class CsharpDocument(SourceFile file, SourceText source, SyntaxTree tree)
 {
     public SourceFile File => file;
+    public bool HasSyntaxErrors => tree[0].HasError;
+
+    public void FilterInvalidSyntax()
+    {
+        if (!HasSyntaxErrors || Evidence.Count == 0) return;
+        List<(int Start, int End)> errors = [];
+        for (int n = 0; n < tree.Count; n++)
+            if (tree[n].Kind == ushort.MaxValue || tree[n].Missing) errors.Add((tree[n].Start, tree[n].End));
+        Evidence.RemoveAll(e => errors.Exists(r => r.Start < e.Location.End.ByteOffset &&
+            (r.Start == r.End ? e.Location.Start.ByteOffset <= r.Start : e.Location.Start.ByteOffset < r.End)));
+        var ids = Evidence.Select(e => e.Id).ToHashSet(StringComparer.Ordinal);
+        requestValues.RemoveAll(v => !ids.Contains(v.Item.Id));
+        requestTargets.RemoveAll(v => !ids.Contains(v.Sink.Id));
+        Paths.RemoveAll(p => p.Steps.Any(s => s.EvidenceId != null && !ids.Contains(s.EvidenceId)));
+    }
+
     public readonly List<DotnetEvidence> Evidence = [];
     private readonly List<int> methods = [], invocations = [], creations = [], contracts = [];
     private readonly HashSet<string> declaredTypes = new(StringComparer.Ordinal);
@@ -118,4 +134,7 @@ internal sealed partial class CsharpDocument(SourceFile file, SourceText source,
         if (kind == "sink" && rule != CookieIssue && Usable(item)) LinkInputParameters(operand, item);
         return item;
     }
+
+    private IEnumerable<int> ArgumentValues(int call) =>
+        Named(tree.Field(call, "arguments")).Select(n => Kind(n) == "argument" ? Named(n).LastOrDefault(n) : n);
 }

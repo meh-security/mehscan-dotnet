@@ -112,7 +112,7 @@ internal static class Program
             return 0;
         }
         catch (Exception e) when (e is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException
-            or JsonException or InsufficientExecutionStackException)
+            or JsonException or InsufficientExecutionStackException or Microsoft.Data.Sqlite.SqliteException)
         {
             Console.Error.WriteLine($"error: {e.Message}");
             return 2;

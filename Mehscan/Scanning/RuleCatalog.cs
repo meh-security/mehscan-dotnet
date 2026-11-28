@@ -1,5 +1,4 @@
 using AstGrep;
-using System.Reflection;
 using YamlDotNet.RepresentationModel;
 
 namespace Mehscan;
@@ -12,6 +11,14 @@ internal sealed record RuleGuidance(string Title, string Note, string[] Investig
 
 internal static class RuleCatalog
 {
+    private sealed record CatalogFile(string Name, Lazy<YamlMappingNode[]> Rules);
+
+    // The compiler, coverage and review guides read the same bundled rules.
+    // Cache each file independently so a filtered scan can still skip catalogs.
+    private static readonly Lazy<CatalogFile[]> CatalogFiles = new(() => typeof(RuleCatalog).Assembly.GetManifestResourceNames()
+        .Where(name => name.StartsWith("rules/", StringComparison.Ordinal)).Order(StringComparer.Ordinal)
+        .Select(name => new CatalogFile(name, new(() => LoadRules(name)))).ToArray());
+
     private static string[] Values(YamlMappingNode rule, string name) =>
         rule.Children.TryGetValue(name, out var list) ? ((YamlSequenceNode)list).Select(node => node.ToString()).ToArray() : [];
 
@@ -50,16 +57,20 @@ internal static class RuleCatalog
 
     private static IEnumerable<YamlMappingNode> ReadRules(Func<string, bool>? acceptCatalog)
     {
-        Assembly assembly = typeof(RuleCatalog).Assembly;
-        foreach (string name in assembly.GetManifestResourceNames().Where(n => n.StartsWith("rules/", StringComparison.Ordinal)).Order(StringComparer.Ordinal))
+        foreach (var catalog in CatalogFiles.Value)
         {
-            if (acceptCatalog != null && !acceptCatalog(name)) continue;
-            using var stream = assembly.GetManifestResourceStream(name)!;
-            using var reader = new StreamReader(stream);
-            var yaml = new YamlStream();
-            yaml.Load(reader);
-            foreach (YamlMappingNode rule in (YamlSequenceNode)yaml.Documents.Single().RootNode) yield return rule;
+            if (acceptCatalog != null && !acceptCatalog(catalog.Name)) continue;
+            foreach (var rule in catalog.Rules.Value) yield return rule;
         }
+    }
+
+    private static YamlMappingNode[] LoadRules(string name)
+    {
+        using var stream = typeof(RuleCatalog).Assembly.GetManifestResourceStream(name)!;
+        using var reader = new StreamReader(stream);
+        var yaml = new YamlStream();
+        yaml.Load(reader);
+        return ((YamlSequenceNode)yaml.Documents.Single().RootNode).Cast<YamlMappingNode>().ToArray();
     }
 
     public static Dictionary<Language, PatternSet<RulePattern>> Compile(HashSet<Language> requested, Func<string, bool>? acceptCatalog = null, Func<string, bool>? acceptRule = null, bool includeSymbols = false)

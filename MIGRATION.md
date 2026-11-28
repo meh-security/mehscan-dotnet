@@ -69,6 +69,12 @@ Release Native AOT generated and validated both policy plans across the 39 upstr
 
 A focused case exercised a confirmed JDBC path beside two calls that share an unresolved query initializer. Value selected the confirmed path. Comprehensive retained a separate review for each unresolved call and grouped them by the shared initializer and the exact method range. The bundle included the producer excerpt and retained each call identity. The AOT source plan, bundle manifest and sweep matched JIT byte for byte. A discovered Rust file with zero analyzed coverage had no effect on plan binding. All 158 Release tests passed.
 
+The Java SQL evaluator now closes the exact SQL-text operand when source proves it is fixed or selected from fixed alternatives. It resolves text blocks, stable locals, final fields, uniquely bound same-file helpers, and local string builders whose contents stay in scope. The scanner retains the operation and its proof in the evidence and inventory audit. Unknown helper returns, open dispatch and mutable or escaping builders stay reviewable.
+
+On the Apache Fineract provider module at `417d183`, Release Native AOT reduced deferred Java reviews from 317 to 188 and the full Comprehensive queue from 552 to 423. All 129 removals had a fixed-SQL operand proof. Value selected the same 235 review IDs, and all 678 evidence IDs remained present. Spring Petclinic at `d980667` still selected eight reviews under both policies. All 39 upstream fixture directories retained their Java review IDs. The focused cases and both application inventories matched between JIT and Native AOT. All 160 Release tests passed.
+
+Fineract scan medians were 1,097 ms at `33383ae` and 1,068 ms with fixed-SQL evaluation. Both were Release Native AOT builds with four scanner workers, a warm file cache, and seven alternating fresh-process scans per build.
+
 ## Shared investigation and publication
 
 Publication interoperability was checked against v0.19.0 on Linux x64 with a local Turso 0.8.4 server. Each CLI pushed reviews staged by the other. A refresh preserved offline changes while incorporating another writer’s publication. Checkpointed replicas retained their pending changes across later pulls. A dropped commit acknowledgement was reconciled against seven complete upstream publications, and a retry advanced the local watermark and cleared the pending count. The C# CLI also recovered an interrupted replica file replacement before reopening it to the reference CLI.

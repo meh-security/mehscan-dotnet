@@ -67,6 +67,9 @@ internal sealed partial class JavaDocument
         var range = tree[n];
         var captures = operands.Count > 0 ? operands.Where(p => p.Value >= 0).ToDictionary(p => p.Key, p => Capture(p.Value), StringComparer.Ordinal) : null;
         var facts = evaluate && captures is { Count: > 0 } ? captures.Keys.ToDictionary(role => role, role => Literal(operands[role]), StringComparer.Ordinal) : null;
+        if (facts != null && tags.Contains("dynamic-query-operand"))
+            foreach (string role in new[] { "query", "dynamic_operand" })
+                if (facts.GetValueOrDefault(role)?.Value is StringLiteral) facts[role] = Unknown;
         var id = engine == AstGrepEngine ? EvidenceId.For(Path, rule, range.Start, range.End) :
             string.Create(CultureInfo.InvariantCulture, $"{Path}:{range.Start}:{range.End}:{rule}");
         var item = new JavaEvidence(id, rule, kind, capability, Location(n), Enclosing(n), captures, cwes is { Length: > 0 } ? cwes : null, tags, confidence,

@@ -15,6 +15,7 @@ internal sealed partial class JavaDocument
     internal string Package { get; } = "";
     internal HashSet<string> DeclaredTypes { get; } = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<int>> nestedTypes = new(StringComparer.Ordinal);
+    private readonly HashSet<string> localTypeNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> imports = new(StringComparer.Ordinal);
     private readonly List<string> wildcardImports = [];
     private readonly HashSet<string> staticImports = new(StringComparer.Ordinal);
@@ -56,6 +57,15 @@ internal sealed partial class JavaDocument
                 case "formal_parameter" or "catch_formal_parameter" or "spread_parameter" or "enhanced_for_statement" or "resource":
                     Declare(n, Field(n, "type"), Kind(n) == "enhanced_for_statement" ? Field(n, "body") : Ancestor(n, k => MethodDeclaration(k) || k is "lambda_expression" or "catch_clause" or "try_with_resources_statement"));
                     break;
+                case "lambda_expression" when Field(n, "parameters") is int parameters && parameters >= 0:
+                    if (Kind(parameters) == "identifier") RecordSqlShadow(n, parameters);
+                    else if (Kind(parameters) == "inferred_parameters")
+                        foreach (int parameter in Named(parameters)) RecordSqlShadow(n, parameter);
+                    break;
+                case "instanceof_expression" or "type_pattern" or "record_pattern_component":
+                    RecordSqlShadow(n, Field(n, "name"));
+                    if (kind != "instanceof_expression") RecordSqlShadow(n, Named(n).LastOrDefault(-1));
+                    break;
                 case "variable_declarator":
                     int parent = tree[n].Parent;
                     bool field = Kind(parent) == "field_declaration";
@@ -71,6 +81,8 @@ internal sealed partial class JavaDocument
                         if (tree[n].Parent == 0) DeclaredTypes.Add(spelling);
                         else if (Ancestor(n, TypeDeclaration) is int container && container >= 0)
                         {
+                            if (Kind(tree[n].Parent) is not ("class_body" or "interface_body" or "enum_body_declarations" or "annotation_type_body"))
+                                localTypeNames.Add(spelling);
                             if (!nestedTypes.TryGetValue(spelling, out var owners)) nestedTypes.Add(spelling, owners = []);
                             owners.Add(container);
                         }

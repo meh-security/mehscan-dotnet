@@ -8,7 +8,7 @@ internal sealed partial class JavaDocument
     private const string NamedJdbcTemplate = "org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate";
     private const string NamedJdbcOperations = "org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations";
 
-    private OperandFact[]? AnnotateSql(int n, int query, Dictionary<string, int> operands, List<string> tags)
+    private OperandFact[]? AnnotateSql(int n, int query, Dictionary<string, int> operands, List<string> tags, bool singleSqlOperand = true)
     {
         if (Operation(n) is "prepareStatement" or "prepareCall" or "createQuery" or "createNativeQuery")
         {
@@ -19,8 +19,13 @@ internal sealed partial class JavaDocument
             else operands["query_execution"] = execution;
         }
         tags.Add("query-role:sql-text");
-        var fact = Literal(query);
-        if (fact.Value is StringLiteral) return null;
+        bool knownLiteral = Literal(query).Value is StringLiteral;
+        if (singleSqlOperand ? FixedSqlText(query) : knownLiteral)
+        {
+            if (knownLiteral) return null;
+            var capture = Capture(query);
+            return [new("query", "query_structure", capture.Location, capture.Text, [FixedSqlTextProof])];
+        }
         operands["dynamic_operand"] = query;
         tags.AddRange(["dynamic-query-operand", "review-origin:decision-critical", "query-operand:nonliteral", "dynamic-origin:unknown"]);
         tags.Add(OperandResearchTag);
@@ -101,7 +106,9 @@ internal sealed partial class JavaDocument
         var operands = new Dictionary<string, int> { ["query"] = args[0] };
         if (args.Length >= 2 && api == "named-jdbc") operands["parameters"] = args[1];
         var tags = new List<string> { "database", "java", api };
-        var operandFacts = AnnotateSql(n, args[0], operands, tags);
+        // The positional JDBC batch overload can take a separate SQL statement in each argument slot.
+        bool singleSqlOperand = api != "jdbc-template" || Operation(n) != "batchUpdate" || args.Length == 1;
+        var operandFacts = AnnotateSql(n, args[0], operands, tags, singleSqlOperand);
         string canonical = types.First(type => Instance(Receiver(n), type));
         Add(n, "java-typed-persistence-query", "sink", "database_query", operands, ["CWE-89"], [.. tags], "high",
             PersistenceEngine, Symbol(n, canonical, declaration: true), operandFacts: operandFacts);

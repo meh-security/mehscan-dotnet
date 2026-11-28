@@ -60,7 +60,7 @@ internal sealed partial class JavaDocument
 
     private JavaEvidence? Add(int n, string rule, string kind, string capability, Dictionary<string, int> operands, string[]? cwes,
         string[] tags, string confidence, string engine, ResolvedSymbol? symbol = null, int version = 1, bool evaluate = true,
-        string[]? related = null, ResourcePolicy? policy = null)
+        string[]? related = null, ResourcePolicy? policy = null, OperandFact[]? operandFacts = null)
     {
         if (!Valid(n)) return null;
         if (observations.TryGetValue((rule, n), out var existing)) return existing.Item;
@@ -70,7 +70,7 @@ internal sealed partial class JavaDocument
         var id = engine == AstGrepEngine ? EvidenceId.For(Path, rule, range.Start, range.End) :
             string.Create(CultureInfo.InvariantCulture, $"{Path}:{range.Start}:{range.End}:{rule}");
         var item = new JavaEvidence(id, rule, kind, capability, Location(n), Enclosing(n), captures, cwes is { Length: > 0 } ? cwes : null, tags, confidence,
-            new("ast", engine, version), new(false, Reach(n), Always, facts, ResourcePolicy: policy), symbol, related);
+            new("ast", engine, version), new(false, Reach(n), Always, facts, operandFacts, policy), symbol, related);
         observations.Add((rule, n), new(n, item, operands));
         return item;
     }

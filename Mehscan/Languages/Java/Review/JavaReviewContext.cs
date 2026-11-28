@@ -41,6 +41,10 @@ internal static partial class ReviewBundles
                 truncated |= JavaCaptureFact(facts, anchor, "repository_definition", "mehscan java-spring-data-resource-summary 1");
                 truncated |= JavaCaptureFact(facts, anchor, "selector_definition", "mehscan java-spring-data-resource-summary 1");
             }
+            if (Tagged(anchor, JavaDocument.OperandResearchTag) && Objects(anchor["context"]?["operand_facts"]).FirstOrDefault(f =>
+                V(f, "role") == "query" && V(f, "kind") == "semantic_definition") is {} producer)
+                facts.Add(SourceFact("query_producer_context", GroupSymbol(anchor), producer["location"]!, Start(producer), End(producer),
+                    null, "mehscan java-persistence-policy 1", ref truncated, margin: 2));
             return truncated;
         }
 

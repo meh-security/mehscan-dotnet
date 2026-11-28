@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Mehscan.Testing;
 
 namespace Mehscan.Java.Tests;
@@ -26,6 +27,62 @@ public sealed class JavaPolicyTests
         var deferred = ReviewBundles.InventoryList(inventory, new() { ["--selection"] = "deferred" });
         Assert.DoesNotContain(value["entries"]!.AsArray(), entry => (string?)entry?["rule_id"] == "java-database-query");
         Assert.Equal("deferred", (string?)Assert.Single(deferred["entries"]!.AsArray())?["symbol"]);
+    }
+
+    [Fact]
+    public void ComprehensiveKeepsAdjacentQuerySitesAndGroupsAProvenSharedInitializer()
+    {
+        using var source = new TestRepository();
+        using var artifacts = new TestRepository();
+        source.Write("Catalog.java", """
+            import jakarta.servlet.http.HttpServletRequest;
+            import java.sql.Statement;
+            class Catalog {
+                void browse(HttpServletRequest request, Statement first, Statement second, Statement third, ReportQueries provider, boolean compact) throws Exception {
+                    first.executeQuery(request.getParameter("query"));
+                    String prepared = compact ? provider.compact() : "select title from books";
+                    second.executeQuery(prepared);
+                    third.executeQuery(prepared);
+                    second.executeQuery("select title from books");
+                }
+                interface ReportQueries { String compact(); }
+            }
+            """);
+        source.Write("notes.rs", "// Included for source discovery only.");
+        string inventory = Path.Combine(artifacts.Root, "inventory");
+        ReviewBundles.CreateInventory(source.Root, inventory, false, null, null, null, out _);
+
+        JsonObject List(string selection, string? grouping = null)
+        {
+            Dictionary<string, string> options = new() { ["--selection"] = selection, ["--cwe"] = "CWE-89" };
+            if (grouping != null) options["--group-by"] = grouping;
+            return ReviewBundles.InventoryList(inventory, options);
+        }
+        var value = Assert.Single(List("value")["entries"]!.AsArray())!;
+        Assert.Equal("path", (string?)value["review_kind"]);
+        var deferred = List("deferred")["entries"]!.AsArray();
+        Assert.Equal([7UL, 8UL], deferred.Select(e => (ulong)e!["line"]!));
+        Assert.All(deferred, e => Assert.Equal("sdk_query_operand_research", (string?)e?["value_hint"]?["reason"]));
+        var ids = deferred.Select(e => (string)e!["review_id"]!).ToHashSet(StringComparer.Ordinal);
+        Assert.Equal(2, ids.Count);
+        var contract = Assert.Single(List("deferred", "contract")["groups"]!.AsArray())!;
+        Assert.Equal("bound_producer", (string?)contract["kind"]);
+        Assert.True(ids.SetEquals(contract["review_ids"]!.AsArray().Select(e => (string)e!)));
+        var implementation = Assert.Single(List("deferred", "implementation")["groups"]!.AsArray())!;
+        Assert.Equal("callable_range", (string?)implementation["grouping_basis"]);
+        Assert.True(ids.SetEquals(implementation["review_ids"]!.AsArray().Select(e => (string)e!)));
+
+        JsonObject Plan(string policy) => ReviewBundles.StateTemplate("state-plan-template", new()
+        {
+            ["--source-root"] = source.Root, ["--inventory"] = inventory, ["--policy"] = policy, ["--selection"] = "policy"
+        });
+        Assert.True(ids.SetEquals(Plan("value")["deferred_review_ids"]!.AsObject().Select(e => e.Key)));
+        var comprehensive = Plan("comprehensive")["selected_review_ids"]!.AsArray();
+        Assert.True(ids.Append((string)value["review_id"]!).ToHashSet(StringComparer.Ordinal)
+            .SetEquals(comprehensive.Select(e => (string)e!)));
+        var packets = source.Reviews()["observation_reviews"]!.AsArray().Where(e => ids.Contains((string)e!["id"]!)).ToArray();
+        Assert.Equal(2, packets.Length);
+        Assert.All(packets, e => Assert.Contains(e!["facts"]!.AsArray(), fact => (string?)fact?["role"] == "query_producer_context"));
     }
 
     [Fact]

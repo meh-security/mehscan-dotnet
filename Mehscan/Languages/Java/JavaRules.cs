@@ -24,6 +24,7 @@ internal sealed partial class JavaDocument
     private void AddRule(int n, RuleDefinition rule, Dictionary<string, int> operands)
     {
         List<string> tags = [.. rule.Tags];
+        OperandFact[]? operandFacts = null;
         if (rule.Capability == "process_execution")
         {
             tags.Add("process-invocation:executable-selection");
@@ -37,7 +38,7 @@ internal sealed partial class JavaDocument
         if (rule.Kind == "sink")
         {
             if (rule.Capability == "database_query" && operands.TryGetValue("query", out int query))
-                AnnotateSql(n, query, operands, tags);
+                operandFacts = AnnotateSql(n, query, operands, tags);
             else if (rule.Capability == "database_query" && operands.TryGetValue("nosql_query", out int filter) && Literal(filter).State != "known")
             {
                 operands["dynamic_operand"] = filter;
@@ -48,7 +49,7 @@ internal sealed partial class JavaDocument
                 tags.AddRange(["review-origin:decision-critical", "review-language:java"]);
         }
         Add(n, rule.Id, rule.Kind, rule.Capability, operands, rule.Cwe, [.. tags], rule.Confidence,
-            AstGrepEngine, version: rule.Version);
+            AstGrepEngine, version: rule.Version, operandFacts: operandFacts);
     }
 
     private bool Accept(int n, string rule)

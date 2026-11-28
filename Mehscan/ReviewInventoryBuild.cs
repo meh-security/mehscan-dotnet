@@ -121,7 +121,9 @@ internal static partial class ReviewBundles
             {
                 string id = Str(anchor["id"])!;
                 bool sink = Str(anchor["kind"]) == "sink", covered = allUsed.Contains(id);
-                bool duplicate = covered || (sink && CoveredByPath(anchor, pathSinks[EvidencePath(anchor)])) || Superseded(anchor, local);
+                string path = EvidencePath(anchor);
+                bool exactQuerySite = Str(anchor["capability"]) == "database_query" && files[path].Language == AstGrep.Language.Java;
+                bool duplicate = covered || (sink && CoveredByPath(anchor, pathSinks[path], exactQuerySite)) || Superseded(anchor, local);
                 bool suppressed = duplicate || FixedOperand(anchor) || FixedJavaScriptOperand(anchor) || (Str(anchor["rule_id"]) == "csharp-cookie-httponly-flag" && CaptureText(anchor, "http_only") == "true");
                 bool requiresPath = Tagged(anchor, "review-admission:source-sink-required") || sink &&
                     Str(anchor["capability"]) is ("filesystem_read" or "filesystem_write") && JavaScriptAnalysis.Supports(files[EvidencePath(anchor)].Language);

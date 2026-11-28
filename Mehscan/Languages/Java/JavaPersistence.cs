@@ -8,7 +8,7 @@ internal sealed partial class JavaDocument
     private const string NamedJdbcTemplate = "org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate";
     private const string NamedJdbcOperations = "org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations";
 
-    private void AnnotateSql(int n, int query, Dictionary<string, int> operands, List<string> tags)
+    private OperandFact[]? AnnotateSql(int n, int query, Dictionary<string, int> operands, List<string> tags)
     {
         if (Operation(n) is "prepareStatement" or "prepareCall" or "createQuery" or "createNativeQuery")
         {
@@ -20,10 +20,17 @@ internal sealed partial class JavaDocument
         }
         tags.Add("query-role:sql-text");
         var fact = Literal(query);
-        if (fact.Value is StringLiteral) return;
+        if (fact.Value is StringLiteral) return null;
         operands["dynamic_operand"] = query;
         tags.AddRange(["dynamic-query-operand", "review-origin:decision-critical", "query-operand:nonliteral", "dynamic-origin:unknown"]);
         tags.Add(OperandResearchTag);
+        int owner = Method(n);
+        if (owner < 0) return null;
+        List<OperandFact> context = [new("resource_operation", "query_structure", Location(owner), "local_callable_context", ["query_api_and_execution"])];
+        int producer = ValueOrigin(query);
+        if (producer != Unwrap(query) && Valid(producer) && Method(producer) == owner)
+            context.Add(new("query", "semantic_definition", Location(producer), "local_query_initializer", ["query_producer_and_per_site_execution"]));
+        return [.. context];
     }
 
     private bool ConsumesPreparedQuery(int call, bool jpa) => Kind(call) == "method_invocation" && Field(call, "arguments") >= 0 &&
@@ -94,10 +101,10 @@ internal sealed partial class JavaDocument
         var operands = new Dictionary<string, int> { ["query"] = args[0] };
         if (args.Length >= 2 && api == "named-jdbc") operands["parameters"] = args[1];
         var tags = new List<string> { "database", "java", api };
-        AnnotateSql(n, args[0], operands, tags);
+        var operandFacts = AnnotateSql(n, args[0], operands, tags);
         string canonical = types.First(type => Instance(Receiver(n), type));
         Add(n, "java-typed-persistence-query", "sink", "database_query", operands, ["CWE-89"], [.. tags], "high",
-            PersistenceEngine, Symbol(n, canonical, declaration: true));
+            PersistenceEngine, Symbol(n, canonical, declaration: true), operandFacts: operandFacts);
         if (api == "named-jdbc" && operands.ContainsKey("parameters"))
             Add(n, "java-named-jdbc-parameterization-control", "sanitizer", "sql_parameterization", operands,
                 ["CWE-89"], ["database", "sql", "named-jdbc", "parameterization"], "high", PersistenceEngine);

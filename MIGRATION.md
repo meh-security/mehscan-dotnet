@@ -63,6 +63,12 @@ The Linux x64 .NET 11 Release Native AOT executable produced byte-identical scan
 
 On the combined 114-file Java workload, median cold scan time was 115.2 ms for Native AOT, 118.2 ms for the preceding Native AOT build at `35a00bf`, and 172.8 ms for Rust v0.19.0. Each executable ran in 18 fresh processes with two scanner workers, a warm file cache and rotating run order. The combined workload has different project boundaries from the per-directory parity check.
 
+### Java Comprehensive follow-up
+
+Release Native AOT generated and validated both policy plans across the 39 upstream fixture directories, including mixed-language inputs. The port selected 148 Java reviews in Value and 163 in Comprehensive. The 15 deferred reviews included 13 medium-impact relationships and two unresolved SQL operands. The Rust v0.19.0 reference selected 157 in Value and 168 in Comprehensive. The port generated review bundles and source assignments for every deferred Java ID.
+
+A focused case exercised a confirmed JDBC path beside two calls that share an unresolved query initializer. Value selected the confirmed path. Comprehensive retained a separate review for each unresolved call and grouped them by the shared initializer and the exact method range. The bundle included the producer excerpt and retained each call identity. The AOT source plan, bundle manifest and sweep matched JIT byte for byte. A discovered Rust file with zero analyzed coverage had no effect on plan binding. All 158 Release tests passed.
+
 ## Shared investigation and publication
 
 Publication interoperability was checked against v0.19.0 on Linux x64 with a local Turso 0.8.4 server. Each CLI pushed reviews staged by the other. A refresh preserved offline changes while incorporating another writer’s publication. Checkpointed replicas retained their pending changes across later pulls. A dropped commit acknowledgement was reconciled against seven complete upstream publications, and a retry advanced the local watermark and cleared the pending count. The C# CLI also recovered an interrupted replica file replacement before reopening it to the reference CLI.

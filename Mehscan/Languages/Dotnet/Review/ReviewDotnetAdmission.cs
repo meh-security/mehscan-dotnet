@@ -32,7 +32,7 @@ internal static partial class ReviewBundles
             });
     }
 
-    private static bool CoveredByPath(JsonNode e, IEnumerable<JsonObject> candidates)
+    private static bool CoveredByPath(JsonNode e, IEnumerable<JsonObject> candidates, bool exactSiteOnly)
     {
         var loc = e["location"]!;
         return candidates.Any(c =>
@@ -40,6 +40,7 @@ internal static partial class ReviewBundles
             if (!Words(e,"cwe_candidates").Intersect(Words(c,"cwe_candidates")).Any()) return false;
             var sink = c["sink"]!;
             var other = sink["location"]!;
+            if (exactSiteOnly) return JsonNode.DeepEquals(loc, other);
             return Num(other["start"]!["byte_offset"]) < Num(loc["end"]!["byte_offset"]) && Num(loc["start"]!["byte_offset"]) < Num(other["end"]!["byte_offset"]) ||
                 Str(e["capability"]) != "html_output" && e["enclosing_symbol"] != null && JsonNode.DeepEquals(e["enclosing_symbol"],sink["enclosing_symbol"]) &&
                 JsonNode.DeepEquals(e["capability"], c["capability"]) && Math.Abs((long)(ulong)loc["start"]!["line"]! - (long)(ulong)other["start"]!["line"]!) <= 8;

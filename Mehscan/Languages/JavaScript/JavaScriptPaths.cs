@@ -32,6 +32,11 @@ internal sealed partial class JavaScriptDocument
                 var sqlBinding = role == "query" && !knexQuery ? byNode[site.Node].FirstOrDefault(p => p.Value.Capability == "sql_parameterization" &&
                     operandsBySite[p.Key].GetValueOrDefault("query", -1) == operand).Value : null;
                 var origins = Origins(operand, operand, 0, sink, role);
+                bool mongoFilter = sink.Provenance.Engine == MongoFindEngine && role == "nosql_query" &&
+                    mongoFilterOperands?.ContainsKey(site.Node) == true;
+                if (mongoFilter)
+                    origins = mongoFilterOperands![site.Node].SelectMany(value => Origins(value, value, 0, sink, role)
+                        .Select(origin => (origin.Input, new List<PathStep>(origin.Steps) { new("alias", Location(value), null, "MongoDB filter operand") })));
                 if (sqlBinding != null && operandsBySite[(sqlBinding.RuleId, site.Node)].TryGetValue("parameters", out int parameters))
                 {
                     // Binding arrays convey data through a parameter slot; selector objects have separate semantics.
@@ -80,7 +85,8 @@ internal sealed partial class JavaScriptDocument
                         boundValues = byNode[values].FirstOrDefault(p => p.Value.Capability == "sql_parameterization").Value;
                     bool closure = sink.RuleId.EndsWith("-mysql-query", StringComparison.Ordinal) && Kind(operand) == "identifier" && ValueBinding(operand) is {} sourceBinding &&
                         Scope(operand) != Scope(sourceBinding.Declaration);
-                    string? uncertainty = nodePath ? "node_path_transform_is_syntactic" : closure ? "node_lexical_closure_capture_is_syntactic" :
+                    string? uncertainty = nodePath ? "node_path_transform_is_syntactic" : mongoFilter ? "mongodb_filter_operand_is_syntactic" :
+                        closure ? "node_lexical_closure_capture_is_syntactic" :
                         input.Tags.Contains(RxJsJoinTag) ? "angular_rxjs_fork_join_slot_is_syntactic" :
                         input.Tags.Contains(RxJsLoopTag) ? "angular_rxjs_loop_alias_is_syntactic" :
                         input.Tags.Contains(ModelAssignmentTag) ? "stored_model_assignment_is_syntactic" : null;
@@ -156,7 +162,8 @@ internal sealed partial class JavaScriptDocument
                     foreach (int arg in Children(Field(n, "arguments")))
                         foreach (var origin in Origins(arg, original, depth + 1, sink, role))
                             if (origin.Input.Capability == "uploaded_file_path" || target == "URL" && origin.Input.Tags.Contains("nextjs-app-router")) yield return origin;
-                if (role == "query" && Kind(tree[n].Parent) == "template_substitution" && !byNode[n].Any(p => p.Value.Capability == "fixed_format_transform") &&
+                if (role == "query" && sink.Provenance.Engine != KnexEngine && Kind(tree[n].Parent) == "template_substitution" &&
+                    !byNode[n].Any(p => p.Value.Capability == "fixed_format_transform") &&
                     !moduleNames.Any(m => m.StartsWith('.') && target.StartsWith(m + ".", StringComparison.Ordinal)))
                     foreach (int arg in Children(Field(n, "arguments")))
                         foreach (var origin in Origins(arg, original, depth + 1, sink, role)) yield return origin;

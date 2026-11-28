@@ -282,6 +282,7 @@ internal sealed partial class JavaScriptDocument(string path, SyntaxTree tree, S
         CollectPostgres();
         CollectDynamoDb();
         CollectKnex();
+        CollectMongoFind();
     }
 
     internal void Finish()

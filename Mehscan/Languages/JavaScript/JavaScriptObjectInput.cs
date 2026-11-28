@@ -177,6 +177,7 @@ internal sealed partial class JavaScriptDocument
             }
             if (name == "finale.resource" && args.Length == 1 && models.Contains("User")) Generated(n, first);
             if ((method is "find" or "findOne" or "update" or "remove" or "delete") && Kind(first) == "object" &&
+                !observations.ContainsKey((Label + "-" + MongoFindRule, n)) &&
                 (Text(receiver).EndsWith("collection", StringComparison.OrdinalIgnoreCase) || Text(receiver).Contains(".collection(")))
             {
                 int selector = Children(first).LastOrDefault(p => Text(Field(p, "key")).Trim('"', '\'') == "$where", -1);

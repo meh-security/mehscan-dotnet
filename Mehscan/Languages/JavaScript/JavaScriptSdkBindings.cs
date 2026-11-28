@@ -5,7 +5,7 @@ internal sealed partial class JavaScriptDocument
     private int SdkValue(int node)
     {
         node = RuntimeOperand(node);
-        for (int depth = 0; depth < 4 && Kind(node) == "identifier" && ValueBinding(node) is {} binding; depth++)
+        for (int depth = 0; depth < 4 && Kind(node) is ("identifier" or "shorthand_property_identifier") && ValueBinding(node) is {} binding; depth++)
             node = RuntimeOperand(binding.Value);
         return node;
     }

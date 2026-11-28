@@ -1,0 +1,171 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Mehscan.Reporting;
+
+namespace Mehscan;
+
+internal static partial class ReviewBundles
+{
+    private static readonly string[] AdmissionDispositions = ["path_owned", "observation_admitted", "safely_suppressed", "duplicate_superseded", "inventory_only", "context_only", "excluded_review_material", "unclassified"];
+
+    public static JsonObject CreateInventory(string root, string output, bool material, ChangeRequest? changes, string? key, string? sourceKey, out TimeSpan scanTime)
+    {
+        root = BoundRoot(root);
+        var repository = new Repository(root);
+        if (key == null && sourceKey == null && changes == null && Directory.Exists(root))
+        {
+            bool git = false;
+            for (var dir = new DirectoryInfo(root); dir != null; dir = dir.Parent)
+                if (Path.Exists(Path.Combine(dir.FullName, ".git"))) { git = true; break; }
+            if (!git) key = "mehscan-local-folder:v1:" + Digest(root);
+        }
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        var scan = ScanReport.Read(repository, false, Environment.ProcessorCount, changes);
+        scanTime = System.Diagnostics.Stopwatch.GetElapsedTime(started);
+        scan["root"] = root;
+        scan = FindingContract.ReadInventory(JsonSerializer.SerializeToElement(scan, OutputContext.Default.JsonObject), "ScanResult");
+        var files = repository.Discover().ToDictionary(f => f.Relative);
+        var catalog = SourceCatalog(root, files.Values, key, sourceKey, out var fingerprint);
+        var cache = new JsonObject { ["identity_catalog"] = catalog, ["schema_version"] = "38", ["portable_input_fingerprint"] = true,
+            ["source_fingerprint"] = fingerprint, ["include_review_material"] = material, ["scan"] = scan };
+        BuildReviewEntries(files, scan, catalog, cache, material);
+        cache = FindingContract.ReadInventory(JsonSerializer.SerializeToElement(cache, OutputContext.Default.JsonObject));
+        WriteNewInventory(output, root, cache, InventoryFingerprint(cache), allowExisting: true);
+        return new() { ["overview"] = Path.Combine(output, "overview.json"), ["inventory"] = Path.Combine(output, "inventory.json"), ["review_count"] = cache["entries"]!.AsArray().Count };
+    }
+
+    private static string EvidencePath(JsonNode e) => Str(e["location"]!["path"])!;
+    private static string GroupSymbol(JsonNode e) => Str(e["enclosing_symbol"]) ?? $"line-{e["location"]!["start"]!["line"]}-{e["location"]!["start"]!["column"]}";
+    private static bool ReviewBoundary(JsonObject e) => Str(e["kind"]) is "sink" or "sensitive_operation" or "security_configuration" && Words(e,"cwe_candidates").Any();
+
+    private static void BuildReviewEntries(Dictionary<string, SourceFile> files, JsonObject scan, JsonObject catalog, JsonObject inventory, bool material)
+    {
+        var order = ChangedSnapshot.PathOrder;
+        var observations = Objects(scan["evidence"]).ToArray();
+        var byId = observations.ToDictionary(e => Str(e["id"])!);
+        var groups = observations.Where(e => Str(e["kind"]) != "secret").ToLookup(e => (EvidencePath(e), GroupSymbol(e)));
+        var candidates = Objects(ScanCandidates.Build(scan)["candidates"]).ToArray();
+        var pathSinks = candidates.ToLookup(e => EvidencePath(e["sink"]!));
+        var allUsed = new HashSet<string>();
+        var pathOwned = new HashSet<string>();
+        var connected = candidates.Where(c => Str(c["state"]) is "direct" or "propagated").Select(c => Str(c["sink"]!["id"])!).ToHashSet();
+        var dispositions = new Dictionary<string, string>();
+        var entries = new List<JsonObject>();
+        var subjects = catalog["subjects"]!.AsObject();
+        var indexes = new Dictionary<string, ReviewOperationIdentity>();
+        ReviewOperationIdentity Index(string path) => indexes.TryGetValue(path, out var index) ? index : indexes[path] = new(files[path]);
+        var sources = new Dictionary<string, SourceText>();
+        SourceText Source(string path) => sources.TryGetValue(path, out var text) ? text : sources[path] = new(files[path]);
+
+        foreach (var candidate in candidates.OrderBy(c => IsReviewMaterial(Str(c["primary_location"]!["path"])!)))
+        {
+            string sink = Str(candidate["sink"]!["id"])!, producer = Str(candidate["source"]!["id"])!;
+            var used = Objects(candidate["protections"]).Select(p => Str(p["id"])!).Append(sink).Append(producer).ToArray();
+            allUsed.UnionWith(used);
+            var anchor = byId[sink];
+            if ((!material && IsReviewMaterial(EvidencePath(anchor))) || OnlyInventory(anchor, true, connected.Contains(sink), Source) || ClosedOperand(anchor) != null ||
+                QueryOnlyRedirect(candidate, byId[producer], anchor, files)) continue;
+            pathOwned.UnionWith(used);
+            string id = "review-" + Str(candidate["id"])![5..];
+            subjects[id] = PathSubject(catalog, candidate, Index);
+            var entry = InventoryEntry(anchor, id, "path", Str(candidate["state"])!, Str(anchor["enclosing_symbol"]));
+            entry["cwe_candidates"] = Copy(candidate["cwe_candidates"]);
+            entries.Add(entry);
+        }
+
+        var remaining = new List<(JsonObject Anchor, int Priority)>();
+        foreach (var group in groups)
+        {
+            var local = group.OrderBy(e => Num(e["location"]!["start"]!["byte_offset"])).ThenBy(e => Str(e["rule_id"])!, order).ToArray();
+            bool source = local.Any(e => Str(e["kind"]) == "source");
+            foreach (var anchor in local.Where(ReviewBoundary))
+            {
+                string id = Str(anchor["id"])!;
+                bool sink = Str(anchor["kind"]) == "sink", covered = allUsed.Contains(id);
+                bool duplicate = covered || (sink && CoveredByPath(anchor, pathSinks[EvidencePath(anchor)])) || Superseded(anchor, local);
+                bool suppressed = duplicate || FixedOperand(anchor) || (Str(anchor["rule_id"]) == "csharp-cookie-httponly-flag" && CaptureText(anchor, "http_only") == "true");
+                bool standalone = !duplicate && !suppressed;
+                bool selected = pathOwned.Contains(id) || standalone && sink && source;
+                bool onlyInventory = OnlyInventory(anchor, selected || pathSinks[EvidencePath(anchor)].Any(c => Str(c["sink"]!["id"]) == id), connected.Contains(id), Source);
+                string disposition;
+                if (pathOwned.Contains(id)) disposition = "path_owned";
+                else if (IsReviewMaterial(EvidencePath(anchor)) && !material && (covered || standalone && !onlyInventory)) disposition = "excluded_review_material";
+                else if (onlyInventory) disposition = "inventory_only";
+                else if (covered) disposition = "safely_suppressed";
+                else if (duplicate) disposition = "duplicate_superseded";
+                else if (suppressed) disposition = "safely_suppressed";
+                else if (Words(anchor, "tags").Contains("review-admission:source-sink-required")) disposition = "inventory_only";
+                else { disposition = "observation_admitted"; remaining.Add((anchor, sink ? source ? 0 : 2 : 1)); }
+                dispositions[id] = disposition;
+            }
+        }
+
+        var (markers, accounting) = MutationPage(files.Values, scan, 0, material);
+        remaining.AddRange(markers.Select(e => (e, 1)));
+        foreach (var (anchor, priority) in remaining.OrderBy(x => IsReviewMaterial(EvidencePath(x.Anchor))).ThenBy(x => x.Priority)
+            .ThenBy(x => EvidencePath(x.Anchor), order).ThenBy(x => GroupSymbol(x.Anchor), order))
+        {
+            string path = EvidencePath(anchor), symbol = GroupSymbol(anchor), id = ObservationId(path, symbol, Str(anchor["id"])!);
+            subjects[id] = QuestionSubject(Index(path), catalog, anchor);
+            string strength = priority switch { 0 => "source_sink_cooccurrence", 1 => "operation", _ => "sink" };
+            entries.Add(InventoryEntry(anchor, id, "observation", strength, symbol));
+        }
+        Disambiguate(catalog);
+        foreach (var entry in entries) entry["identity"] = Pick(subjects[Str(entry["review_id"])!], "anchor_id","occurrence_key","subject_key","continuity");
+        inventory["marker_admission"] = accounting;
+        inventory["admission_audit"] = AdmissionAudit(observations.Where(ReviewBoundary), dispositions);
+        inventory["entries"] = MapObjects(entries);
+    }
+
+    private static JsonObject InventoryEntry(JsonObject anchor, string id, string kind, string strength, string? symbol)
+    {
+        var entry = Pick(anchor, "rule_id", "capability", "cwe_candidates");
+        entry["review_id"] = id;
+        entry["review_kind"] = kind;
+        entry["path"] = EvidencePath(anchor);
+        entry["line"] = Copy(anchor["location"]!["start"]!["line"]);
+        entry["symbol"] = symbol;
+        entry["evidence_strength"] = strength;
+        var operands = new List<JsonObject>();
+        foreach (var fact in Objects(anchor["context"]?["operand_facts"]))
+        {
+            string? type = Str(fact["kind"]), role = Str(fact["role"]);
+            if (type is "immutable_filesystem_operand" or "shared_outbound_destination" or "shared_filesystem_producer" && Words(fact, "remaining_checks").Contains("partial_semantic_context")) continue;
+            operands.Add(type == "semantic_definition" || role is "resource_operation" or "resource_execution_context" or "outbound_operation" ?
+                Pick(fact, "kind", "value", "location", "role") : Pick(fact, "kind", "value"));
+        }
+        if (operands.Count > 0) entry["operand_facts"] = MapObjects(operands);
+        if (MediumImpactHint(anchor) is {} hint) entry["value_hint"] = hint;
+        else if (strength == "sink" && Str(anchor["rule_id"]) == "csharp-filesystem-read" &&
+            Str(anchor["symbol_resolution"]?["canonical"]) is "System.IO.Directory.GetFiles" or "System.IO.Directory.GetDirectories" or "System.IO.Directory.EnumerateFiles")
+            entry["value_hint"] = new JsonObject { ["reason"] = "recursive_filesystem_root_research", ["target"] = EvidencePath(anchor),
+                ["assumption"] = "Unconnected recursive/option-selected enumeration retains a Comprehensive root/export question. Review an actual content, export or sensitive disclosure consumer; no root containment or safe verdict is inferred." };
+        return entry;
+    }
+
+    private static JsonObject AdmissionAudit(IEnumerable<JsonObject> boundary, Dictionary<string, string> dispositions)
+    {
+        var order = ChangedSnapshot.PathOrder;
+        var classified = boundary.OrderBy(e => FindingContract.FamilyOrder.Value[Str(e["capability"])!])
+            .ThenBy(e => System.Array.IndexOf(AdmissionDispositions, dispositions[Str(e["id"])!])).ThenBy(EvidencePath,order)
+            .ThenBy(e => Num(e["location"]!["start"]!["line"])).ThenBy(e => Str(e["rule_id"])!,order).ThenBy(e => Str(e["id"])!,order)
+            .Select(e =>
+            {
+                var row = Pick(e,"rule_id","capability","location");
+                row["evidence_id"] = Copy(e["id"]);
+                row["disposition"] = dispositions[Str(e["id"])!];
+                if (ClosedOperand(e) is {} fact) row["operand_fact"] = fact.DeepClone();
+                return row;
+            }).ToArray();
+        var counts = new List<JsonObject>();
+        var excluded = new List<JsonObject>();
+        foreach (var g in classified.GroupBy(e => (Str(e["capability"])!,Str(e["disposition"])!)))
+        {
+            counts.Add(new() { ["capability"] = g.Key.Item1, ["disposition"] = g.Key.Item2, ["count"] = g.Count() });
+            if (excluded.Count < 64 && g.Key.Item2 is not ("path_owned" or "observation_admitted")) excluded.Add((JsonObject)g.First().DeepClone());
+        }
+        return new() { ["classified_boundary_count"] = classified.Length, ["counts"] = MapObjects(counts), ["excluded_examples"] = MapObjects(excluded),
+            ["closed_operands"] = MapObjects(classified.Where(e => Str(e["disposition"]) == "safely_suppressed" && e["operand_fact"] != null)) };
+    }
+}

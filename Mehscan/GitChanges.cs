@@ -102,6 +102,12 @@ internal static class GitChanges
     private static string[] Fields(string root, params string[] args) =>
         Text(root, args).Split('\0', StringSplitOptions.RemoveEmptyEntries);
 
+    internal static string RepositoryPrefix(string root)
+    {
+        try { return Text(Directory.Exists(root) ? root : Path.GetDirectoryName(root)!, "rev-parse", "--show-prefix").TrimEnd('\r', '\n', '/'); }
+        catch (IOException) { return ""; }
+    }
+
     private static string Text(string root, params string[] args) => Run(root, args, stream =>
     {
         using var reader = new StreamReader(stream, ChangedSnapshot.Utf8, detectEncodingFromByteOrderMarks: false);

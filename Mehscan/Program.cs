@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using AstGrep;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -38,6 +39,7 @@ internal static class Program
         mehscan investigate source-review-plan --close-receipt FILE [--include-supporting-source true|false]
         mehscan investigate source-review-plan [ROOT] --inventory DIR [--review-ids ID,ID] [--include-supporting-source true|false]
         mehscan investigate review-facts [ROOT] --inventory DIR (--notes INPUT --output FILE | --facts FILE) [--contract KEY]
+        mehscan investigate review-inventory [ROOT] --output DIR [--changed-from REF | --files-from FILE] [--diff-mode files|impact|full]
         mehscan investigate review-inventory [ROOT] --continue-from DIR --marker-page N --output DIR
         mehscan investigate review-ledger --inventory DIR --history RUN_ROOT[,RUN_ROOT] --output FILE
         mehscan investigate review-inventory-list --inventory DIR [--ledger FILE] [--selection all|value|deferred|comprehensive|excluded]
@@ -96,7 +98,7 @@ internal static class Program
             "source-review-check" => ["--inventory", "--input", "--source-plan"],
             "source-review-plan" => ["--close-receipt", "--inventory", "--review-ids", "--include-supporting-source"],
             "review-facts" => ["--inventory", "--notes", "--facts", "--output", "--contract"],
-            "review-inventory" => ["--continue-from", "--marker-page", "--output", "--repository-key", "--source-repository-key", "--include-review-material", "--timings"],
+            "review-inventory" => ["--changed-from", "--files-from", "--diff-mode", "--target", "--merge-base", "--continue-from", "--marker-page", "--output", "--repository-key", "--source-repository-key", "--include-review-material", "--timings"],
             "review-ledger" => ["--inventory", "--history", "--output"],
             "review-inventory-list" => ["--inventory", "--ledger", "--selection", "--capability", "--cwe", "--path-prefix",
                 "--contract", "--operand-kind", "--group-by", "--offset", "--limit"],
@@ -181,10 +183,33 @@ internal static class Program
         {
             var started = System.Diagnostics.Stopwatch.StartNew();
             bool? material = options.ContainsKey("--include-review-material") ? ReviewFlag("--include-review-material") : null;
-            var result = ReviewBundles.ContinueMarkers(root, Required("--continue-from"), Number("--marker-page"), Required("--output"), material,
-                options.GetValueOrDefault("--repository-key"), options.GetValueOrDefault("--source-repository-key"));
-            if (ReviewFlag("--timings"))
-                Console.Error.WriteLine(JsonSerializer.Serialize(ReviewBundles.InventoryTimings(started.ElapsedMilliseconds), OutputContext.Default.JsonObject));
+            bool timings = ReviewFlag("--timings");
+            TimeSpan scanTime = TimeSpan.Zero;
+            string output = Required("--output");
+            string? key = options.GetValueOrDefault("--repository-key"), sourceKey = options.GetValueOrDefault("--source-repository-key");
+            var changes = ChangeRequest.Read(new Repository(root), options, "files");
+            JsonObject result;
+            if (options.TryGetValue("--continue-from", out var previous))
+            {
+                if (changes != null) throw new ArgumentException("Continuation reuses the cached change scope");
+                result = ReviewBundles.ContinueMarkers(root, previous, Number("--marker-page"), output, material, key, sourceKey);
+            }
+            else
+            {
+                if (options.ContainsKey("--marker-page")) throw new ArgumentException("--marker-page requires --continue-from");
+                result = ReviewBundles.CreateInventory(root, output, material ?? false, changes, key, sourceKey, out scanTime);
+            }
+            if (timings)
+            {
+                var profile = ReviewBundles.InventoryTimings((started.Elapsed - scanTime).Ticks / TimeSpan.TicksPerMillisecond);
+                profile["scan"]!["total_microseconds"] = scanTime.Ticks / TimeSpan.TicksPerMicrosecond;
+                if (scanTime != TimeSpan.Zero) profile["scan"]!["worker_count"] = Environment.ProcessorCount;
+                using var stderr = Console.OpenStandardError();
+                using var writer = new Utf8JsonWriter(stderr);
+                profile.WriteTo(writer);
+                writer.Flush();
+                stderr.WriteByte((byte)'\n');
+            }
             Write(result, OutputContext.Default.JsonObject);
             return;
         }
@@ -212,9 +237,9 @@ internal static class Program
             else Write(view, OutputContext.Default.JsonObject);
             return;
         }
-        bool ReviewFlag(string name) => options.GetValueOrDefault(name) switch
+        bool ReviewFlag(string name) => options.GetValueOrDefault(name)?.ToLowerInvariant() switch
         {
-            null or "false" => false, "true" => true, _ => throw new ArgumentException($"Expected true or false for {name}")
+            null or "false" or "no" or "0" => false, "true" or "yes" or "1" => true, _ => throw new ArgumentException($"Expected true or false for {name}")
         };
         if (command == "review-bundle-summary")
         {

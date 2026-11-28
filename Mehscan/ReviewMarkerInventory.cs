@@ -9,7 +9,7 @@ internal static partial class ReviewBundles
 {
     internal static JsonObject InventoryTimings(long inventoryMilliseconds)
     {
-        // A continued inventory reuses its scan, including all per-file analysis.
+        // Unused reference phases remain zero. A marker continuation reuses the entire scan.
         var scan = new JsonObject();
         foreach (string field in "total_microseconds rule_loading_microseconds discovery_microseconds rule_compilation_microseconds source_loading_and_secret_scan_microseconds source_read_microseconds rust_module_configuration_microseconds loading_secret_scan_microseconds project_symbols_microseconds node_project_context_microseconds object_input_context_microseconds csharp_model_context_microseconds csharp_rpc_context_microseconds java_project_context_microseconds go_project_context_microseconds drogon_project_context_microseconds native_invalidation_context_microseconds native_copy_context_microseconds python_project_context_microseconds worker_count finalization_microseconds".Split(' ')) scan[field] = 0;
         var analysis = new JsonObject();
@@ -28,9 +28,7 @@ internal static partial class ReviewBundles
         var repository = catalog["repository"]!;
         if (repositoryKey != null || sourceRepositoryKey != null || repository["repository_key"] == null)
         {
-            foreach (string key in new[] { repositoryKey, sourceRepositoryKey }.OfType<string>())
-                Require(key.Length > 0 && key.Trim() == key && Encoding.UTF8.GetByteCount(key) <= 512 && !key.Any(char.IsControl) &&
-                    !key.Contains("://", StringComparison.Ordinal) && !key.Contains('@') && !Path.IsPathFullyQualified(key), "Invalid identity repository key");
+            ValidateRepositoryKeys(repositoryKey, sourceRepositoryKey);
             repository["repository_key"] = repositoryKey;
             repository["source_repository_key"] = sourceRepositoryKey;
         }

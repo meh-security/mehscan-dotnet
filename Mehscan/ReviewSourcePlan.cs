@@ -87,7 +87,7 @@ internal static partial class ReviewBundles
             var text = Encoding.UTF8.GetString(raw);
             var lines = SourceLines(text);
             var csharp = lower.EndsWith(".cs", StringComparison.Ordinal) ? new CsharpReviewSource(file, raw) : null;
-            string? reason = JavascriptAssetReason(path, text, raw, lines);
+            string? reason = Repository.JavascriptAssetReason(path, text, raw, lines);
             if (reason != null) reason += "; available by targeted lookup";
             else if (sql) reason = "SQL source available by targeted lookup";
             else if (csharp?.SchemaMigration(migration, generated, text) == true) reason = "schema-only migration available by targeted lookup";
@@ -148,26 +148,4 @@ internal static partial class ReviewBundles
             parts.Contains("playground") && lower.EndsWith("/soln.py", StringComparison.Ordinal);
     }
 
-    private static string? JavascriptAssetReason(string path, string text, byte[] raw, string[] lines)
-    {
-        if (Path.GetExtension(path).ToLowerInvariant() is not (".js" or ".jsx" or ".mjs" or ".cjs")) return null;
-        string name = Path.GetFileName(path).ToLowerInvariant();
-        if (new[] { ".min.js", ".min.mjs", ".min.cjs", ".bundle.js", ".bundle.mjs", ".bundle.cjs" }.Any(name.Contains)) return "JavaScript distribution filename";
-        if (raw.Length < 65536) return null;
-        var lengths = lines.Select(Encoding.UTF8.GetByteCount).ToArray();
-        if (!lengths.Any(l => l >= 32768)) return null;
-        if (lines.TakeLast(8).Select(l => l.TrimStart()).Where(l => l.StartsWith("//#", StringComparison.Ordinal) || l.StartsWith("//@", StringComparison.Ordinal))
-            .Select(l => l[3..].TrimStart()).Any(l => l.StartsWith("sourceMappingURL=", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(l[16..])))
-            return "JavaScript distribution with a source-map directive";
-        if (new[] { ".prod.js", ".prod.mjs", ".prod.cjs" }.Any(name.Contains)) return "production JavaScript distribution filename";
-        if (lengths.Where(l => l >= 2048).Sum() < raw.Length / 2 || !path.ToLowerInvariant().Split('/').SkipLast(1).Any(p => p is "wwwroot" or "public" or "static" or "assets") ||
-            !(text.Contains("document.createElement", StringComparison.Ordinal) || text.Contains("window.", StringComparison.Ordinal))) return null;
-        string prefix = Encoding.UTF8.GetString(raw, 0, 8192);
-        if (new[] { "webpackUniversalModuleDefinition", "define.amd", "module.exports" }.All(prefix.Contains) && text.Contains("__webpack_require__", StringComparison.Ordinal))
-            return "compact served JavaScript bundle with a Webpack runtime";
-        if (new[] { "Object.defineProperty", "Cannot add the same private member more than once", "access private method", "instanceof WeakSet", "(function(" }.All(prefix.Contains) &&
-            text.Split("@license", StringSplitOptions.None).Skip(1).Select(l => l.Split(['\n', '\r', '*'], 2)[0].Trim()).Where(l => l.Length > 0).Distinct().Take(2).Count() == 2)
-            return "compact served JavaScript bundle with an esbuild runtime";
-        return null;
-    }
 }

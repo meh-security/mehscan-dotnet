@@ -15,6 +15,9 @@ internal sealed class ReviewOperationIdentity
     private readonly Lazy<Dictionary<int, string>> lineHashes;
     private readonly Dictionary<(int Start, int End), int> nodes = [];
 
+    private readonly Dictionary<(ushort Kind, int Owner), List<int>> withinOwner = [];
+    private int[] owners = [];
+
     public ReviewOperationIdentity(SourceFile file)
     {
         source = SourceText.ReadBytes(file);
@@ -25,7 +28,17 @@ internal sealed class ReviewOperationIdentity
             if (language == null || source.Length > 512 * 1024) return null;
             var tree = new SyntaxTree(language.Value, source);
             if (tree[0].HasError) return null;
-            for (int n = 0; n < tree.Count; n++) nodes.TryAdd((tree[n].Start, tree[n].End), n);
+            owners = new int[tree.Count];
+            for (int n = 0; n < tree.Count; n++)
+            {
+                var current = tree[n];
+                int parent = current.Parent;
+                int owner = parent < 0 ? -1 : Owns(tree.KindName(parent)) ? parent : owners[parent];
+                owners[n] = owner;
+                nodes.TryAdd((current.Start, current.End), n);
+                if (!withinOwner.TryGetValue((current.Kind, owner), out var siblings)) withinOwner[(current.Kind, owner)] = siblings = [];
+                siblings.Add(n);
+            }
             return tree;
         });
         lineHashes = new(() => LineHashes(Encoding.UTF8.GetString(source)));
@@ -47,11 +60,8 @@ internal sealed class ReviewOperationIdentity
             if (tokens.Length <= 128 && tokens.Sum(t => Encoding.UTF8.GetByteCount(t.Text)) <= 4096)
             {
                 string[] context = Context(tree, node);
-                int owner = Owner(tree, node);
-                bool duplicate = false;
-                for (int i = 0; i < tree.Count && !duplicate; i++)
-                    if (i != node && tree[i].Kind == tree[node].Kind && Owner(tree, i) == owner && Context(tree, i).SequenceEqual(context) && Tokens(tree, i).SequenceEqual(tokens))
-                        duplicate = true;
+                bool duplicate = withinOwner[(tree[node].Kind, owners[node])].Any(i =>
+                    i != node && Context(tree, i).SequenceEqual(context) && Tokens(tree, i).SequenceEqual(tokens));
                 operation["tokens"] = new JsonArray(tokens.Select(t => (JsonNode)new JsonObject { ["kind"] = t.Kind, ["text"] = t.Text }).ToArray());
                 operation["structural_context"] = ScanReport.Strings(context);
                 operation["normalization"] = "typed_ast_tokens/v1";
@@ -66,7 +76,6 @@ internal sealed class ReviewOperationIdentity
     }
 
     private static bool Owns(string kind) => kind.Contains("function") || kind.Contains("method") || kind.Contains("lambda");
-    private static int Owner(SyntaxTree tree, int n) => tree.Ancestors(n).FirstOrDefault(p => Owns(tree.KindName(p)), -1);
 
     private static string[] Context(SyntaxTree tree, int n)
     {

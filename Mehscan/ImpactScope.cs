@@ -10,7 +10,7 @@ internal sealed record ImpactScope(string Mode, string? Base, ChangeComparison? 
 
 internal sealed record ChangeRequest(ChangedSnapshot Snapshot, string DiffMode)
 {
-    public static ChangeRequest? Read(Repository repo, Dictionary<string, string> options)
+    public static ChangeRequest? Read(Repository repo, Dictionary<string, string> options, string defaultMode = "full")
     {
         string? revision = options.GetValueOrDefault("--changed-from");
         string? list = options.GetValueOrDefault("--files-from");
@@ -23,7 +23,7 @@ internal sealed record ChangeRequest(ChangedSnapshot Snapshot, string DiffMode)
             if (options.ContainsKey("--diff-mode")) throw new ArgumentException("--diff-mode requires --changed-from or --files-from");
             return null;
         }
-        string mode = options.GetValueOrDefault("--diff-mode", "full");
+        string mode = options.GetValueOrDefault("--diff-mode", defaultMode);
         if (mode is not ("full" or "impact" or "files")) throw new ArgumentException("--diff-mode must be full, impact, or files");
         if (!Directory.Exists(repo.Root)) throw new ArgumentException("Impact-aware scans require a directory root");
         string root = ChangedPaths.Resolve(repo.Root);

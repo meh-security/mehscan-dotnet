@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -53,10 +54,12 @@ internal static partial class ReviewBundles
     private static void CheckRequestBytes(JsonElement requests, string filename, byte[] bytes) =>
         Require(Text(requests, filename) == Convert.ToHexStringLower(SHA256.HashData(bytes)), "Request bytes do not match the saved run");
 
-    private static string RepositoryFingerprint(string root)
+    private static string RepositoryFingerprint(string root) => RepositoryFingerprint(new Repository(root).Discover(), null);
+
+    private static string RepositoryFingerprint(IEnumerable<SourceFile> files, IncrementalHash? structural)
     {
         ulong hash = 0xcbf29ce484222325;
-        foreach (var file in new Repository(root).Discover().Where(Repository.IsReviewText).OrderBy(f => f.Relative, ChangedSnapshot.PathOrder))
+        foreach (var file in files.Where(Repository.IsReviewText).OrderBy(f => f.Relative, ChangedSnapshot.PathOrder))
         {
             byte[] bytes;
             try { bytes = SourceText.ReadBytes(file); }
@@ -67,6 +70,13 @@ internal static partial class ReviewBundles
         return hash.ToString("x16", System.Globalization.CultureInfo.InvariantCulture);
         void Append(ReadOnlySpan<byte> bytes)
         {
+            if (structural != null)
+            {
+                Span<byte> length = stackalloc byte[8];
+                BinaryPrimitives.WriteUInt64LittleEndian(length, (ulong)bytes.Length);
+                structural.AppendData(length);
+                structural.AppendData(bytes);
+            }
             foreach (byte b in bytes) hash = unchecked((hash ^ b) * 0x100000001b3);
             hash = unchecked((hash ^ 0xff) * 0x100000001b3);
         }

@@ -25,6 +25,31 @@ internal static partial class ReviewBundles
             .OrderBy(g => g.Key.Path, ChangedSnapshot.PathOrder).ThenBy(g => g.Key.First).ThenBy(g => g.Key.Last).Select(g => g.Last().DeepClone()).ToArray();
         if (extra.Length > 0) binding["additional_sources"] = new JsonArray(extra);
         var mapping = new JsonObject();
+        if (scan["coverage"]!["languages"]!.AsObject().All(l => l.Key == "csharp"))
+        {
+            foreach (var (q, e) in proposals.Zip(evidence))
+            {
+                string id = Str(e["id"])!;
+                mapping[Str(q["assignment_id"]) + ":" + Str(q["key"])] = id;
+                if (known.Add(id)) { observations.Add(e.DeepClone()); questions.Add(q.DeepClone()); }
+            }
+            var prepared = cache["identity_catalog"]?["repository"];
+            var native = SourceCatalog(root, files.Values, Str(prepared?["repository_key"]), Str(prepared?["source_repository_key"]), out var sourceFingerprint);
+            Require(sourceFingerprint == Str(cache["source_fingerprint"]), "Source files changed during admission");
+            var originalPage = Copy(cache["marker_admission"]);
+            var current = FindingContract.ReadInventory(JsonSerializer.SerializeToElement(scan.AsObject(), OutputContext.Default.JsonObject), "ScanResult");
+            BuildReviewEntries(files, current, native, cache, Flag(cache["include_review_material"]));
+            cache["identity_catalog"] = native;
+            cache["marker_admission"] = originalPage;
+            cache["source_inputs"] = binding;
+            var admitted = Objects(cache["entries"]).ToLookup(entry => Str(entry["identity"]?["anchor_id"])!);
+            foreach (string key in mapping.Select(p => p.Key).ToArray())
+                mapping[key] = Copy(admitted[Str(mapping[key])!].FirstOrDefault()?["review_id"]) ?? throw new InvalidDataException("Source question was not admitted to review");
+            cache = FindingContract.ReadInventory(JsonSerializer.SerializeToElement(cache, OutputContext.Default.JsonObject));
+            fingerprint = InventoryFingerprint(cache);
+            WriteNewInventory(output, root, cache, fingerprint);
+            return new() { ["mapping"] = mapping, ["input_fingerprint"] = fingerprint, ["review_count"] = cache["entries"]!.AsArray().Count };
+        }
         var indexes = new Dictionary<string, ReviewOperationIdentity>(StringComparer.Ordinal);
         var catalog = cache["identity_catalog"] ?? throw new InvalidDataException("Missing native identity catalog in the prepared inventory");
         var subjects = catalog["subjects"]!.AsObject();
@@ -81,6 +106,10 @@ internal static partial class ReviewBundles
     private static JsonObject? MediumImpactHint(JsonObject e)
     {
         var cwes = Words(e, "cwe_candidates").ToArray();
+        if (Str(e["capability"]) == "outbound_network_request" && Tagged(e, "url-shape:fixed-http-authority") && Tagged(e, "outbound-request:unresolved-client-options"))
+            return new() { ["reason"] = "fixed_destination_client_options_research", ["target"] = Copy(e["location"]!["path"]),
+                ["assumption"] = "The observed URL has fixed authority; inspect the separately supplied client options/hooks before closing destination selection. No attacker-selected destination or safe client configuration is established." };
+        if (Tagged(e, "review-origin:decision-critical") && !cwes.SequenceEqual(["CWE-601"])) return null;
         if (cwes.Length == 0 || !cwes.All(c => c is "CWE-117" or "CWE-601" or "CWE-614" or "CWE-1004" or "CWE-942" or "CWE-352")) return null;
         return new() { ["reason"] = "medium_impact_relationship", ["target"] = Copy(e["location"]!["path"]),
             ["assumption"] = "Plausible medium-impact relationship retained in Comprehensive. Promote to Value when stronger evidence, a clearly justified fix or a consequential high-impact chain warrants it; this is not a safe verdict." };

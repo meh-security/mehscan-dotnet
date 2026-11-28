@@ -12,10 +12,14 @@ internal static partial class ReviewBundles
         string Need(string name) => options.GetValueOrDefault(name) ?? throw new ArgumentException($"Expected {name}");
         ulong Count(string name) => ulong.TryParse(Need(name), NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : throw new ArgumentException($"Invalid {name}");
         bool Switch(string name) => options.GetValueOrDefault(name) switch { null or "false" => false, "true" => true, _ => throw new ArgumentException($"Invalid {name}") };
+        string? projectPath = options.GetValueOrDefault("--project-run");
+        var project = projectPath == null ? null : SupplyProjectOptions(command, options, projectPath);
         string? memory = options.GetValueOrDefault("--memory-store"), mode = options.GetValueOrDefault("--memory-mode");
         bool temporary = TemporaryMemory(mode, memory);
         string name = Need("--stream"), store = Path.GetFullPath(Need("--store"));
         string? inventory = options.GetValueOrDefault("--inventory"), root = options.GetValueOrDefault("--source-root"), repository = options.GetValueOrDefault("--repository-key");
+        if (command is "state-status" or "state-history")
+            Require((inventory == null) != (repository == null), "Status and history require exactly one inventory or repository key");
         bool retention = command == "state-end" && root != null && inventory != null && !temporary;
         if (command == "state-end" && ((root == null) != (inventory == null) || root == null && (mode == "persistent" || memory != null)))
             throw new ArgumentException("Persistent retention requires a source root and inventory");
@@ -49,6 +53,17 @@ internal static partial class ReviewBundles
         }
         string key = StateStreamKey(repository ?? throw new ArgumentException("State requires a bound repository key"), name);
         if (command is "state-history" or "state-status") return Journal(store, key, command == "state-history");
+        if (options.TryGetValue("--claim", out var claim))
+        {
+            Require(root != null && (command == "state-end" || project != null) && !options.ContainsKey("--owner") && !options.ContainsKey("--generation"),
+                "A private claim supplies the generation and owner for this project or source root");
+            ProjectReceipt.Outside(root!, Path.GetFullPath(claim));
+            var receipt = Typed(Read(claim), "result", JsonValueKind.Object);
+            Require(Text(receipt, "status") == "claimed" && Text(receipt, "stream_key") == key, "Private claim does not own this review stream");
+            options.Add("--generation", Number(receipt, "generation").ToString(CultureInfo.InvariantCulture));
+            options.Add("--owner", Text(receipt, "owner"));
+        }
+        using var stage = project != null && command == "state-record" ? ManualAdmission.Stage(store, root!, Need("--run")) : null;
         JsonObject action;
         if (command == "state-claim")
             action = new() { ["kind"] = "claim", ["repository_key"] = repository, ["stream"] = name, ["binding"] = binding, ["attempt_id"] = Need("--attempt-id"),
@@ -57,8 +72,9 @@ internal static partial class ReviewBundles
         {
             string? reviewer = options.GetValueOrDefault("--reviewer");
             if (reviewer != null) ProjectReceipt.ValidateLabel(reviewer, "reviewer");
-            var report = FindingReport(Need("--run"), null, root, Switch("--allow-partial"), false, reviewer, InventoryRequestValidator(cache!, root!));
+            var report = FindingReport(stage?.Run ?? Need("--run"), null, root, Switch("--allow-partial"), false, reviewer, InventoryRequestValidator(cache!, root!));
             report = FindingContract.ReadReview(JsonSerializer.SerializeToElement(report, OutputContext.Default.JsonObject), "FindingReport");
+            stage?.Seal(project!, Count("--generation"), report);
             var records = report["decision_records"]?.AsArray() ?? [];
             Require((ulong)records.Count == Num(report["summary"]!["reviewed"]), "State requires native decision records for every reviewed item");
             var links = new JsonArray();
@@ -78,6 +94,17 @@ internal static partial class ReviewBundles
         }
         else
             action = new() { ["kind"] = "end", ["key"] = key, ["generation"] = Count("--generation"), ["owner"] = Need("--owner"), ["status"] = Need("--status") };
+        var admitted = project?["admitted_report"];
+        if (command == "state-end" && project != null && (admitted != null || claim != null))
+        {
+            action["inventory_input_fingerprint"] = Copy(project["inventory_fingerprint"]);
+            if (admitted != null)
+            {
+                Require(Num(admitted["generation"]) == Count("--generation"), "Project report belongs to a different generation");
+                ManualAdmission.CheckFindings(projectPath!, project);
+                action["findings_sha256"] = Copy(admitted["findings_sha256"]);
+            }
+        }
         JsonObject result;
         string operation = Need("--operation-key");
         bool finish = retention && Str(action["status"]) == "finished";
@@ -125,6 +152,12 @@ internal static partial class ReviewBundles
                 result["memory"] = retained;
             }
             catch (Exception e) when (MemoryUnavailable(e)) { result["memory"] = new JsonObject { ["status"] = "pending", ["reason"] = e.Message }; }
+        }
+        if (stage != null) result["project_run"] = stage.Publish(Num(result["sequence"])!.Value, project!);
+        if (command == "state-end" && admitted != null)
+        {
+            result["project_run"] = ChangedPaths.Resolve(Path.GetFullPath(projectPath!));
+            result["admitted_report"] = Copy(admitted);
         }
         return result;
     }

@@ -109,12 +109,18 @@ internal static partial class ReviewBundles
     private static string IdentityHash(string version, JsonNode value) => version + ":" +
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(WireJson(new JsonArray((JsonNode)version, value.DeepClone())))));
 
-    private static string WireJson(JsonNode node)
+    private static string WireJson(JsonNode node) => WireJson(node, pretty: false);
+
+    private static string WireJson(JsonNode node, bool pretty)
     {
         var text = new StringBuilder();
         Write(node);
         return text.ToString();
-        void Write(JsonNode? value)
+        void Indent(int depth)
+        {
+            if (pretty) text.Append('\n').Append(' ', depth * 2);
+        }
+        void Write(JsonNode? value, int depth = 0)
         {
             if (value is JsonObject obj)
             {
@@ -123,10 +129,12 @@ internal static partial class ReviewBundles
                 foreach (var (name, item) in obj)
                 {
                     if (index++ > 0) text.Append(',');
+                    Indent(depth + 1);
                     ChangedSnapshot.AppendJsonString(text, name);
-                    text.Append(':');
-                    Write(item);
+                    text.Append(pretty ? ": " : ":");
+                    Write(item, depth + 1);
                 }
+                if (index > 0) Indent(depth);
                 text.Append('}');
             }
             else if (value is JsonArray array)
@@ -135,8 +143,10 @@ internal static partial class ReviewBundles
                 for (int i = 0; i < array.Count; i++)
                 {
                     if (i > 0) text.Append(',');
-                    Write(array[i]);
+                    Indent(depth + 1);
+                    Write(array[i], depth + 1);
                 }
+                if (array.Count > 0) Indent(depth);
                 text.Append(']');
             }
             else if (value is JsonValue scalar && scalar.TryGetValue<string>(out string? s)) ChangedSnapshot.AppendJsonString(text, s);

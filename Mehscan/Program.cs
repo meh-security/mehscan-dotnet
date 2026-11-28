@@ -24,6 +24,9 @@ internal static class Program
         mehscan state end --store DIR --stream NAME (--repository-key KEY | --inventory DIR --source-root ROOT) --generation N --owner TOKEN --operation-key KEY --status finished|incomplete|cancelled
                           [--memory-store FILE | --memory-mode temporary]
         mehscan state status|history --store DIR --stream NAME (--repository-key KEY | --inventory DIR)
+        mehscan state claim --project-run FILE --attempt-id ID --expected-generation N --operation-key KEY
+        mehscan state record --project-run FILE --run DIR --claim CLAIM_FILE --operation-key KEY
+        mehscan state end --project-run ADMITTED_FILE --claim CLAIM_FILE --status finished|incomplete|cancelled --operation-key KEY
         mehscan state plan-template (--inventory DIR --source-root ROOT | --project-run FILE) [--policy value|comprehensive] [--selection all|policy]
                                     [--skill-root DIR] [--provider-contract FILE] [--review-orchestration FILE]
         mehscan state runtime-template --skill-root DIR [--policy value|comprehensive] [--provider-contract FILE] [--review-orchestration FILE]
@@ -124,10 +127,10 @@ internal static class Program
             "source-review-plan" => ["--close-receipt", "--inventory", "--review-ids", "--include-supporting-source"],
             "review-facts" => ["--inventory", "--notes", "--facts", "--output", "--contract"],
             "review-inventory" => ["--changed-from", "--files-from", "--diff-mode", "--target", "--merge-base", "--continue-from", "--marker-page", "--output", "--repository-key", "--source-repository-key", "--include-review-material", "--timings"],
-            "state-claim" => ["--store", "--stream", "--inventory", "--source-root", "--attempt-id", "--expected-generation", "--operation-key", "--coordination-key", "--retry"],
-            "state-record" => ["--store", "--stream", "--inventory", "--source-root", "--run", "--generation", "--owner", "--operation-key", "--allow-partial", "--reviewer", "--supersessions", "--memory-mode", "--memory-store"],
-            "state-end" => ["--store", "--stream", "--repository-key", "--generation", "--owner", "--operation-key", "--status", "--memory-mode", "--memory-store", "--inventory", "--source-root"],
-            "state-status" or "state-history" => ["--store", "--stream", "--inventory", "--repository-key"],
+            "state-claim" => ["--project-run", "--store", "--stream", "--inventory", "--source-root", "--attempt-id", "--expected-generation", "--operation-key", "--coordination-key", "--retry"],
+            "state-record" => ["--project-run", "--claim", "--store", "--stream", "--inventory", "--source-root", "--run", "--generation", "--owner", "--operation-key", "--allow-partial", "--reviewer", "--supersessions", "--memory-mode", "--memory-store"],
+            "state-end" => ["--project-run", "--claim", "--store", "--stream", "--repository-key", "--generation", "--owner", "--operation-key", "--status", "--memory-mode", "--memory-store", "--inventory", "--source-root"],
+            "state-status" or "state-history" => ["--project-run", "--store", "--stream", "--inventory", "--repository-key"],
             "state-runtime-template" => ReviewBundles.RuntimeOptions,
             "state-plan-template" => [.. ReviewBundles.RuntimeOptions, "--inventory", "--source-root", "--project-run", "--selection"],
             "memory-knowledge-put" => ["--source-root", "--inventory", "--input", "--store"],

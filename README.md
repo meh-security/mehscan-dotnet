@@ -94,6 +94,15 @@ mehscan state end --store ../journal --stream main --repository-key "$REPO_KEY" 
 mehscan state history --store ../journal --stream main --repository-key "$REPO_KEY"
 ```
 
+With a prepared project, save the claim and use the project run returned by `state record` to close the exact admitted report. This example uses `jq` to read that path from the receipt.
+
+```sh
+mehscan state claim --project-run ../inventory/project-run.json --attempt-id review-1 --expected-generation 0 --operation-key claim-1 > ../claim.json
+mehscan state record --project-run ../inventory/project-run.json --run ../review-run --claim ../claim.json --operation-key record-1 > ../record.json
+mehscan state end --project-run "$(jq -r .project_run ../record.json)" --claim ../claim.json --status finished --operation-key close-1 > ../close.json
+mehscan report --close-receipt ../close.json --format sarif --output ../findings.sarif
+```
+
 Retry an interrupted operation with its original key and arguments to recover its receipt. Use `state status` to see current decisions and outstanding subjects. Use `state history` to include prior attempts, superseded decisions and their provenance. The C# and v0.19.0 CLIs can take turns updating the same manual review stream.
 
 To retain decisions when closing a generation, supply `--source-root ROOT --inventory DIR` to `state end`. Add `--memory-store FILE` to choose the database. If retention fails after the journal closes, the receipt reports `pending`. Retrying the same close uses the original generation, even after another attempt starts. To retain an already closed current generation, run `mehscan memory retain --source-root ROOT --inventory DIR --state-store DIR --stream STREAM --generation N`. Retention stores the admitted decisions, cited source, open questions and tracked file and identifier dependencies in one database transaction.
@@ -112,7 +121,7 @@ The response schema binds the fingerprint, result count, review IDs and selected
 
 Pass a review run directory or an admitted `--project-run` file to build findings from its manifest, requests and validated responses. Use `--allow-partial true` to export completed bundles while recording the outstanding reviews in the report scope.
 
-Given a v0.19.0 project close receipt, `report` reads `findings.json` beside the project run named in the receipt. It checks the attempt status, generation and SHA-256 digest before writing an export.
+Given a project close receipt from either CLI, `report` reads `findings.json` beside the project run named in the receipt. It checks the attempt status, generation and SHA-256 digest before writing an export.
 
 ```sh
 mehscan report --run review-run --source-root . --format json --output findings.json
@@ -244,7 +253,7 @@ The reference is [meh-security/mehscan v0.19.0](https://github.com/meh-security/
 | Source navigation | Repository discovery, bounded reads and searches, portable locations and JSON query journals | Source, structural, outline, symbol, imports, enclosing-at, references, paths, native call sites, provenance and offline RustSec version checks |
 | Declarative detection | 432 rules across 50 YAML catalogs. 415 rules supply 2,219 structural patterns. The other 17 require captures from native analysis passes | Compiles the shipped patterns for the languages present and emits raw matches with semantic capture names |
 | Security evidence and candidate admission | Language-specific checks resolve APIs, operands, guards and configuration. Procedural passes add evidence. 51 relation contracts contribute to bounded security paths | C# evidence covers ASP.NET input and output, file operations, streaming uploads, standalone C# and EF model policies. Razor, Blazor and Web Forms templates produce output evidence. All 15 built-in Ruby rules emit scoped evidence and link direct Rails operands. Six C/C++ call rules and two local buffer validation rules emit scoped evidence. The C# CLI exports raw scan JSON, candidate JSON and candidate SARIF, with additional semantic passes still to migrate for other languages |
-| Review and reporting | Investigation bundles and identity, review state, Turso memory, project workflows, final reports, benchmark and evaluation commands | C# inspects saved inventories and bundles, validates responses, summarizes runs and exports triaged findings. C# generates initial and continuation inventories from .NET scans. Bundle generation and project attempt management remain in progress |
+| Review and reporting | Investigation bundles and identity, review state, Turso memory, project workflows, final reports, benchmark and evaluation commands | C# inspects saved inventories and bundles, validates responses, summarizes runs and exports triaged findings. C# generates inventories and bundles from .NET scans, records manual reviews, retains their decisions and publishes closed project reports. Planned and assigned review workflows remain in progress |
 
 ## Output and performance
 

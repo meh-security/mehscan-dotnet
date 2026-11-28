@@ -1,4 +1,4 @@
-"""Prepare the three input trees for the scan benchmark from two source checkouts."""
+"""Prepare fixed input trees for the scan benchmark from two source checkouts."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -10,6 +10,8 @@ def main():
     parser.add_argument('--upstream', type=Path, required=True)
     parser.add_argument('--port', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--include-javascript', action='store_true',
+                        help='Also collect JS, TS and embedded script sources from the upstream fixtures')
     args = parser.parse_args()
     output = args.output
     output.mkdir(parents=True, exist_ok=False)
@@ -25,6 +27,11 @@ def main():
         for f in (fixtures / name).rglob('*'):
             if f.is_file() and (f.suffix.lower() in extensions | {'.csproj', '.props', '.targets'} or f.name.lower() == 'web.config'):
                 copy(f, output / 'corpus' / f.relative_to(fixtures))
+    if args.include_javascript:
+        script_extensions = {'.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.mts', '.cts', '.vue', '.ejs'}
+        for f in fixtures.rglob('*'):
+            if f.is_file() and f.suffix.lower() in script_extensions:
+                copy(f, output / 'js-family' / f.relative_to(fixtures))
     tracked = subprocess.check_output(['git', '-C', args.port, 'ls-files', '-z', 'AstGrep', 'Mehscan'])
     for entry in tracked.decode('utf-8').split('\0'):
         path = Path(entry)

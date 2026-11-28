@@ -2,6 +2,40 @@
 
 The Linux x64 tests compared Rust v0.19.0 with two .NET 11 builds, Native AOT and framework-dependent Release. Every workload and worker count produced equal parsed JSON across implementations, including coverage, evidence and security paths.
 
+## Language-pass refactor
+
+Both executables used .NET 11.0.100, Linux x64 Native AOT and Release settings. The baseline is commit `8db831b` and the refactored scanner is `95567bc`. The Python harness ran ten alternating pairs of fresh processes per configuration with a warm filesystem cache and CPU affinity 0–3. Before timing each configuration it compared the complete parsed scan reports. Positive wall-time changes mean the refactored build took longer. RSS values are medians of per-process peaks. [Raw samples](language-pass-refactor.csv)
+
+The historical column reproduces the Native AOT measurements at `779548d` for the same four fixed input trees. Subsequent commits added language features before the refactor. The paired baseline and refactored measurements isolate this change. [Historical samples](release-jit-vs-aot.csv)
+
+| Workload | Workers | Historical AOT, ms | Baseline, ms | Refactored, ms | Change | Baseline RSS, MiB | Refactored RSS, MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Small Razor project | 1 | 101.9 | 81.4 | 78.7 | -3.3% | 47.5 | 47.5 |
+| Small Razor project | 4 | 80.4 | 81.0 | 78.4 | -3.2% | 47.6 | 47.7 |
+| eShop storefront | 1 | 107.3 | 107.1 | 110.5 | +3.2% | 53.4 | 53.3 |
+| eShop storefront | 4 | 98.9 | 99.8 | 96.1 | -3.7% | 54.0 | 54.1 |
+| Combined .NET fixtures | 1 | 231.3 | 251.7 | 259.2 | +3.0% | 71.6 | 71.6 |
+| Combined .NET fixtures | 4 | 190.7 | 173.4 | 202.1 | +16.5% | 73.7 | 73.4 |
+| Scanner and matcher source | 1 | 779.0 | 846.5 | 810.0 | -4.3% | 102.4 | 102.3 |
+| Scanner and matcher source | 4 | 376.6 | 376.8 | 396.1 | +5.1% | 102.3 | 102.1 |
+| JS/TS and embedded scripts | 1 | — | 413.1 | 412.0 | -0.3% | 124.3 | 124.2 |
+| JS/TS and embedded scripts | 4 | — | 284.9 | 285.8 | +0.3% | 125.3 | 125.4 |
+
+The four-worker .NET fixture and scanner-source runs had the largest initial slowdowns. A separate 30-pair repeat used the same executables, inputs, affinity and harness. The initial gaps did not recur at the same magnitude. [Repeat samples](language-pass-four-worker-repeat.csv)
+
+| Four-worker repeat | Baseline, ms | Refactored, ms | Change | Baseline RSS, MiB | Refactored RSS, MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Combined .NET fixtures | 160.5 | 161.2 | +0.4% | 73.7 | 73.6 |
+| Scanner and matcher source | 369.7 | 375.6 | +1.6% | 102.3 | 101.9 |
+
+The JS-family workload contains 455 files (145,813 bytes) from upstream revision `380a7de`, including JS, JSX, TypeScript, TSX, Vue and EJS. Its input manifest SHA-256 is `5564ff799d69a7b9feb1baaff31aae82d3320febf91d45a030015c15a3cd14f3`. To recreate the archived scanner workload, pass the port at `6d43166` to `prepare.py`. Use `--include-javascript` for the fifth workload and add the eShop snapshot described below.
+
+With the two published executables and prepared inputs, run the comparison from this directory.
+
+```sh
+taskset -c 0-3 python3 compare.py --baseline /path/to/before/mehscan --candidate /path/to/after/mehscan --inputs /tmp/meh-inputs --output /tmp/meh-results
+```
+
 ## Release JIT versus Native AOT
 
 The two executables scanned the same four input snapshots used for the integrated ast-grep benchmark on Linux x64 with a four-CPU quota. Both were published from commit `779548d` with `-c Release -r linux-x64` using SDK 11.0.100. The framework-dependent JIT build ran on .NET 11.0.0 with default tiering and application ReadyToRun disabled. The Native AOT build used `PublishAot=true`.

@@ -14,7 +14,7 @@ internal static class Program
         mehscan report --close-receipt FILE [--format json|sarif|markdown|json-sarif] [--output FILE]
                        [--scope-label TEXT] [--project NAME] [--revision REF] [--sarif-category CATEGORY] [--sarif-run-id ID]
 
-        mehscan scan [ROOT] [--format text|matches|evidence|json|candidates|sarif-candidates] [--include-tests] [--jobs N]
+        mehscan scan [ROOT] [--format text|matches|matches-text|evidence|json|candidates|sarif-candidates] [--include-tests] [--jobs N]
                      [--changed-from REV | --files-from FILE] [--diff-mode full|impact|files]
                      [--target REV] [--merge-base]
         mehscan investigate funnel [ROOT]
@@ -199,13 +199,14 @@ internal static class Program
         if (scan)
         {
             var format = options.GetValueOrDefault("--format", "text");
-            if (format is not ("text" or "matches" or "evidence" or "json" or "candidates" or "sarif" or "sarif-candidates")) throw new ArgumentException("Unknown scan format: " + format);
+            if (format is not ("text" or "matches" or "matches-text" or "evidence" or "json" or "candidates" or "sarif" or "sarif-candidates")) throw new ArgumentException("Unknown scan format: " + format);
             bool includeTests = options.ContainsKey("--include-tests");
             int jobs = Number("--jobs", Environment.ProcessorCount);
             var changes = ChangeRequest.Read(repo, options);
-            if (format is "json" or "candidates" or "sarif" or "sarif-candidates")
+            if (format is "text" or "json" or "candidates" or "sarif" or "sarif-candidates")
             {
                 var report = ScanReport.Read(repo, includeTests, jobs, changes);
+                if (format == "text") { ScanReport.WriteSummary(report, Console.Out); return; }
                 if (format != "json") report = ScanCandidates.Build(report);
                 if (format is "sarif" or "sarif-candidates") report = Reporting.CandidateSarif.Build(report);
                 Write(report, OutputContext.Default.JsonObject);

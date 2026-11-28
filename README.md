@@ -194,7 +194,7 @@ The reference is [meh-security/mehscan v0.19.0](https://github.com/meh-security/
 
 ## Output and performance
 
-`scan --format json` writes the v2.1 raw scan artifact with evidence, security paths, file coverage, CWE coverage and diagnostics. `--format candidates` joins each bounded path to its source, sink and protections. Use `--format sarif-candidates` (or `sarif`) to export the same review candidates to SARIF. Changed-line scans preserve the coverage of the files analyzed and return the evidence needed to interpret the retained paths.
+The default `scan` output lists observations and file coverage. Use `--format matches-text` for the earlier raw pattern listing. `scan --format json` writes the v2.1 raw scan artifact with evidence, security paths, file coverage, CWE coverage and diagnostics. `--format candidates` joins each bounded path to its source, sink and protections. Use `--format sarif-candidates` (or `sarif`) to export the same review candidates to SARIF. Changed-line scans preserve the coverage of the files analyzed and return the evidence needed to interpret the retained paths.
 
 `scan --format matches` emits one entry per selected source file. Each raw match contains the rule ID, repository-relative location, and declared captures. Files with syntax or read failures carry an explicit status. Ruby receives `no_declarative_rules` in raw matches mode because its detectors are procedural. Use `--format evidence` for Ruby operations and Rails paths. A broad pattern such as a two-argument C call can match ordinary application functions. The C# evidence pass checks the callee and arity before emitting buffer-write observations. Use `report --run` for triaged findings from a saved bundle run.
 

@@ -24,6 +24,30 @@ internal static class ScanReport
         return report;
     }
 
+    public static void WriteSummary(JsonObject scan, TextWriter writer)
+    {
+        writer.WriteLine($"root: {scan["root"]}");
+        if (scan["impact_scope"] is {} scope)
+        {
+            writer.WriteLine($"diff scope: {scope["strategy"]} (result policy: {scope["result_policy"]}, {scope["included_file_count"]} files analyzed)");
+            foreach (var reason in scope["reasons"]?.AsArray() ?? []) writer.WriteLine($"  scope reason: {reason}");
+        }
+        var evidence = scan["evidence"]!.AsArray();
+        var coverage = scan["coverage"]!;
+        var totals = coverage["totals"]!;
+        writer.WriteLine($"evidence: {evidence.Count}");
+        writer.WriteLine($"security paths: {scan["security_paths"]?.AsArray().Count ?? 0}");
+        writer.WriteLine($"files: {totals["scanned"]} code scanned, {(int?)totals["secret_scanned"] ?? 0} secret-only scanned, {(int?)totals["secret_skipped"] ?? 0} secret-only skipped, {totals["parse_failed"]} parse failed, {totals["unsupported"]} unsupported, {totals["ignored"]} ignored");
+        foreach (var item in evidence)
+        {
+            var loc = item!["location"]!;
+            string capability = string.Concat(((string)item["capability"]!).Split('_').Select(w => char.ToUpperInvariant(w[0]) + w[1..]));
+            writer.WriteLine($"{loc["path"]}:{loc["start"]!["line"]}:{loc["start"]!["column"]}  {capability}  {item["rule_id"]}");
+        }
+        if (coverage["ignored_subtrees"] is JsonArray { Count: > 0 } excluded)
+            writer.WriteLine("ignored subtrees: " + string.Join(", ", excluded.Select(p => (string)p!)));
+    }
+
     private static void RetainChanged(ImpactScope scope, JsonArray evidence, JsonArray paths)
     {
         var changes = scope.ChangedFiles.ToDictionary(f => f.Path, StringComparer.Ordinal);

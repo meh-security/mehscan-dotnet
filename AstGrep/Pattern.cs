@@ -20,7 +20,7 @@ public sealed partial class Pattern
     public ushort? RootKind { get; }
     public IReadOnlyDictionary<string, int> Variables => slots;
 
-    [GeneratedRegex(@"\$+(?=[A-Z_])|[$][$][$](?!\$)", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\$+(?=[A-Z_])|(?<!\$)[$][$][$](?!\$)", RegexOptions.CultureInvariant)]
     private static partial Regex MetaPrefix();
 
     public Pattern(Language language, string pattern, string? selector = null)
@@ -47,7 +47,7 @@ public sealed partial class Pattern
             {
                 int second = tree[index + 1].Next;
                 if (second < tree[index].Next && !(tree[second].Next == tree[index].Next &&
-                    (tree[second].Missing || tree[second].Start == tree[second].End))) break;
+                    (tree[second].Missing || tree.KindName(second).Length == 0))) break;
                 index++;
             }
             if (index == 0) throw new ArgumentException("A structural pattern must contain one syntax node");
@@ -153,6 +153,7 @@ public sealed partial class Pattern
 
         private bool Children(Element[] goals, int candidate, int end)
         {
+            if (candidate == end) return false;
             for (int i = 0; i < goals.Length; i++)
             {
                 var goal = goals[i];
@@ -165,13 +166,19 @@ public sealed partial class Pattern
                         skipped++;
                     }
                     if (i + 1 == goals.Length) candidate = end;
-                    else if (goals[i + 1].Dollars == 3 && candidate < end) candidate = tree[candidate].Next;
+                    else if (goals[i + 1].Dollars == 3)
+                    {
+                        // Consecutive ellipses need a sibling for the next ellipsis to inspect.
+                        if (candidate == end) return false;
+                        candidate = tree[candidate].Next;
+                        if (candidate == end) return false;
+                    }
                     else
                     {
                         while (candidate < end)
                         {
                             int checkpoint = changed.Count;
-                            bool matches = !tree[candidate].Extra && Match(goals[i + 1], candidate);
+                            bool matches = !(tree[candidate].Extra && goals[i + 1].Dollars != 0) && Match(goals[i + 1], candidate);
                             Rollback(checkpoint);
                             if (matches) break;
                             candidate = tree[candidate].Next;
@@ -201,7 +208,7 @@ public sealed partial class Pattern
                     candidate = node.Next;
                     if (matches) break;
                     Rollback(checkpoint);
-                    if (!(node.Extra || goal.Literal != null && !node.Named)) return false;
+                    if (!(goal.Literal != null && (!node.Named || node.Extra) || goal.Dollars != 0 && node.Extra)) return false;
                 }
             }
             return true;

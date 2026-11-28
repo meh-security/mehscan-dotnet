@@ -1,0 +1,81 @@
+using Mehscan.Testing;
+
+namespace Mehscan.Core.Tests;
+
+public sealed class ChangedScopeTests
+{
+    [Fact]
+    public void ExplicitListNormalizesPathsDeduplicatesAndIgnoresComments()
+    {
+        using var repo = new TestRepository();
+        string source = repo.Write("src/a.cs", "class A {}");
+        string list = repo.Write("selected.txt", $"# changed files\n  src/a.cs \n{source}\nsrc/deleted.cs\n");
+
+        var snapshot = ChangedSnapshot.FromList(repo.Root, list);
+        Assert.Collection(snapshot.Files,
+            file => { Assert.Equal("src/a.cs", file.Path); Assert.Equal("unknown", file.Status); },
+            file => { Assert.Equal("src/deleted.cs", file.Path); Assert.Equal("deleted", file.Status); });
+    }
+
+    [Fact]
+    public void ExplicitListRejectsEscapingPaths()
+    {
+        using var repo = new TestRepository();
+        string list = repo.Write("selected.txt", "../outside.ts\n");
+        Assert.Throws<ArgumentException>(() => ChangedSnapshot.FromList(repo.Root, list));
+    }
+
+    [Fact]
+    public void FingerprintIsIndependentOfCheckoutAndChangesWithBytes()
+    {
+        using var first = new TestRepository();
+        using var second = new TestRepository();
+        first.Write("src/latest.ts", "export const label = 'original';");
+        second.Write("src/latest.ts", "export const label = 'original';");
+        var changed = new ChangedFile("src/latest.ts", "modified", ChangedLines: [new(1, 1)]);
+
+        var left = first.Changes("full", changed).Snapshot;
+        Assert.Equal(left.Fingerprint, second.Changes("full", changed).Snapshot.Fingerprint);
+        second.Write("src/latest.ts", "export const label = 'replacement';");
+        Assert.NotEqual(left.Fingerprint, second.Changes("full", changed).Snapshot.Fingerprint);
+    }
+
+    [Theory]
+    [InlineData("full", "changed_locations", "full_scan_changed_results")]
+    [InlineData("files", "changed_files", "changed_files_only")]
+    [InlineData("impact", "impact_scope", "changed_and_bounded_dependents")]
+    public void ScopeReportsItsPolicyAndIncludesTheRequestedFile(string mode, string policy, string strategy)
+    {
+        using var repo = new TestRepository();
+        repo.Write("ui/view.ts", "export const title = 'Current';");
+        repo.Write("ui/peer.ts", "export const title = 'Sibling';");
+        repo.Write("docs/other.ts", "export const title = 'Unrelated';");
+        var request = repo.Changes(mode, new ChangedFile("ui/view.ts", "modified"));
+        var report = repo.Evidence(request);
+        var scope = Assert.IsType<ImpactScope>(report.ImpactScope);
+
+        Assert.Equal(policy, scope.ResultPolicy);
+        Assert.Equal(strategy, scope.Strategy);
+        string[] expected = mode switch
+        {
+            "full" => ["docs/other.ts", "ui/peer.ts", "ui/view.ts"],
+            "files" => ["ui/view.ts"],
+            _ => ["ui/peer.ts", "ui/view.ts"]
+        };
+        Assert.Equal(expected, report.Coverage.Select(file => file.Path));
+    }
+
+    [Theory]
+    [InlineData("deleted", "full_fallback")]
+    [InlineData("renamed", "full_fallback")]
+    public void RemovingOrRenamingAFileExpandsImpactToTheFullScan(string status, string strategy)
+    {
+        using var repo = new TestRepository();
+        repo.Write("src/current.ts", "export const title = 'Current';");
+        var scope = Assert.IsType<ImpactScope>(repo.Evidence(repo.Changes("impact",
+            new ChangedFile("src/removed.ts", status))).ImpactScope);
+        Assert.Equal(strategy, scope.Strategy);
+        Assert.Equal("all", scope.ResultPolicy);
+        Assert.True(scope.FullScan);
+    }
+}

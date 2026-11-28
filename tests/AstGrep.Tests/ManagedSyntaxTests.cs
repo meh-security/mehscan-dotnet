@@ -1,0 +1,83 @@
+using System.Text;
+
+namespace AstGrep.Tests;
+
+public sealed class ManagedSyntaxTests
+{
+    [Theory]
+    [InlineData(Language.Csharp, "class Example { string Caption => $\"{42}\"; }")]
+    [InlineData(Language.Csharp, "class Example { string Caption => \"\"\"alpha\"\"\"; }")]
+    [InlineData(Language.Javascript, "const card = <div>{title}</div>;")]
+    [InlineData(Language.Typescript, "interface Item { label: string }\nconst item = { label: 'é' } satisfies Item;")]
+    [InlineData(Language.Tsx, "const card = <Panel title={'café'} />;")]
+    [InlineData(Language.Html, "<script>const text = '<b>';</script><p>Résumé 🌱</p>")]
+    public void ManagedRowsPreserveHierarchyAndUtf8Ranges(Language language, string source)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(source);
+        var tree = new SyntaxTree(language, bytes);
+        Assert.False(tree[0].HasError);
+        Assert.Equal(-1, tree[0].Parent);
+        Assert.Equal(tree.Count, tree[0].Next);
+        Assert.Equal(bytes, tree.Text(0).ToArray());
+
+        for (int index = 0; index < tree.Count; index++)
+        {
+            var row = tree[index];
+            Assert.InRange(row.Next, index + 1, tree.Count);
+            Assert.InRange(row.Start, 0, row.End);
+            Assert.InRange(row.End, row.Start, bytes.Length);
+            Assert.False(row.Missing);
+            Assert.False(string.IsNullOrEmpty(tree.KindName(index)));
+            int nextChild = index + 1;
+            foreach (int child in tree.Children(index))
+            {
+                Assert.Equal(nextChild, child);
+                Assert.Equal(index, tree[child].Parent);
+                Assert.InRange(tree[child].Start, row.Start, row.End);
+                Assert.InRange(tree[child].End, row.Start, row.End);
+                nextChild = tree[child].Next;
+            }
+            Assert.Equal(row.Next, nextChild);
+        }
+    }
+
+    [Fact]
+    public void FunctionFieldsAndAncestorsUseTheSameIndex()
+    {
+        var tree = new SyntaxTree(Language.Typescript, "function caption(name: string) { return name; }"u8.ToArray());
+        int function = Assert.Single(tree.Children(0));
+        int name = tree.Field(function, "name");
+        int body = tree.Field(function, "body");
+
+        Assert.Equal("function_declaration", tree.KindName(function));
+        Assert.Equal("caption", Encoding.UTF8.GetString(tree.Text(name)));
+        Assert.Equal("statement_block", tree.KindName(body));
+        Assert.Equal([function, 0], tree.Ancestors(name));
+        Assert.Equal(-1, tree.Field(function, "missing_field"));
+    }
+
+    [Fact]
+    public void ParserReuseDoesNotChangeAnEarlierTreeAfterRecovery()
+    {
+        var first = new SyntaxTree(Language.Javascript, "notify('first');"u8.ToArray());
+        var broken = new SyntaxTree(Language.Javascript, "function unfinished("u8.ToArray());
+        var last = new SyntaxTree(Language.Javascript, "notify('last');"u8.ToArray());
+        var pattern = new Pattern(Language.Javascript, "notify($VALUE)");
+
+        Assert.True(broken[0].HasError);
+        Assert.False(last[0].HasError);
+        Assert.Equal("'first'", MatchValue(first, pattern));
+        Assert.Equal("'last'", MatchValue(last, pattern));
+
+        static string MatchValue(SyntaxTree tree, Pattern pattern)
+        {
+            var matcher = pattern.ForTree(tree);
+            using var matches = matcher.FindAll().GetEnumerator();
+            Assert.True(matches.MoveNext());
+            var range = Assert.IsType<CaptureRange>(matcher.Capture("VALUE"));
+            string text = Encoding.UTF8.GetString(tree.Source[range.Start..range.End]);
+            Assert.False(matches.MoveNext());
+            return text;
+        }
+    }
+}

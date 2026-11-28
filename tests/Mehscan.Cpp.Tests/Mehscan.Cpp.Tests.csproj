@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../Mehscan/Mehscan.csproj" />
+    <Compile Include="../Support/TestRepository.cs" Link="TestRepository.cs" />
+  </ItemGroup>
+</Project>

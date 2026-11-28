@@ -34,6 +34,8 @@ Use `mehscan evaluate prepare ROOT --manifest PATH` to generate matched trials w
 
 For .NET, the v0.19.0 matched-source manifest accepts C# files. The verdict selector requires a review with a matching language, location and optional rule ID. Standalone template packets without a language field remain available through `investigate review-jobs` and `investigate review-bundles`.
 
+Run the xUnit suites with `dotnet test --solution Mehscan.slnx -c Release`. [Test projects and coverage](tests/README.md)
+
 ## Adding a language
 
 The scanner discovers files and plans the changed-file scope once. It groups selected files by language, calls each registered evidence pass once per batch, then combines coverage, evidence, paths and diagnostics in report order. A pass owns its parser choice, rule compilation, project indexes and worker loops. [Scan entry point](Mehscan/Scanning/Scanner.cs) · [Pass registry](Mehscan/Scanning/LanguageScan.cs)

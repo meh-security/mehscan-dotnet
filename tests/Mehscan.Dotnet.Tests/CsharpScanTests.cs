@@ -1,0 +1,133 @@
+using Mehscan.Testing;
+
+namespace Mehscan.Dotnet.Tests;
+
+public sealed class CsharpScanTests
+{
+    [Fact]
+    public void MinimalRouteBindsItsQueryParameterToTheMatchingFileRead()
+    {
+        using var repo = new TestRepository();
+        repo.Write("Routes.cs", """
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.AspNetCore.Mvc;
+            using Microsoft.AspNetCore.Http;
+            using System.IO;
+
+            var builder = WebApplication.CreateBuilder(args);
+            var app = builder.Build();
+            app.MapGet("/manual", ([FromQuery] string document) => File.ReadAllText(document));
+            app.MapGet("/index", () => File.ReadAllText("index.txt"));
+            """);
+
+        var report = repo.Evidence();
+        var evidence = report.Evidence.OfType<DotnetEvidence>().ToArray();
+        var parameter = Assert.Single(evidence, e => e.RuleId == "csharp-aspnet-minimal-parameter-source");
+        Assert.Equal("document", parameter.Captures!["parameter"].Text);
+        var reads = evidence.Where(e => e.RuleId == "csharp-filesystem-read").ToArray();
+        Assert.Equal(["document", "\"index.txt\""], reads.Select(e => e.Captures!["path"].Text));
+        var path = Assert.Single(report.SecurityPaths!);
+        Assert.Equal("filesystem_read", path.Capability);
+        Assert.Equal(parameter.Id, path.SourceEvidenceId);
+        Assert.Equal(reads[0].Id, path.SinkEvidenceId);
+        Assert.Equal(["source", "alias", "sink"], path.Steps.Select(step => step.Kind));
+    }
+
+    [Fact]
+    public void LocalTypeDoesNotBindToSystemIo()
+    {
+        using var repo = new TestRepository();
+        repo.Write("File.cs", """
+            class File { public static string ReadAllText(string name) => name; }
+            class Overview { string Load() => File.ReadAllText("sample"); }
+            """);
+
+        var report = repo.Evidence();
+        Assert.Equal("scanned", Assert.Single(report.Coverage).Status);
+        Assert.Empty(report.Evidence);
+    }
+
+    [Fact]
+    public void ParseRecoveryKeepsAnIntactOperationAndMarksCoverage()
+    {
+        using var repo = new TestRepository();
+        repo.Write("Overview.cs", """
+            using System.IO;
+            class Overview
+            {
+                string Index() => File.ReadAllText("outline.txt");
+                void Incomplete( {
+            }
+            """);
+
+        var report = repo.Evidence();
+        var coverage = Assert.Single(report.Coverage);
+        Assert.Equal("parse_failed", coverage.Status);
+        Assert.Equal(1, coverage.EvidenceCount);
+        var read = Assert.IsType<DotnetEvidence>(Assert.Single(report.Evidence));
+        Assert.Equal("csharp-filesystem-read", read.RuleId);
+        Assert.Equal("\"outline.txt\"", read.Captures!["path"].Text);
+        Assert.Equal(4, read.Location.Start.Line);
+    }
+
+    [Fact]
+    public void ProcessArgumentsAndDatabaseParametersStaySeparateFromTheirTargets()
+    {
+        using var repo = new TestRepository();
+        repo.Write("Maintenance.cs", """
+            using System.Diagnostics;
+            using System.Data.SqlClient;
+
+            class Maintenance {
+                void Check(string catalog) {
+                    var info = new ProcessStartInfo("dotnet");
+                    info.ArgumentList.Add("--info");
+                    Process.Start(info);
+                    var command = new SqlCommand("SELECT name FROM catalogs WHERE name = @name");
+                    command.Parameters.AddWithValue("@name", catalog);
+                    command.ExecuteReader();
+                }
+            }
+            """);
+
+        var evidence = repo.Evidence().Evidence.OfType<DotnetEvidence>().ToArray();
+        var process = Assert.Single(evidence, e => e.RuleId == "csharp-process-start-info");
+        var argument = Assert.Single(evidence, e => e.RuleId == "csharp-process-argument-separation");
+        Assert.Equal("\"dotnet\"", process.Captures!["command"].Text);
+        Assert.Equal("info", process.Captures["start_info"].Text);
+        Assert.Equal("\"--info\"", argument.Captures!["value"].Text);
+        Assert.Equal("info", argument.Captures["process"].Text);
+        var query = Assert.Single(evidence, e => e.RuleId == "csharp-database-query");
+        var parameter = Assert.Single(evidence, e => e.RuleId == "csharp-sql-parameterization");
+        Assert.Contains("@name", query.Captures!["query"].Text);
+        Assert.Equal("\"@name\"", parameter.Captures!["parameter"].Text);
+        Assert.Equal("catalog", parameter.Captures["value"].Text);
+    }
+
+    [Fact]
+    public void CsharpScanRetainsRelatedPathEvidenceWhenOnlyTheSinkLineChanges()
+    {
+        using var repo = new TestRepository();
+        repo.Write("Preview.cs", """
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.AspNetCore.Mvc;
+            using Microsoft.AspNetCore.Http;
+            using System.IO;
+
+            var builder = WebApplication.CreateBuilder(args);
+            var app = builder.Build();
+            app.MapGet("/preview", ([FromQuery] string document) =>
+            {
+                var text = File.ReadAllText(document);
+                return text;
+            });
+            """);
+        var report = repo.Evidence(repo.Changes("full", new ChangedFile("Preview.cs", "modified", ChangedLines: [new(10, 10)])));
+
+        var path = Assert.Single(report.SecurityPaths!);
+        var evidence = report.Evidence.OfType<DotnetEvidence>().ToArray();
+        var parameter = Assert.Single(evidence, e => e.Id == path.SourceEvidenceId);
+        Assert.Equal(8, parameter.Location.Start.Line);
+        Assert.Equal(10, Assert.Single(evidence, e => e.Id == path.SinkEvidenceId).Location.Start.Line);
+    }
+}

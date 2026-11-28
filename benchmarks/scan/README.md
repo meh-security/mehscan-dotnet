@@ -1,8 +1,8 @@
-# .NET 11 Native AOT and Rust scan performance
+# .NET 11 and Rust scan performance
 
 Both Linux x64 executables ran the built-in semantic scan with JSON output. All six workload and worker-count combinations produced equal parsed JSON, including coverage, evidence and security paths.
 
-## Results
+## Native AOT results
 
 Each cell reports the median of ten fresh CLI processes with warm filesystem caches. Times include process startup, source discovery, analysis and JSON serialization. Peak RSS is per process.
 
@@ -14,6 +14,23 @@ Each cell reports the median of ten fresh CLI processes with warm filesystem cac
 | Combined .NET fixtures | 4 | 471.2 ms | 157.7 ms | .NET 2.99× | 50.8 MiB | 66.4 MiB |
 | Scanner and matcher source | 1 | 8,573.3 ms | 904.3 ms | .NET 9.48× | 34.7 MiB | 93.5 MiB |
 | Scanner and matcher source | 4 | 3,356.7 ms | 404.9 ms | .NET 8.29× | 40.2 MiB | 94.9 MiB |
+
+## Framework-dependent Release build
+
+The ordinary .NET 11 Release build ran against the same Rust release and the same three input trees. Each time below is the median of ten paired fresh-process runs. The benchmark verified parsed report equality for every workload and worker count. Rust timings here come from the JIT comparison run. [JIT samples](jit-samples.csv)
+
+| Input | Workers | Rust time | .NET JIT time | Faster implementation | Rust peak RSS | .NET JIT peak RSS |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| Small Razor project | 1 | 41.3 ms | 666.6 ms | Rust 16.15× | 28.8 MiB | 73.6 MiB |
+| Small Razor project | 4 | 44.7 ms | 684.3 ms | Rust 15.32× | 28.8 MiB | 73.8 MiB |
+| Combined .NET fixtures | 1 | 1,138.6 ms | 1,358.1 ms | Rust 1.19× | 48.6 MiB | 99.5 MiB |
+| Combined .NET fixtures | 4 | 492.2 ms | 883.2 ms | Rust 1.79× | 51.0 MiB | 104.9 MiB |
+| Scanner and matcher source | 1 | 8,963.0 ms | 2,288.5 ms | .NET 3.92× | 34.6 MiB | 130.3 MiB |
+| Scanner and matcher source | 4 | 3,432.4 ms | 1,033.6 ms | .NET 3.32× | 40.3 MiB | 140.4 MiB |
+
+The framework-dependent executable used .NET runtime 11.0.0 and the Release apphost from the same scanner commit as the Native AOT build. The scanner assembly SHA-256 was `76384323653b80e8a89073c5b44efae911c4bef2900b7b53ba465168c737cd9f`. Both comparisons include process startup and their usual runtime initialization. Each process exits after one scan.
+
+To repeat the JIT comparison, build the pinned checkout with `dotnet build Mehscan -c Release`. Pass `Mehscan/bin/Release/net11.0/mehscan` as the harness’s `--dotnet` argument and use a separate output directory.
 
 ## Workloads
 

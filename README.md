@@ -81,7 +81,9 @@ For `.cshtml` and `.razor`, the built-in markup scan locates `Html.Raw` and dire
 
 C# evidence also covers deserialization. It resolves five legacy formatter types through imports, aliases, constructors and visible receiver declarations. The nearest discovered `.csproj` supplies the target frameworks, SDK, desktop flags, formatter compatibility package and opt-in setting. The same call can be reported as an active sink, a sink with unknown runtime applicability or a non-executing configuration observation. Typed System.Text.Json reads and request-selected XML serializer types have separate records.
 
-For a recognized HTTP or RPC input that reaches a serializer payload, `security_paths` records the parameter and each supported local alias or projection. A branch-dependent path carries an explicit uncertainty reason. Changed-line scans retain the source and sink for a returned path. Each report lists its implemented rules. Further C# operation and data-flow passes are tracked in the migration plan.
+The response-output rules cover raw header values, content-disposition filenames, same-value newline rejection, inline HTML file results and trusted markup. Logger calls distinguish rendered messages, static structured templates and potentially sensitive arguments. Response-body evidence distinguishes writes to a framework console or typed string buffer. HTML encoding observations and their source ranges are available for review. As in v0.19.0, a path marked `protected` can associate an encoder with the same input elsewhere in the method. Inspect its recorded steps before relying on that label.
+
+For a recognized HTTP or RPC input that reaches a supported output or serializer payload, `security_paths` records the parameter and each supported local alias or projection. A branch-dependent path carries an explicit uncertainty reason. Changed-line scans retain the source and sink for a returned path. Each report lists its implemented rules. Further C# operation and data-flow passes are tracked in the migration plan.
 
 ## Ruby evidence and direct Rails paths
 

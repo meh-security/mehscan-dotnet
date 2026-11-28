@@ -21,7 +21,6 @@ internal sealed partial class CsharpDocument
     public static readonly string[] SerializerRuleIds = [.. Serializers.Select(s => s.Rule), Inactive, TypedJson, XmlSource, XmlSink];
     private readonly Dictionary<(string Actual, string Canonical), bool> resolvedTypes = [];
     private readonly Dictionary<int, DotnetEvidence> serializerObservations = [];
-    private Dictionary<string, List<int>>? receiverDeclarations;
 
     public void CollectSerializers(DotnetProjects projects)
     {
@@ -94,20 +93,8 @@ internal sealed partial class CsharpDocument
         if (Kind(receiver) == "object_creation_expression") return TypeIs(Text(tree.Field(receiver, "type")), canonical);
         string name = Text(receiver).Trim();
         if (!Identifier(name)) return false;
-        int scope = tree.Ancestors(site).FirstOrDefault(n => Callable(Kind(n)) || Kind(n) == "anonymous_method_expression");
-        if (receiverDeclarations == null)
-        {
-            receiverDeclarations = new(StringComparer.Ordinal);
-            for (int n = 0; n < tree.Count; n++)
-            {
-                if (Kind(n) is not ("parameter" or "variable_declarator")) continue;
-                string declared = Name(n);
-                if (!receiverDeclarations.TryGetValue(declared, out var nodes)) receiverDeclarations.Add(declared, nodes = []);
-                nodes.Add(n);
-            }
-        }
-        if (!receiverDeclarations.TryGetValue(name, out var declarations)) return false;
-        foreach (int n in declarations)
+        int scope = FlowScope(site);
+        foreach (int n in ReceiverDeclarations(name))
         {
             if (n >= site) break;
             if (n < scope) continue;
@@ -151,7 +138,7 @@ internal sealed partial class CsharpDocument
                         ["http", "xml", "dynamic-type", "attacker-controlled"]);
                     var sink = SerializationObservation(creation, name, XmlSink, "sink", ["CWE-470", "CWE-502"],
                         ["xml", "deserialization", "dynamic-type", "type-get-type"]);
-                    if (Usable(input) && Usable(sink) && !InControlFlow(name, FlowScope(name))) AddSerializerPath(input, sink, []);
+                    if (Usable(input) && Usable(sink) && !InControlFlow(name, FlowScope(name))) AddInputPath(input, sink, []);
                 }
             }
         }
@@ -178,31 +165,25 @@ internal sealed partial class CsharpDocument
         if (kind == "sink")
         {
             string expression = capture.Text.Trim();
-            string text = expression.TrimStart('@');
-            bool dynamic = literal.Value is not StringLiteral && !(text.StartsWith('"') && text.EndsWith('"'));
+            bool dynamic = DynamicOperand(expression, literal);
             if (dynamic) tags.Add("review-origin:decision-critical");
             tags.Add("loader-capability:executable-object");
             string value = Compact(capture.Text);
             bool fileContent = value.Contains("readFileSync(") || value.StartsWith("open(", StringComparison.Ordinal) ||
                 value.Contains("File.OpenRead(") || value.Contains("Files.newInputStream(");
             tags.Add(fileContent ? "deserialization-input:file-content" : "deserialization-input:bytes-or-text");
-            // The shared loader pass also records the language for an interpolated operand,
-            // even when its current fragments fold to a single string.
-            bool interpolated = expression.Contains('{') && (expression.StartsWith("$\"", StringComparison.Ordinal) ||
-                expression.StartsWith("$@\"", StringComparison.Ordinal) || expression.StartsWith("@$\"", StringComparison.Ordinal));
-            bool quoted = expression.Length >= 2 && expression[0] is '"' or '\'' or '`' && expression[^1] == expression[0];
-            if (!dynamic && (interpolated || literal.Value is not StringLiteral && !quoted))
+            if (!dynamic && ReviewLanguageOperand(expression, literal))
                 tags.AddRange(["review-origin:decision-critical", "review-language:csharp"]);
         }
         var location = source.Locate(tree[node].Start, tree[node].End);
-        int owner = tree.Ancestors(node).FirstOrDefault(i => Kind(i) is "method_declaration" or "constructor_declaration" or "local_function_statement", -1);
+        int owner = EnclosingMethod(node);
         var item = new DotnetEvidence(EvidenceId.For(file.Relative, rule, tree[node].Start, tree[node].End), rule, kind,
             rule == XmlSource ? "http_request_data" : "deserialization", location, owner >= 0 ? Name(owner) : null,
             new() { ["payload"] = capture }, cwes, [.. tags], "high", new("ast", "mehscan csharp-legacy-deserialization 1", 1),
             new(false, Reach(node), (regions ??= new(source.Bytes)).At(tree[node].Start, tree[node].End), new() { ["payload"] = literal }));
         serializerObservations.Add(node, item);
         Evidence.Add(item);
-        if (kind == "sink" && rule != XmlSink && Usable(item)) LinkSerializerParameters(payload, item);
+        if (kind == "sink" && rule != XmlSink && Usable(item)) LinkInputParameters(payload, item);
         return item;
     }
 }

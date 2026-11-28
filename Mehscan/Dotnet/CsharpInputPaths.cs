@@ -21,7 +21,7 @@ internal sealed partial class CsharpDocument
         return false;
     }
 
-    private void LinkSerializerParameters(int target, DotnetEvidence sink)
+    private void LinkInputParameters(int target, DotnetEvidence sink)
     {
         int scope = FlowScope(target);
         if (!inputParameters.TryGetValue(scope, out var sources)) return;
@@ -31,6 +31,12 @@ internal sealed partial class CsharpDocument
             if (!Usable(input) || input.Location.End.ByteOffset > tree[target].Start) continue;
             string name = input.Captures["parameter"].Text;
             if (!Identifier(name)) continue;
+            var protections = HtmlProtections(target, sink, input, name, conditional);
+            if (!conditional && protections != null)
+            {
+                AddInputPath(input, sink, [], false, protections);
+                continue;
+            }
             var tracked = new Dictionary<string, PathStep[]>(StringComparer.Ordinal) { [name] = [] };
             for (int n = scope + 1; n < target; n++)
             {
@@ -62,7 +68,7 @@ internal sealed partial class CsharpDocument
             foreach (int n in IdentifierNodes(target))
                 if (tracked.TryGetValue(Text(n), out var followed) && (path == null || followed.Length < path.Length))
                     (best, path) = (n, followed);
-            if (path != null) AddSerializerPath(input, sink, [.. path, Alias(best, "ASP.NET-bound parameter " + name)], conditional);
+            if (path != null) AddInputPath(input, sink, [.. path, Alias(best, "ASP.NET-bound parameter " + name)], conditional, protections);
         }
     }
 
@@ -76,14 +82,15 @@ internal sealed partial class CsharpDocument
 
     private PathStep Alias(int n, string symbol) => new("alias", source.Locate(tree[n].Start, tree[n].End), null, symbol);
 
-    private void AddSerializerPath(DotnetEvidence input, DotnetEvidence sink, PathStep[] aliases, bool conditional = false)
+    private void AddInputPath(DotnetEvidence input, DotnetEvidence sink, PathStep[] aliases, bool conditional = false, DotnetEvidence[]? protections = null)
     {
-        string state = conditional ? "Unknown" : aliases.Length == 0 ? "Direct" : "Propagated";
-        PathStep[] steps = [new("source", input.Location, input.Id), .. aliases, new("sink", sink.Location, sink.Id)];
+        string state = protections != null ? "Protected" : conditional ? "Unknown" : aliases.Length == 0 ? "Direct" : "Propagated";
+        var protectionSteps = protections?.Select(e => new PathStep("protection", e.Location, e.Id)) ?? [];
+        PathStep[] steps = [new("source", input.Location, input.Id), .. aliases, .. protectionSteps, new("sink", sink.Location, sink.Id)];
         var key = new StringBuilder().Append(input.Id).Append('\0').Append(sink.Id).Append('\0').Append(state);
         foreach (var step in steps)
         {
-            string kind = step.Kind switch { "alias" => "Alias", "source" => "Source", _ => "Sink" };
+            string kind = step.Kind switch { "alias" => "Alias", "source" => "Source", "protection" => "Protection", _ => "Sink" };
             key.Append(CultureInfo.InvariantCulture, $"\0{kind}\0{step.Location.Start.ByteOffset}\0{step.Location.End.ByteOffset}");
         }
         List<string> reasons = [];
@@ -94,8 +101,8 @@ internal sealed partial class CsharpDocument
             Hub => "signalr_parameter_binding_is_syntactic", Wcf => "wcf_contract_implementation_binding_is_syntactic", _ => null
         };
         if (binding != null) reasons.Add(binding);
-        if (conditional) reasons.Add("control_flow_context_not_modeled");
-        Paths.Add(new(EvidenceId.Hash("path-", key.ToString()), input.Id, sink.Id, sink.Capability, ["CWE-502"],
-            state.ToLowerInvariant(), steps, reasons.Count > 0 ? [.. reasons] : null, new("mehscan bounded-local-flow 1", 4)));
+        if (conditional) reasons.Add(protections == null ? "control_flow_context_not_modeled" : "value_transform_protection_is_syntactic");
+        Paths.Add(new(EvidenceId.Hash("path-", key.ToString()), input.Id, sink.Id, sink.Capability, sink.RuleId == XmlSink ? ["CWE-502"] : sink.CweCandidates!,
+            state.ToLowerInvariant(), steps, reasons.Count > 0 ? [.. reasons] : null, new("mehscan bounded-local-flow 1", 4), protections?.Select(e => e.Id).ToArray()));
     }
 }

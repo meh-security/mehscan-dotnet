@@ -10,6 +10,22 @@ internal sealed partial class CsharpDocument
     private readonly HashSet<string> enumMembers = new(StringComparer.Ordinal);
     private static readonly LiteralFact UnknownValue = new("unknown");
 
+    private static bool DynamicOperand(string expression, LiteralFact literal)
+    {
+        string text = expression.TrimStart('@');
+        return literal.Value is not StringLiteral && !(text.StartsWith('"') && text.EndsWith('"'));
+    }
+
+    // The shared origin pass also records the language of interpolated operands
+    // when the current fragments fold to a known string.
+    private static bool ReviewLanguageOperand(string expression, LiteralFact literal)
+    {
+        bool interpolated = expression.Contains('{') && (expression.StartsWith("$\"", StringComparison.Ordinal) ||
+            expression.StartsWith("$@\"", StringComparison.Ordinal) || expression.StartsWith("@$\"", StringComparison.Ordinal));
+        bool quoted = expression.Length >= 2 && expression[0] is '"' or '\'' or '`' && expression[^1] == expression[0];
+        return interpolated || literal.Value is not StringLiteral && !quoted;
+    }
+
     private static bool Identifier(string value)
     {
         bool first = true;

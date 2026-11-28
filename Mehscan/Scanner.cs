@@ -77,7 +77,8 @@ internal static class Scanner
         var changed = scope?.ResultPolicy == "changed_locations"
             ? scope.ChangedFiles.ToDictionary(f => f.Path, StringComparer.Ordinal) : null;
         var languages = files.Select(f => f.Language!.Value).Where(l => !nativeEvidence || l is Language.C or Language.Cpp);
-        var catalog = RuleCatalog.Compile(languages.ToHashSet(), nativeEvidence);
+        var catalog = RuleCatalog.Compile(languages.ToHashSet(), nativeEvidence ? NativeEvidence.SupportsCatalog : null,
+            nativeEvidence ? NativeEvidence.SupportsRule : null);
         var reports = new FileMatches<T>[files.Length];
         Parallel.For(0, files.Length, new ParallelOptions { MaxDegreeOfParallelism = jobs }, i =>
         {
@@ -113,10 +114,12 @@ internal static class Scanner
     }
 
     // A matcher's capture bindings are valid until the iterator advances.
-    private static IEnumerable<Hit> Matches(SyntaxTree tree, SourceText source, List<RulePattern> rules, bool showFile, ChangedRange[]? lines)
+    internal static IEnumerable<Hit> Matches(SyntaxTree tree, SourceText source, List<RulePattern> rules, bool showFile, ChangedRange[]? lines)
     {
+        if (!showFile) yield break;
         var patterns = rules.Where(r => r.Pattern.CanOccurIn(source.Bytes))
             .ToLookup(r => r.Pattern.RootKind ?? ushort.MaxValue, r => (Rule: r, Matcher: r.Pattern.ForTree(tree)));
+        if (patterns.Count == 0) yield break;
         var seen = new HashSet<(string, int, int)>();
         for (int n = 0; n < tree.Count; n++)
         {
@@ -131,7 +134,6 @@ internal static class Scanner
         {
             var node = tree[n];
             if (!matcher.Matches(n) || !seen.Add((rule.Definition.Id, node.Start, node.End))) return null;
-            if (!showFile) return null;
             var location = source.Locate(node.Start, node.End);
             return lines == null || Overlaps(lines, location) ? new(rule, matcher, n, location) : null;
         }

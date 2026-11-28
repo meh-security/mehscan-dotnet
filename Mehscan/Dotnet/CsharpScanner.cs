@@ -7,7 +7,7 @@ internal sealed record CsharpFileResult(EvidenceCoverage Coverage, List<DotnetEv
 internal static class CsharpScanner
 {
     public static readonly string[] RuleIds = [CsharpDocument.Controller, CsharpDocument.Minimal, CsharpDocument.Grpc,
-        CsharpDocument.Hub, CsharpDocument.Wcf, .. CsharpDocument.SerializerRuleIds];
+        CsharpDocument.Hub, CsharpDocument.Wcf, .. CsharpDocument.SerializerRuleIds, .. CsharpDocument.OutputRuleIds];
 
     public static CsharpFileResult[] Scan(SourceFile[] files, List<SourceFile> discovered, ImpactScope? scope, int jobs)
     {
@@ -51,16 +51,17 @@ internal static class CsharpScanner
                 document.CollectHttp();
                 document.CollectRpc(contracts);
                 document.CollectSerializers(projects);
+                document.CollectOutput();
                 if (changes?.GetValueOrDefault(path)?.ChangedLines is { Length: > 0 } lines)
                 {
                     document.Paths.RemoveAll(p => !p.Steps.Any(step => Scanner.Overlaps(lines, step.Location)));
-                    var retained = document.Paths.SelectMany(p => new[] { p.SourceEvidenceId, p.SinkEvidenceId }).ToHashSet(StringComparer.Ordinal);
+                    var retained = document.Paths.SelectMany(p => p.Steps).Select(s => s.EvidenceId).OfType<string>().ToHashSet(StringComparer.Ordinal);
                     document.Evidence.RemoveAll(e => !retained.Contains(e.Id) && !Scanner.Overlaps(lines, e.Location));
                 }
                 document.Evidence.Sort((a, b) => a.Location.Start.ByteOffset != b.Location.Start.ByteOffset
                     ? a.Location.Start.ByteOffset.CompareTo(b.Location.Start.ByteOffset) : string.CompareOrdinal(a.RuleId, b.RuleId));
             }
-            results[i] = new(new(path, "csharp", "scanned", document.Evidence.Count, "ASP.NET HTTP and RPC parameter bindings and project-aware deserialization"), document.Evidence, document.Paths);
+            results[i] = new(new(path, "csharp", "scanned", document.Evidence.Count, "ASP.NET HTTP and RPC parameter bindings, deserialization, response output and logging"), document.Evidence, document.Paths);
             documents[i] = null;
         });
         return results;

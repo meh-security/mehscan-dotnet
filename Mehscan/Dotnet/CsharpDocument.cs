@@ -10,6 +10,7 @@ internal sealed partial class CsharpDocument(SourceFile file, SourceText source,
     private readonly List<int> methods = [], invocations = [], contracts = [];
     private readonly HashSet<string> declaredTypes = new(StringComparer.Ordinal);
     private readonly HashSet<string> usings = new(StringComparer.Ordinal);
+    private Dictionary<string, List<int>>? receiverDeclarations;
     private ConditionalAvailability? regions;
     private static readonly Reachability Reachable = new("reachable");
 
@@ -62,6 +63,25 @@ internal sealed partial class CsharpDocument(SourceFile file, SourceText source,
     }
 
     private SourceMatch Capture(int n) => source.Match(tree[n].Start, tree[n].End, false);
+
+    private int EnclosingMethod(int node) => tree.Ancestors(node).FirstOrDefault(n =>
+        Kind(n) is "method_declaration" or "constructor_declaration" or "local_function_statement", -1);
+
+    private IEnumerable<int> ReceiverDeclarations(string name)
+    {
+        if (receiverDeclarations == null)
+        {
+            receiverDeclarations = new(StringComparer.Ordinal);
+            for (int n = 0; n < tree.Count; n++)
+            {
+                if (Kind(n) is not ("parameter" or "variable_declarator")) continue;
+                string declared = Name(n);
+                if (!receiverDeclarations.TryGetValue(declared, out var nodes)) receiverDeclarations.Add(declared, nodes = []);
+                nodes.Add(n);
+            }
+        }
+        return receiverDeclarations.TryGetValue(name, out var found) ? found : [];
+    }
 
     private void AddParameter(int parameter, string rule, string symbol, string binding, bool rpc)
     {

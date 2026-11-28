@@ -16,7 +16,8 @@ internal abstract record EvidenceItem;
 internal sealed record PathStep(string Kind, Location Location, string? EvidenceId, string? Symbol = null);
 internal sealed record PathProvenance(string Engine, int MaximumPropagationDepth);
 internal sealed record DirectPath(string Id, string SourceEvidenceId, string SinkEvidenceId, string Capability,
-    string[] CweCandidates, string State, PathStep[] Steps, string[]? UncertaintyReasons, PathProvenance Provenance);
+    string[] CweCandidates, string State, PathStep[] Steps, string[]? UncertaintyReasons, PathProvenance Provenance,
+    string[]? ProtectionEvidenceIds = null);
 
 internal static class EvidenceId
 {

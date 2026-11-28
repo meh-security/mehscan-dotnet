@@ -7,6 +7,11 @@ internal static partial class ReviewBundles
 {
     public static JsonObject FindingReport(string directory, string? responses, string? sourceRoot, bool partial, bool includeDismissed, string? reviewer)
     {
+        return FindingReport(directory, responses, sourceRoot, partial, includeDismissed, reviewer, null);
+    }
+
+    private static JsonObject FindingReport(string directory, string? responses, string? sourceRoot, bool partial, bool includeDismissed, string? reviewer, Action<BoundRequest>? validate)
+    {
         var order = ChangedSnapshot.PathOrder;
         var records = new SortedDictionary<string, List<JsonObject>>(order);
         var decisions = new JsonArray();
@@ -30,7 +35,7 @@ internal static partial class ReviewBundles
         scan["root"] = ".";
         scan["job_fingerprint"] = Copy(run["job_fingerprint"]);
         var triage = Present(run, "response_fingerprint", "work", "family_measurements");
-        triage["response_schema_version"] = versions.Count > 0 ? string.Join('+', versions) : "1.3";
+        triage.Insert(0, "response_schema_version", (JsonNode)(versions.Count > 0 ? string.Join('+', versions) : "1.3"));
         if (reviewer != null) triage.Add("reviewer", reviewer);
         var report = Present(manifest, "source_review_cases");
         if (decisions.Count > 0) report.Add("decision_records", decisions);
@@ -57,6 +62,7 @@ internal static partial class ReviewBundles
 
         void Consume(BoundRequest request, JsonObject set)
         {
+            validate?.Invoke(request);
             versions.Add(Str(set["schema_version"])!);
             var catalog = request.Bundle["identity_catalog"];
             foreach (var answer in Objects(set["results"]))

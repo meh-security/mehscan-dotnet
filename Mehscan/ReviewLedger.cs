@@ -22,14 +22,7 @@ internal static partial class ReviewBundles
         string fingerprint = Text(inventory, "source_fingerprint");
         var entries = Typed(inventory, "entries", JsonValueKind.Array);
         var known = entries.EnumerateArray().Select(e => Text(e, "review_id")).ToHashSet(StringComparer.Ordinal);
-        var scan = cache["scan"]!.AsObject();
-        var evidence = Objects(scan["evidence"]).ToDictionary(e => Str(e["id"])!, StringComparer.Ordinal);
-        var candidates = new Lazy<Dictionary<string, JsonObject>>(() => Objects(ScanCandidates.Build(scan)["candidates"])
-            .Select(e => FindingContract.ReadReview(JsonSerializer.SerializeToElement(e, OutputContext.Default.JsonObject), "Candidate"))
-            .ToDictionary(e => Str(e["id"])!));
-        var markers = new Lazy<Dictionary<string, JsonObject>>(() => MutationPage(new Repository(root).Discover(), scan, checked((int)(ulong)cache["marker_admission"]!["page"]!),
-            Flag(cache["include_review_material"])).Evidence.Select(e => FindingContract.ReadReview(JsonSerializer.SerializeToElement(e, OutputContext.Default.JsonObject), "Evidence"))
-            .ToDictionary(e => Str(e["id"])!));
+        var validate = InventoryRequestValidator(cache, root);
         var reviewed = new SortedDictionary<string, string>(ChangedSnapshot.PathOrder);
         var conflicts = new SortedSet<string>(ChangedSnapshot.PathOrder);
         string[] roots = history.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -60,6 +53,29 @@ internal static partial class ReviewBundles
 
         void Consume(BoundRequest request, JsonObject response)
         {
+            validate(request);
+            foreach (var result in Objects(response["results"]))
+            {
+                string id = Str(result["review_id"])!, decision = Str(result["decision"])!;
+                Require(known.Contains(id), $"History review ID {id} is absent from inventory");
+                if (reviewed.TryGetValue(id, out string? prior) && prior != decision) conflicts.Add(id);
+                reviewed[id] = decision;
+            }
+        }
+    }
+
+    private static Action<BoundRequest> InventoryRequestValidator(JsonObject cache, string root)
+    {
+        var scan = cache["scan"]!.AsObject();
+        var evidence = Objects(scan["evidence"]).ToDictionary(e => Str(e["id"])!, StringComparer.Ordinal);
+        var candidates = new Lazy<Dictionary<string, JsonObject>>(() => Objects(ScanCandidates.Build(scan)["candidates"])
+            .Select(e => FindingContract.ReadReview(JsonSerializer.SerializeToElement(e, OutputContext.Default.JsonObject), "Candidate"))
+            .ToDictionary(e => Str(e["id"])!));
+        var markers = new Lazy<Dictionary<string, JsonObject>>(() => MutationPage(new Repository(root).Discover(), scan, checked((int)(ulong)cache["marker_admission"]!["page"]!),
+            Flag(cache["include_review_material"])).Evidence.Select(e => FindingContract.ReadReview(JsonSerializer.SerializeToElement(e, OutputContext.Default.JsonObject), "Evidence"))
+            .ToDictionary(e => Str(e["id"])!));
+        return request =>
+        {
             var bundle = request.Bundle;
             Require(JsonNode.DeepEquals(bundle["impact_scope"], scan["impact_scope"]) && JsonNode.DeepEquals(bundle["triage_contract"], TriageContract.Value), "History review scope or contract changed");
             if (cache["identity_catalog"] is {} saved)
@@ -81,14 +97,7 @@ internal static partial class ReviewBundles
                         Require(JsonNode.DeepEquals(actual, fact), $"History evidence {id} differs from inventory");
                     }
             }
-            foreach (var result in Objects(response["results"]))
-            {
-                string id = Str(result["review_id"])!, decision = Str(result["decision"])!;
-                Require(known.Contains(id), $"History review ID {id} is absent from inventory");
-                if (reviewed.TryGetValue(id, out string? prior) && prior != decision) conflicts.Add(id);
-                reviewed[id] = decision;
-            }
-        }
+        };
     }
 
     private static IEnumerable<string> HistoryRuns(string root, int depth)

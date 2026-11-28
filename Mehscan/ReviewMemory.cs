@@ -173,19 +173,24 @@ internal static partial class ReviewBundles
     {
         var handle = OperatingSystem.IsWindows() ? File.OpenHandle(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite) :
             new SafeFileHandle(OpenUnixLock(path), ownsHandle: true);
-        if (handle.IsInvalid) { handle.Dispose(); throw new IOException($"Could not open memory lock {path}"); }
+        return LockHandle(handle, path, true);
+    }
+
+    private static unsafe SafeFileHandle LockHandle(SafeFileHandle handle, string path, bool exclusive)
+    {
+        if (handle.IsInvalid) { handle.Dispose(); throw new IOException($"Could not open lock {path}"); }
         try
         {
             if (OperatingSystem.IsWindows())
             {
                 NativeOverlapped offset = default;
-                if (!LockFileEx(handle, 2, 0, uint.MaxValue, uint.MaxValue, &offset)) throw new IOException("Could not lock the project memory store");
+                if (!LockFileEx(handle, exclusive ? 2u : 0u, 0, uint.MaxValue, uint.MaxValue, &offset)) throw new IOException("Could not acquire the file lock");
             }
             else
             {
                 // The reference CLI uses flock on Unix. FileStream.Lock uses POSIX record locks.
-                while (Flock(handle, 2) != 0)
-                    if (Marshal.GetLastPInvokeError() != 4) throw new IOException("Could not lock the project memory store");
+                while (Flock(handle, exclusive ? 2 : 1) != 0)
+                    if (Marshal.GetLastPInvokeError() != 4) throw new IOException("Could not acquire the file lock");
             }
             return handle;
         }

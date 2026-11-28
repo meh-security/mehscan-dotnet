@@ -1,0 +1,172 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace Mehscan;
+
+internal static partial class ReviewBundles
+{
+    private sealed class LocalReviewState
+    {
+        internal ulong Sequence;
+        private sealed class Attempt(ulong generation, string id, string snapshot, JsonObject binding, string owner)
+        {
+            internal readonly ulong Generation = generation;
+            internal readonly string Id = id, Snapshot = snapshot, Owner = owner;
+            internal readonly JsonObject Binding = binding;
+            internal string Status = "running";
+            internal readonly SortedSet<string> Admissions = new(StringComparer.Ordinal);
+            internal JsonObject History() => new() { ["generation"] = Generation, ["attempt_id"] = Id, ["snapshot_id"] = Snapshot,
+                ["binding"] = Copy(Binding), ["status"] = Status, ["admissions"] = ScanReport.Strings(Admissions) };
+        }
+        private sealed class StreamState(string repository, string name)
+        {
+            internal readonly string Repository = repository, Name = name;
+            internal readonly List<Attempt> Attempts = [];
+            internal Attempt Current => Attempts[^1];
+            internal readonly Dictionary<string, SortedSet<string>> Heads = new(StringComparer.Ordinal);
+            internal readonly JsonObject Decisions = [], Lineage = [], Provenance = [];
+            internal readonly HashSet<string> Superseded = new(StringComparer.Ordinal);
+        }
+        private readonly Dictionary<string, StreamState> streams = new(StringComparer.Ordinal);
+
+        private static string String(JsonNode node, string field) => Str(node[field]) ?? throw new InvalidDataException($"Missing journal field {field}");
+        private static ulong Number(JsonNode node, string field) => Num(node[field]) ?? throw new InvalidDataException($"Missing journal count {field}");
+        private static JsonObject Object(JsonNode node, string field) => node[field] as JsonObject ?? throw new InvalidDataException($"Missing journal object {field}");
+        private static string Subject(JsonNode identity, JsonNode? context) => IdentityHash("mehscanStateSubject/v1", new JsonArray(Copy(identity["subject_key"]), Copy(context)));
+
+        internal bool IsOwned(string key, JsonObject command, JsonObject result)
+        {
+            if (!streams.TryGetValue(key, out var stream) || stream.Current.Status != "running") return false;
+            return Str(command["kind"]) == "claim" ? result["owner"] != null && Str(command["attempt_id"]) == stream.Current.Id :
+                Number(command, "generation") == stream.Current.Generation && Str(command["owner"]) == stream.Current.Owner;
+        }
+
+        internal JsonObject Apply(JsonObject cmd)
+        {
+            string kind = String(cmd, "kind");
+            string[] allowed = kind switch
+            {
+                "claim" => ["kind","repository_key","stream","binding","attempt_id","expected_generation","retry","audit_parent","continuation_policy","routed_source_generation"],
+                "record" => ["kind","key","generation","owner","records","supersessions","provenance","work_package","assignment"],
+                "end" => ["kind","key","generation","owner","status","inventory_input_fingerprint","findings_sha256"],
+                _ => throw new InvalidDataException($"Unsupported journal operation {kind}")
+            };
+            Require(cmd.All(p => allowed.Contains(p.Key, StringComparer.Ordinal)), "Unknown field in journal command");
+            if (kind == "claim") return Claim(cmd);
+            string key = String(cmd, "key");
+            if (!streams.TryGetValue(key, out var stream)) throw new InvalidDataException("Unknown state stream");
+            var current = stream.Current;
+            Require(current.Status == "running" && current.Generation == Number(cmd, "generation") && current.Owner == String(cmd, "owner"),
+                "A stale generation, wrong owner or terminal attempt cannot update state");
+            if (kind == "record") return Record(cmd, stream);
+            string status = String(cmd, "status");
+            Require(status is "finished" or "cancelled" or "incomplete", "Invalid terminal review state");
+            Require(cmd["inventory_input_fingerprint"] == null || JsonNode.DeepEquals(cmd["inventory_input_fingerprint"], current.Binding["inventory_input_fingerprint"]),
+                "Inventory differs from the claimed generation");
+            current.Status = status;
+            return new() { ["status"] = status, ["generation"] = current.Generation };
+        }
+
+        private JsonObject Claim(JsonObject cmd)
+        {
+            Require(cmd["audit_parent"] == null && cmd["continuation_policy"] == null && cmd["routed_source_generation"] == null, "Audit continuation requires a bound completion plan");
+            string repository = String(cmd, "repository_key"), name = String(cmd, "stream"), id = String(cmd, "attempt_id");
+            string key = StateStreamKey(repository, name);
+            Reporting.ProjectReceipt.ValidateLabel(id, "attempt ID");
+            var binding = Object(cmd, "binding");
+            if (Str(binding["coordination_key"]) is { } coordinator) Reporting.ProjectReceipt.ValidateLabel(coordinator, "coordination key");
+            Require(Str(binding["repository"]?["repository_key"]) == repository && Str(binding["assessment_context"]?["kind"]) == "source_only", "Invalid native source-only state binding");
+            if (!streams.TryGetValue(key, out var stream)) streams[key] = stream = new(repository, name);
+            string snapshot = IdentityHash("mehscanStateSnapshot/v1", binding);
+            ulong generation = (ulong)stream.Attempts.Count;
+            Require(generation == Number(cmd, "expected_generation"), $"Generation changed. Current generation is {generation}");
+            if (generation > 0 && stream.Current.Snapshot == snapshot && !Flag(cmd["retry"]) && stream.Current.Status is "running" or "finished")
+                return new() { ["status"] = "coalesced", ["stream_key"] = key, ["generation"] = generation, ["snapshot_id"] = snapshot };
+            Require(stream.Attempts.All(a => a.Id != id), "Attempt IDs are immutable");
+            generation++;
+            string owner = IdentityHash("mehscanStateOwner/v1", new JsonArray((JsonNode)key, (JsonNode)generation, (JsonNode)id, (JsonNode)snapshot, (JsonNode)(Sequence + 1)));
+            stream.Attempts.Add(new(generation, id, snapshot, binding, owner));
+            return new() { ["status"] = "claimed", ["stream_key"] = key, ["generation"] = generation, ["snapshot_id"] = snapshot, ["owner"] = owner };
+        }
+
+        private static JsonObject Record(JsonObject cmd, StreamState stream)
+        {
+            Require(cmd["work_package"] == null && cmd["assignment"] == null, "Assigned reviews require the corresponding work package");
+            Require(cmd["records"] is JsonArray decisions && decisions.All(item => item is JsonObject) &&
+                cmd["supersessions"] is JsonArray links && links.All(item => item is JsonObject) && cmd["provenance"] is JsonObject, "Invalid record command");
+            var attempt = stream.Current;
+            var binding = attempt.Binding;
+            var incoming = new SortedDictionary<string, JsonObject>(StringComparer.Ordinal);
+            foreach (var record in Objects(cmd["records"]))
+            {
+                string id = String(record, "decision_id"), review = String(Object(record, "response"), "review_id");
+                Require(new[] { "repository", "assessment_context", "source_fingerprint", "inventory_input_fingerprint" }.All(k => JsonNode.DeepEquals(record[k], binding[k])) &&
+                    record["identity"] != null && JsonNode.DeepEquals(record["identity"], binding["subjects"]?[review]), "Decision differs from the active source or inventory");
+                Require(incoming.TryAdd(id, record) && (stream.Decisions[id] == null || JsonNode.DeepEquals(stream.Decisions[id], record)), "Conflicting or duplicate immutable decision");
+            }
+            var replaced = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var link in Objects(cmd["supersessions"]))
+            {
+                string id = String(link, "decision_id"), reason = String(link, "reason");
+                if (!incoming.TryGetValue(id, out var child)) throw new InvalidDataException("Supersession child must belong to incoming run");
+                string subject = Subject(child["identity"]!, binding["assessment_context"]);
+                var parents = Words(link, "parents").ToArray();
+                Require(reason.Trim().Length != 0 && Encoding.UTF8.GetByteCount(reason) <= 4096 && parents.Length != 0 && !parents.Contains(id) &&
+                    parents.Distinct().Count() == parents.Length && stream.Heads.TryGetValue(subject, out var heads) && heads.SetEquals(parents) &&
+                    stream.Decisions[id] == null && replaced.Add(subject), "Supersession requires all current heads of the same subject and a new decision");
+                stream.Heads.Remove(subject);
+                stream.Superseded.UnionWith(parents);
+                stream.Lineage.Add(id, Copy(link));
+            }
+            foreach (var (id, record) in incoming)
+            {
+                string subject = Subject(record["identity"]!, binding["assessment_context"]);
+                if (!stream.Superseded.Contains(id))
+                {
+                    if (!stream.Heads.TryGetValue(subject, out var heads)) stream.Heads[subject] = heads = new(StringComparer.Ordinal);
+                    heads.Add(id);
+                }
+                if (!stream.Decisions.ContainsKey(id)) stream.Decisions.Add(id, Copy(record));
+                attempt.Admissions.Add(id);
+            }
+            string generation = attempt.Generation.ToString(CultureInfo.InvariantCulture);
+            stream.Provenance[generation] ??= new JsonArray();
+            stream.Provenance[generation]!.AsArray().Add(Copy(cmd["provenance"]));
+            return new() { ["status"] = "recorded", ["generation"] = attempt.Generation, ["decision_ids"] = ScanReport.Strings(incoming.Keys) };
+        }
+
+        internal JsonObject View(string key, bool history)
+        {
+            if (!streams.TryGetValue(key, out var stream)) throw new InvalidDataException("Unknown state stream");
+            var current = stream.Current;
+            var subjects = new SortedDictionary<string, JsonObject>(StringComparer.Ordinal);
+            foreach (var (_, identity) in Object(current.Binding, "subjects"))
+            {
+                string subject = Subject(identity!, current.Binding["assessment_context"]);
+                var heads = stream.Heads.GetValueOrDefault(subject);
+                string[] admitted = heads?.Where(current.Admissions.Contains).ToArray() ?? [];
+                string[] historical = heads?.Except(current.Admissions).ToArray() ?? [];
+                string status = admitted.Length == 0 ? "unassessed" : historical.Length > 0 ? "awaiting_supersession" : admitted.Length > 1 ? "conflict" : "recorded";
+                subjects[subject] = new() { ["subject_key"] = Copy(identity!["subject_key"]), ["occurrence_key"] = Copy(identity["occurrence_key"]), ["state"] = status,
+                    ["decision"] = status == "recorded" ? Copy(stream.Decisions[admitted[0]]!["response"]!["decision"]) : null,
+                    ["current_decision_ids"] = ScanReport.Strings(admitted), ["historical_decision_ids"] = ScanReport.Strings(historical) };
+            }
+            var result = new JsonObject { ["schema_version"] = "1", ["sequence"] = Sequence, ["repository_key"] = stream.Repository, ["stream"] = stream.Name,
+                ["generation"] = current.Generation, ["snapshot_id"] = current.Snapshot, ["attempt_id"] = current.Id, ["attempt_status"] = current.Status,
+                ["subjects"] = MapObjects(subjects.Values), ["historical_only_subjects"] = MapObjects(stream.Heads.Where(p => !subjects.ContainsKey(p.Key)).OrderBy(p => p.Key, StringComparer.Ordinal)
+                    .Select(p => new JsonObject { ["state_subject_key"] = p.Key, ["decision_ids"] = ScanReport.Strings(p.Value) })), ["alert_disposition"] = "not_established",
+                ["completion"] = new JsonObject { ["status"] = "not_planned", ["review_work_complete"] = false, ["accounting_complete"] = false, ["security_resolution"] = "not_established" },
+                ["pending_questions"] = new JsonArray() };
+            if (history)
+            {
+                result["attempts"] = MapObjects(stream.Attempts.Select(a => a.History()));
+                result["decisions"] = Copy(stream.Decisions);
+                result["supersessions"] = Copy(stream.Lineage);
+                result["admission_provenance"] = Copy(stream.Provenance);
+                foreach (string field in new[] { "completion_plans", "pending_history", "fact_history", "fact_review_admissions" }) result[field] = new JsonObject();
+            }
+            return result;
+        }
+    }
+}

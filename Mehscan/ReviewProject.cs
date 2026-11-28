@@ -10,8 +10,7 @@ internal static partial class ReviewBundles
     {
         root = BoundRoot(root);
         directory = BoundRoot(directory);
-        bool temporary = mode switch { null or "persistent" => false, "temporary" when memory == null => true,
-            _ => throw new ArgumentException("Expected persistent or temporary memory mode. Temporary mode requires an implicit memory store.") };
+        bool temporary = TemporaryMemory(mode, memory);
         ProjectReceipt.ValidateLabel(stream, "review stream");
         ProjectReceipt.Outside(root, directory);
         var cache = BoundProjectInventory(root, directory, out var fingerprint);

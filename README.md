@@ -85,6 +85,17 @@ To bind a plan to a reviewer package, add `--skill-root DIR`. The runtime contra
 
 `mehscan memory location --source-root ROOT --inventory DIR` prints the local journal and database paths. `mehscan memory snapshot --source-root ROOT --inventory DIR` captures the source fingerprint and file hashes. Pass a previous snapshot ID with `--base ID` to list added, modified and removed files. Both the .NET and v0.19.0 CLIs can update the same local database.
 
+A manual review stream can span several CLI invocations. Start with the inventory and repository key used to create the review bundles. Keep the journal outside the source root. The claim receipt supplies the owner token and generation for recording and closing the attempt.
+
+```sh
+mehscan state claim --store ../journal --stream main --inventory ../inventory --source-root . --attempt-id review-1 --expected-generation 0 --operation-key claim-1
+mehscan state record --store ../journal --stream main --inventory ../inventory --source-root . --run ../review-run --generation 1 --owner "$OWNER" --operation-key record-1
+mehscan state end --store ../journal --stream main --repository-key "$REPO_KEY" --generation 1 --owner "$OWNER" --operation-key close-1 --status finished
+mehscan state history --store ../journal --stream main --repository-key "$REPO_KEY"
+```
+
+Retry an interrupted operation with its original key and arguments to recover its receipt. Use `state status` to see current decisions and outstanding subjects. Use `state history` to include prior attempts, superseded decisions and their provenance. The C# and v0.19.0 CLIs can take turns updating the same manual review stream.
+
 Use `memory assessments --source-root ROOT --inventory DIR --stream STREAM` to read the latest retained generation for that exact snapshot and stream. It includes each decision, open question and cited source range. To check a prior batch against a fresh inventory, use `memory compare --source-root ROOT --inventory DIR --stream STREAM --batch ID`. It reports changed files, source excerpts and sets of files referencing each tracked identifier. Both commands accept `--store FILE`.
 
 Use `investigate review-ledger --inventory DIR --history RUN_ROOT[,RUN_ROOT] --output ledger.json` to consolidate completed decisions from earlier runs. Each history root supplies its inventory overview and bound review requests. Conflicting decisions stay open.

@@ -104,4 +104,18 @@ internal sealed partial class CsharpDocument(SourceFile file, SourceText source,
         if (!inputParameters.TryGetValue(scope, out var parameters)) inputParameters.Add(scope, parameters = []);
         parameters.Add(item);
     }
+
+    private DotnetEvidence AddObservation(int node, int operand, string rule, string kind, string capability, string role,
+        string[] cwes, string[] tags, string engine = LegacyEngine, string confidence = "high", string[]? related = null, int version = 1, bool includeLiteral = true)
+    {
+        int owner = EnclosingMethod(node);
+        var item = new DotnetEvidence(EvidenceId.For(file.Relative, rule, tree[node].Start, tree[node].End), rule, kind, capability,
+            source.Locate(tree[node].Start, tree[node].End), owner < 0 ? null : Name(owner), new() { [role] = Capture(operand) },
+            cwes, tags, confidence, new("ast", engine, version), new(false, Reach(node),
+                (regions ??= new(source.Bytes)).At(tree[node].Start, tree[node].End), includeLiteral ? new() { [role] = Literal(operand) } : null), related);
+        Evidence.Add(item);
+        if (kind == "source" && Usable(item)) requestValues.Add((node, item));
+        if (kind == "sink" && rule != CookieIssue && Usable(item)) LinkInputParameters(operand, item);
+        return item;
+    }
 }

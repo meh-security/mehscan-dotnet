@@ -162,19 +162,7 @@ internal sealed partial class CsharpDocument
         if (serializerObservations.TryGetValue(node, out var existing)) return existing;
         var literal = Literal(payload);
         var capture = Capture(payload);
-        if (kind == "sink")
-        {
-            string expression = capture.Text.Trim();
-            bool dynamic = DynamicOperand(expression, literal);
-            if (dynamic) tags.Add("review-origin:decision-critical");
-            tags.Add("loader-capability:executable-object");
-            string value = Compact(capture.Text);
-            bool fileContent = value.Contains("readFileSync(") || value.StartsWith("open(", StringComparison.Ordinal) ||
-                value.Contains("File.OpenRead(") || value.Contains("Files.newInputStream(");
-            tags.Add(fileContent ? "deserialization-input:file-content" : "deserialization-input:bytes-or-text");
-            if (!dynamic && ReviewLanguageOperand(expression, literal))
-                tags.AddRange(["review-origin:decision-critical", "review-language:csharp"]);
-        }
+        if (kind == "sink") AddLoaderTags(capture.Text, literal, tags);
         var location = source.Locate(tree[node].Start, tree[node].End);
         int owner = EnclosingMethod(node);
         var item = new DotnetEvidence(EvidenceId.For(file.Relative, rule, tree[node].Start, tree[node].End), rule, kind,
@@ -185,5 +173,19 @@ internal sealed partial class CsharpDocument
         Evidence.Add(item);
         if (kind == "sink" && rule != XmlSink && Usable(item)) LinkInputParameters(payload, item);
         return item;
+    }
+
+    private static void AddLoaderTags(string text, LiteralFact literal, List<string> tags)
+    {
+        string expression = text.Trim();
+        bool dynamic = DynamicOperand(expression, literal);
+        if (dynamic) tags.Add("review-origin:decision-critical");
+        tags.Add("loader-capability:executable-object");
+        string value = Compact(text);
+        bool fileContent = value.Contains("readFileSync(") || value.StartsWith("open(", StringComparison.Ordinal) ||
+            value.Contains("File.OpenRead(") || value.Contains("Files.newInputStream(");
+        tags.Add(fileContent ? "deserialization-input:file-content" : "deserialization-input:bytes-or-text");
+        if (!dynamic && ReviewLanguageOperand(expression, literal))
+            tags.AddRange(["review-origin:decision-critical", "review-language:csharp"]);
     }
 }

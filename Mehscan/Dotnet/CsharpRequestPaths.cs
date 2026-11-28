@@ -19,6 +19,8 @@ internal sealed partial class CsharpDocument
                 {
                     string[]? cwes = input.Capability switch
                     {
+                        "external_input" when sink.Capability is "database_query" or "process_execution" or "dynamic_code_execution" or
+                            "deserialization" or "filesystem_read" or "filesystem_write" => sink.CweCandidates,
                         "http_request_data" => sink.Capability is "html_output" ? ["CWE-79"] : sink.CweCandidates,
                         "uploaded_file_content" when sink.Capability is "file_upload" or "deserialization" => sink.CweCandidates,
                         "uploaded_file_path" when sink.Capability == "filesystem_write" && sink.Captures?.GetValueOrDefault("path")?.Location.Start.ByteOffset == tree[target].Start => ["CWE-434", "CWE-22"],
@@ -30,7 +32,7 @@ internal sealed partial class CsharpDocument
                     var protections = sink.Capability == "html_output" ? encoders.Where(e => conditional ? EncoderAttached(e.Site, target) :
                         tree[e.Site].Start <= tree[node].Start && tree[node].End <= tree[e.Site].End).Select(e => e.Evidence).ToArray() : [];
                     if (protections.Length == 0) protections = null;
-                    if (!conditional && (direct || protections != null) || conditional && direct && sink.Capability == "file_upload")
+                    if (!conditional && (direct || protections != null) || conditional && direct && sink.Capability is "file_upload" or "process_execution")
                     {
                         AddInputPath(input, sink, [], protections: protections, cwes: cwes);
                         continue;
@@ -63,14 +65,15 @@ internal sealed partial class CsharpDocument
             b.Start.ByteOffset <= a.Start.ByteOffset && a.End.ByteOffset <= b.End.ByteOffset;
     }
 
-    private List<LocalWrite> LocalWrites(int scope)
+    private List<LocalWrite> LocalWrites(int scope, bool queryAssignments = false)
     {
         List<LocalWrite> writes = [];
         for (int n = scope + 1; n < tree[scope].Next; n++)
         {
             bool declaration = Kind(n) == "variable_declarator";
             if (!declaration && Kind(n) != "assignment_expression") continue;
-            if (FlowScope(n) != scope) continue;
+            if (!queryAssignments && FlowScope(n) != scope) continue;
+            if (queryAssignments && !declaration && Text(tree.Field(n, "operator")) != "=") continue;
             int left = tree.Field(n, declaration ? "name" : "left");
             int right = declaration ? Initializer(n) : tree.Field(n, "right");
             string name = Text(left).Trim();

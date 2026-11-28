@@ -28,7 +28,7 @@ internal sealed partial class CsharpDocument
                 if (hit.Matcher.CaptureFirstNode(hit.Rule.Captures["name"]) is int key)
                 {
                     var rule = hit.Rule.Definition;
-                    LegacyObservation(hit.Node, key, rule.Id, rule.Kind, rule.Capability, "name", rule.Cwe, rule.Tags,
+                    AddObservation(hit.Node, key, rule.Id, rule.Kind, rule.Capability, "name", rule.Cwe, rule.Tags,
                         "ast-grep 0.45.1", rule.Confidence);
                 }
         // The legacy pass recognizes explicit, file-local imports.
@@ -60,13 +60,13 @@ internal sealed partial class CsharpDocument
                     case "element_access_expression" or "element_access" when web:
                         string access = Compact(Text(n));
                         if (Array.Exists(LegacyCollections, prefix => access.StartsWith(prefix, StringComparison.Ordinal)))
-                            LegacyObservation(n, n, LegacyRequest, "source", "http_request_data", "value", ["CWE-20"],
+                            AddObservation(n, n, LegacyRequest, "source", "http_request_data", "value", ["CWE-20"],
                                 ["aspnet", "webforms", "request", "attacker-controlled"]);
                         break;
                     case "attribute" when policy:
                         string? rule = Compact(Text(n)) switch { "ValidateInput(false)" => ValidationOff,
                             "AllowHtml" or "AllowHtmlAttribute" => AllowHtml, _ => null };
-                        if (rule != null) LegacyObservation(n, n, rule, "resource", "http_request_handling", "setting",
+                        if (rule != null) AddObservation(n, n, rule, "resource", "http_request_handling", "setting",
                             ["CWE-20", "CWE-79"], ["aspnet-mvc", "request-validation", "bypass", "review-output-encoding"]);
                         break;
                     case "member_access_expression" when web: CollectUploadMember(n, page); break;
@@ -105,12 +105,12 @@ internal sealed partial class CsharpDocument
                 LegacyReceiver(node, spelling, "HttpPostedFile", "HttpPostedFileBase") => UploadName,
             _ => null
         };
-        if (rule == UploadName) LegacyObservation(node, node, rule, "source", "uploaded_file_path", "path",
+        if (rule == UploadName) AddObservation(node, node, rule, "source", "uploaded_file_path", "path",
             ["CWE-434", "CWE-22"], ["webforms", "upload", "attacker-controlled", "filename"]);
         else if (rule != null) UploadSource(node, rule);
     }
 
-    private void UploadSource(int node, string rule) => LegacyObservation(node, node, rule, "source", "uploaded_file_content",
+    private void UploadSource(int node, string rule) => AddObservation(node, node, rule, "source", "uploaded_file_content",
         "content", ["CWE-434"], ["webforms", "upload", "attacker-controlled", "content"]);
 
     private void CollectLegacyCall(int call, bool web, bool page, bool scripts)
@@ -125,7 +125,7 @@ internal sealed partial class CsharpDocument
             (spelling == "Page.ClientScript" || spelling.StartsWith("Page.ClientScript.", StringComparison.Ordinal) ||
              spelling == "ClientScript" || spelling.StartsWith("ClientScript.", StringComparison.Ordinal) || LegacyReceiver(call, spelling, "ClientScriptManager")))
         {
-            LegacyObservation(call, args[^1], ScriptInclude, "sink", "html_output", "content", ["CWE-79", "CWE-829"],
+            AddObservation(call, args[^1], ScriptInclude, "sink", "html_output", "content", ["CWE-79", "CWE-829"],
                 ["webforms", "html", "script", "remote-script-include"]);
             return;
         }
@@ -135,7 +135,7 @@ internal sealed partial class CsharpDocument
         if (!save && !(page && args.Length >= 2 && name is "WriteAllBytes" or "WriteAllText" && spelling is "File" or "System.IO.File")) return;
         int content = save ? receiver : args[1];
         if (save && !requestValues.Any(x => x.Node == content && x.Item.Capability == "uploaded_file_content")) UploadSource(content, PostedContent);
-        var sink = LegacyObservation(call, content, save ? PostedSave : UploadWrite, "sink", "file_upload", "content",
+        var sink = AddObservation(call, content, save ? PostedSave : UploadWrite, "sink", "file_upload", "content",
             ["CWE-434"], ["webforms", "upload", "file-storage"]);
         sink.Captures!.Add("destination", Capture(args[0]));
     }
@@ -166,9 +166,9 @@ internal sealed partial class CsharpDocument
             string receiver = Text(tree.Field(fn, "expression"));
             if (!ContainsIdentifier(tree.Field(call, "arguments"), identity.Name) && !declarations.Any(d => d.Name == receiver &&
                 tree[d.Value].End < tree[call].Start && ContainsIdentifier(d.Value, identity.Name))) continue;
-            var input = LegacyObservation(identity.Node, identity.Node, CookieIdentity, "source", "http_request_data", "value",
+            var input = AddObservation(identity.Node, identity.Node, CookieIdentity, "source", "http_request_data", "value",
                 ["CWE-20", "CWE-345"], ["cookie", "sso", "identity", "unsigned", "attacker-controlled"]);
-            var sink = LegacyObservation(call, identity.Node, CookieIssue, "sink", "authentication", "unverified_token", ["CWE-345"],
+            var sink = AddObservation(call, identity.Node, CookieIssue, "sink", "authentication", "unverified_token", ["CWE-345"],
                 ["cookie", "sso", "identity", "token-issuance", "no-integrity-proof"],
                 "mehscan csharp cookie identity bounded-node-identity-boundary", related: [input.Id]);
             if (Usable(input) && Usable(sink) && FlowScope(identity.Node) == FlowScope(call))
@@ -183,19 +183,5 @@ internal sealed partial class CsharpDocument
         if (node >= 0)
             for (int n = node; n < tree[node].Next; n++) if (Kind(n) == "identifier" && Text(n) == name) return true;
         return false;
-    }
-
-    private DotnetEvidence LegacyObservation(int node, int operand, string rule, string kind, string capability, string role,
-        string[] cwes, string[] tags, string engine = LegacyEngine, string confidence = "high", string[]? related = null)
-    {
-        int owner = EnclosingMethod(node);
-        var item = new DotnetEvidence(EvidenceId.For(file.Relative, rule, tree[node].Start, tree[node].End), rule, kind, capability,
-            source.Locate(tree[node].Start, tree[node].End), owner < 0 ? null : Name(owner), new() { [role] = Capture(operand) },
-            cwes, tags, confidence, new("ast", engine, 1), new(false, Reach(node),
-                (regions ??= new(source.Bytes)).At(tree[node].Start, tree[node].End), new() { [role] = Literal(operand) }), related);
-        Evidence.Add(item);
-        if (kind == "source" && Usable(item)) requestValues.Add((node, item));
-        if (kind == "sink" && rule != CookieIssue && Usable(item)) LinkInputParameters(operand, item);
-        return item;
     }
 }

@@ -7,17 +7,18 @@ internal sealed record CsharpFileResult(EvidenceCoverage Coverage, List<DotnetEv
 internal static class CsharpScanner
 {
     public static readonly string[] RuleIds = [CsharpDocument.Controller, CsharpDocument.Minimal, CsharpDocument.Grpc,
-        CsharpDocument.Hub, CsharpDocument.Wcf, .. CsharpDocument.SerializerRuleIds, .. CsharpDocument.OutputRuleIds, .. CsharpDocument.LegacyRuleIds, .. CsharpDocument.FilesystemRuleIds];
+        CsharpDocument.Hub, CsharpDocument.Wcf, .. CsharpDocument.SerializerRuleIds, .. CsharpDocument.OutputRuleIds, .. CsharpDocument.LegacyRuleIds, .. CsharpDocument.FilesystemRuleIds, .. CsharpDocument.StandaloneRuleIds, .. CsharpDocument.EfSqlRuleIds];
 
     public static CsharpFileResult[] Scan(SourceFile[] files, List<SourceFile> discovered, ImpactScope? scope, int jobs)
     {
         var results = new CsharpFileResult[files.Length];
         if (files.Length == 0) return results;
         var projects = new DotnetProjects(discovered);
-        // Cross-file lookup only needs interface declarations bearing a ServiceContract attribute.
+        // Index WCF contract interfaces before binding their implementations.
         // Keep ordinary files as UTF-8 snapshots until a worker is ready to analyze their tree.
         var pending = new SourceText?[files.Length];
         var documents = new CsharpDocument?[files.Length];
+        var usesEf = new bool[files.Length];
         var globalImports = new string[]?[files.Length];
         var workers = new ParallelOptions { MaxDegreeOfParallelism = jobs };
         Parallel.For(0, files.Length, workers, i =>
@@ -26,6 +27,7 @@ internal static class CsharpScanner
             try
             {
                 var source = new SourceText(file);
+                usesEf[i] = CsharpDocument.MayUseEfSql(source.Bytes);
                 if (source.Bytes.AsSpan().IndexOf("global using "u8) >= 0)
                     globalImports[i] = CsharpDocument.ReadGlobalImports(source.Bytes);
                 if (source.Bytes.AsSpan().IndexOf("ServiceContract"u8) >= 0) documents[i] = Parse(i, source);
@@ -40,6 +42,8 @@ internal static class CsharpScanner
         var contracts = new Dictionary<string, HashSet<string>?>(StringComparer.Ordinal);
         foreach (var document in documents) document?.IndexContracts(contracts);
         var changes = scope?.ResultPolicy == "changed_locations" ? scope.ChangedFiles.ToDictionary(c => c.Path, StringComparer.Ordinal) : null;
+        // Retain query call sites for the EF pass. Other workers release their trees after indexing.
+        var models = usesEf.Contains(true) ? new CsharpDocument.EfModel?[files.Length] : null;
         Parallel.For(0, files.Length, workers, i =>
         {
             var document = documents[i];
@@ -49,6 +53,23 @@ internal static class CsharpScanner
                 pending[i] = null;
             }
             if (document == null) return;
+            if (models != null) models[i] = document.ReadEfModel();
+            if (usesEf[i]) documents[i] = document;
+            else Complete(i, document, null);
+        });
+        if (models != null)
+        {
+            var projectModel = new CsharpDocument.EfModel();
+            foreach (var model in models) if (model != null) projectModel.Merge(model);
+            Parallel.For(0, files.Length, workers, i =>
+            {
+                if (documents[i] is {} document) Complete(i, document, projectModel);
+            });
+        }
+        return results;
+
+        void Complete(int i, CsharpDocument document, CsharpDocument.EfModel? model)
+        {
             string path = document.File.Relative;
             if (changes == null || changes.ContainsKey(path))
             {
@@ -58,6 +79,8 @@ internal static class CsharpScanner
                 document.CollectOutput();
                 document.CollectLegacyWeb();
                 document.CollectFilesystem(fileImports);
+                if (model != null) document.CollectEfSql(model);
+                document.CollectStandalone();
                 document.LinkRequestValues();
                 if (changes?.GetValueOrDefault(path)?.ChangedLines is { Length: > 0 } lines)
                 {
@@ -68,10 +91,9 @@ internal static class CsharpScanner
                 document.Evidence.Sort((a, b) => a.Location.Start.ByteOffset != b.Location.Start.ByteOffset
                     ? a.Location.Start.ByteOffset.CompareTo(b.Location.Start.ByteOffset) : string.CompareOrdinal(a.RuleId, b.RuleId));
             }
-            results[i] = new(new(path, "csharp", "scanned", document.Evidence.Count, "ASP.NET HTTP and RPC parameter bindings, deserialization, response output, logging, classic ASP.NET and filesystem operations"), document.Evidence, document.Paths);
+            results[i] = new(new(path, "csharp", "scanned", document.Evidence.Count, "ASP.NET HTTP and RPC parameter bindings, deserialization, response output, logging, classic ASP.NET, filesystem and standalone C# operations"), document.Evidence, document.Paths);
             documents[i] = null;
-        });
-        return results;
+        }
 
         CsharpDocument? Parse(int i, SourceText snapshot)
         {

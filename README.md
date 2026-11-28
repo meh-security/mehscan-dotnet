@@ -87,6 +87,8 @@ Classic ASP.NET code-behind scans recognize Web Forms request collections, uploa
 
 Filesystem observations distinguish a filename that selects a destination from uploaded bytes written there. The scanner resolves System.IO imports and aliases, honors source and destination argument names on copy and move calls, and records the access mode for `File.Open` and `FileStream`. If the mode depends on a runtime value, the evidence records the outstanding check. A changed-line scan retains the observations used by any returned path.
 
+Console input is tracked when its enclosing method has a supported sink. Standalone C# rules cover process executable and argument selection, CodeDOM source compilation, fastJSON and FsPickler deserialization, and SQL Server Management Objects command text. Entity Framework rules resolve context and set declarations across files for legacy raw SQL and database query APIs. SQL observations distinguish a fixed local query from text built by interpolation, concatenation, formatting, or a local append.
+
 For a recognized HTTP or RPC input that reaches a supported output, file operation or serializer payload, `security_paths` records the parameter and each supported local alias or projection. A branch-dependent path carries an explicit uncertainty reason. Each report lists its implemented rules. Further C# operation and data-flow passes are tracked in the migration plan.
 
 ## Ruby evidence and direct Rails paths

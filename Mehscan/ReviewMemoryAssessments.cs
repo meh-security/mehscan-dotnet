@@ -5,7 +5,7 @@ namespace Mehscan;
 
 internal static partial class ReviewBundles
 {
-    private static JsonObject ReadMemoryContext(string root, string store, LocalSnapshot snapshot, string stream, string? batchId, bool export, JsonNode? comparison)
+    private static JsonObject ReadMemoryContext(string root, string store, LocalSnapshot snapshot, string stream, string? batchId, bool export, JsonNode? comparison, bool withIds = false)
     {
         var batches = new JsonArray();
         var result = new JsonObject { ["authority"] = "retained_context", ["snapshot"] = snapshot.Id,
@@ -26,7 +26,7 @@ internal static partial class ReviewBundles
             using var cmd = db.CreateCommand();
             cmd.Transaction = tx;
             long version = SchemaVersion(cmd);
-            if (export) return ExportMemory(cmd, snapshot, stream, batchId!, version, comparison);
+            if (export) return ExportMemory(cmd, snapshot, stream, batchId!, version, comparison, withIds);
             if (batchId != null) return CompareMemory(cmd, snapshot, stream, batchId, version);
             if (version < 2) return result;
             Bind(cmd, """
@@ -45,7 +45,7 @@ internal static partial class ReviewBundles
         catch (SqliteException e) { throw new InvalidDataException($"Local memory database: {e.Message}", e); }
     }
 
-    private static JsonArray BatchAssessments(SqliteCommand cmd, string batch)
+    private static JsonArray BatchAssessments(SqliteCommand cmd, string batch, bool withIds = false)
     {
         var result = new JsonArray();
         var assessments = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
@@ -57,7 +57,7 @@ internal static partial class ReviewBundles
             while (rows.Read())
             {
                 var assessment = new JsonObject();
-                for (int i = 1; i < rows.FieldCount; i++) assessment[rows.GetName(i)] = rows.GetString(i);
+                for (int i = withIds ? 0 : 1; i < rows.FieldCount; i++) assessment[rows.GetName(i)] = rows.GetString(i);
                 assessment["questions"] = new JsonArray();
                 assessment["evidence"] = new JsonArray();
                 assessments.Add(rows.GetString(0), assessment);

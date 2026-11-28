@@ -54,7 +54,9 @@ internal static class Program
         mehscan memory export (--close-receipt FILE | --source-root ROOT --inventory DIR --stream STREAM --batch ID [--store FILE])
         mehscan memory retain --source-root ROOT --inventory DIR --state-store DIR --stream STREAM --generation N [--store FILE]
         mehscan memory assessments --source-root ROOT --inventory DIR --stream STREAM [--store FILE]
-        mehscan memory sync status --replica FILE --remote URL --repository-key KEY --source-root ROOT
+        mehscan memory sync stage --replica FILE --remote URL --publisher-label LABEL --close-receipt FILE [--resolution FILE]
+        mehscan memory sync stage --replica FILE --remote URL --publisher-label LABEL --source-root ROOT --repository-key KEY --inventory DIR --stream NAME --batch ID [--store FILE] [--resolution FILE]
+        mehscan memory sync status|push --replica FILE --remote URL --repository-key KEY --source-root ROOT
         mehscan memory sync context --replica FILE --remote URL --repository-key KEY --source-root ROOT --inventory DIR --stream NAME
         mehscan memory snapshot --source-root ROOT --inventory DIR [--store FILE] [--base SNAPSHOT]
         mehscan project prepare ROOT --config FILE --output NEW_DIR [--stream NAME] [--base SNAPSHOT [--base-inventory FINGERPRINT]] [--pull true|false] [--artifact LABEL] [--memory-mode persistent|temporary]
@@ -119,7 +121,7 @@ internal static class Program
             return 0;
         }
         catch (Exception e) when (e is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException
-            or JsonException or InsufficientExecutionStackException or Microsoft.Data.Sqlite.SqliteException)
+            or JsonException or HttpRequestException or OperationCanceledException or InsufficientExecutionStackException or Microsoft.Data.Sqlite.SqliteException)
         {
             Console.Error.WriteLine($"error: {e.Message}");
             return 2;
@@ -177,7 +179,8 @@ internal static class Program
             "memory-location" => ["--source-root", "--inventory"],
             "memory-compare" => ["--source-root", "--inventory", "--stream", "--store", "--batch"],
             "memory-assessments" => ["--source-root", "--inventory", "--stream", "--store"],
-            "memory-sync-status" => ["--replica", "--remote", "--repository-key", "--source-root"],
+            "memory-sync-stage" => ["--replica", "--remote", "--publisher-label", "--source-root", "--repository-key", "--inventory", "--stream", "--batch", "--store", "--close-receipt", "--resolution"],
+            "memory-sync-status" or "memory-sync-push" => ["--replica", "--remote", "--repository-key", "--source-root"],
             "memory-sync-context" => ["--replica", "--remote", "--repository-key", "--source-root", "--inventory", "--stream"],
             "memory-snapshot" => ["--source-root", "--inventory", "--store", "--base"],
             "project-prepare" => ["--config", "--output", "--stream", "--base", "--artifact", "--pull", "--base-inventory", "--memory-mode"],
@@ -316,6 +319,16 @@ internal static class Program
         if (sync)
         {
             if (root != ".") throw new ArgumentException("Memory sync accepts named options only");
+            if (command == "memory-sync-stage")
+            {
+                Write(ReviewBundles.StagePublication(Required("--replica"), Required("--remote"), Required("--publisher-label"), options), OutputContext.Default.JsonObject);
+                return;
+            }
+            if (command == "memory-sync-push")
+            {
+                Write(ReviewBundles.PushPublications(Required("--source-root"), Required("--replica"), Required("--remote"), Required("--repository-key")), OutputContext.Default.JsonObject);
+                return;
+            }
             bool context = command == "memory-sync-context";
             Write(ReviewBundles.InspectReplica(Required("--source-root"), Required("--replica"), Required("--remote"),
                 Required("--repository-key"), context ? Required("--inventory") : null, context ? Required("--stream") : null), OutputContext.Default.JsonObject);

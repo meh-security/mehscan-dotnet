@@ -7,40 +7,58 @@ namespace Mehscan;
 
 // Hrana v2 is supported by both the standalone sync server and hosted Turso.
 // Keep BEGIN, the selected reads and the closing ROLLBACK in a single batch.
-internal sealed class TursoReadSession : IDisposable
+internal sealed class TursoSession : IDisposable
 {
-    internal sealed record Statement(string Sql, params string[] Arguments);
+    internal sealed record Statement(string Sql, params object?[] Arguments);
     private static readonly HttpClient Client = new(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) })
         { Timeout = Timeout.InfiniteTimeSpan };
     private readonly Uri endpoint;
     private readonly string? token;
-    private readonly CancellationTokenSource deadline = new(TimeSpan.FromSeconds(15));
+    private readonly CancellationTokenSource deadline;
     internal long Sent { get; private set; }
     internal long Received { get; private set; }
     internal string? Revision { get; private set; }
     internal CancellationToken Cancellation => deadline.Token;
 
-    internal TursoReadSession(string remote)
+    internal TursoSession(string remote, TimeSpan? timeout = null)
     {
+        deadline = new CancellationTokenSource(timeout ?? Timeout.InfiniteTimeSpan);
         string address = remote.StartsWith("turso://", StringComparison.Ordinal) ? "https://" + remote[8..] : remote;
         endpoint = new Uri(address.TrimEnd('/') + "/v2/pipeline", UriKind.Absolute);
         if (endpoint.Scheme == "https") token = Environment.GetEnvironmentVariable("MEHSCAN_TURSO_AUTH_TOKEN");
     }
 
-    internal List<JsonElement> Query(IReadOnlyList<Statement> reads)
+    internal List<JsonElement> Query(IReadOnlyList<Statement> statements) => Batch(statements, write: false);
+
+    internal void Commit(IReadOnlyList<Statement> statements) => Batch(statements, write: true);
+
+    private List<JsonElement> Batch(IReadOnlyList<Statement> statements, bool write)
     {
         var steps = new JsonArray();
-        void Step(Statement query, bool afterBegin)
+        static JsonObject Ok(int index) => new() { ["type"] = "ok", ["step"] = index };
+        static JsonObject Argument(object? value) => value switch {
+            null => new() { ["type"] = "null" },
+            string s => new() { ["type"] = "text", ["value"] = s },
+            long n => new() { ["type"] = "integer", ["value"] = n.ToString(CultureInfo.InvariantCulture) },
+            _ => throw new InvalidDataException("Invalid Turso statement argument")
+        };
+        void Step(Statement query, JsonObject? condition)
         {
-            var args = new JsonArray(query.Arguments.Select(s => (JsonNode)new JsonObject { ["type"] = "text", ["value"] = s }).ToArray());
-            var stmt = new JsonObject { ["sql"] = query.Sql, ["args"] = args, ["want_rows"] = true };
+            var args = new JsonArray(query.Arguments.Select(v => (JsonNode)Argument(v)).ToArray());
+            var stmt = new JsonObject { ["sql"] = query.Sql, ["args"] = args, ["want_rows"] = !write };
             var step = new JsonObject { ["stmt"] = stmt };
-            if (afterBegin) step["condition"] = new JsonObject { ["type"] = "ok", ["step"] = 0 };
+            if (condition != null) step["condition"] = condition;
             steps.Add((JsonNode)step);
         }
-        Step(new("BEGIN"), false);
-        foreach (var query in reads) Step(query, true);
-        Step(new("ROLLBACK"), true);
+        Step(new(write ? "BEGIN IMMEDIATE" : "BEGIN"), null);
+        foreach (var query in statements) Step(query, Ok(steps.Count - 1));
+        if (write)
+        {
+            Step(new("COMMIT"), Ok(steps.Count - 1));
+            Step(new("ROLLBACK"), new() { ["type"] = "and", ["conds"] = new JsonArray((JsonNode)Ok(0),
+                (JsonNode)new JsonObject { ["type"] = "not", ["cond"] = Ok(steps.Count - 1) }) });
+        }
+        else Step(new("ROLLBACK"), Ok(0));
         var body = new JsonObject { ["requests"] = new JsonArray((JsonNode)new JsonObject { ["type"] = "batch", ["batch"] = new JsonObject { ["steps"] = steps } }) };
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(body, OutputContext.Default.JsonObject);
         using var req = new HttpRequestMessage(HttpMethod.Post, endpoint) { Content = new ByteArrayContent(bytes) };
@@ -54,7 +72,7 @@ internal sealed class TursoReadSession : IDisposable
         using var doc = JsonDocument.ParseAsync(counted, new JsonDocumentOptions { MaxDepth = 128 }, deadline.Token).GetAwaiter().GetResult();
         Received += counted.Count;
         var result = doc.RootElement.GetProperty("results")[0];
-        if (result.GetProperty("type").GetString() != "ok") throw new InvalidDataException("Turso rejected the project read batch");
+        if (result.GetProperty("type").GetString() != "ok") throw new InvalidDataException("Turso rejected the publication batch");
         var batch = result.GetProperty("response").GetProperty("result");
         var output = batch.GetProperty("step_results");
         if (output.GetArrayLength() != steps.Count) throw new InvalidDataException("Incomplete Turso batch response");
@@ -66,8 +84,9 @@ internal sealed class TursoReadSession : IDisposable
         }
         static string? ReplicationIndex(JsonElement result) => result.TryGetProperty("replication_index", out var index) &&
             index.ValueKind is JsonValueKind.String or JsonValueKind.Number ? index.ToString() : null;
-        Revision = ReplicationIndex(batch) ?? ReplicationIndex(output[reads.Count]);
-        return Enumerable.Range(1, reads.Count).Select(i => output[i].GetProperty("rows").Clone()).ToList();
+        if (write) return [];
+        Revision = ReplicationIndex(batch) ?? ReplicationIndex(output[statements.Count]);
+        return Enumerable.Range(1, statements.Count).Select(i => output[i].GetProperty("rows").Clone()).ToList();
     }
 
     internal static object Value(JsonElement cell) => cell.GetProperty("type").GetString() switch

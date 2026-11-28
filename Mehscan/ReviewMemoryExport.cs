@@ -8,7 +8,11 @@ namespace Mehscan;
 
 internal static partial class ReviewBundles
 {
-    internal static JsonObject ExportClosedMemory(string path)
+    internal static JsonObject ExportClosedMemory(string path) => ClosedPublication(path, false).Content;
+
+    private sealed record PublicationInput(string Root, LocalSnapshot Snapshot, string Stream, string Batch, string? PreparedInventory, JsonObject Content);
+
+    private static PublicationInput ClosedPublication(string path, bool withIds)
     {
         using var file = File.OpenRead(path);
         using var parsed = JsonDocument.Parse(file, new JsonDocumentOptions { AllowDuplicateProperties = false });
@@ -36,10 +40,11 @@ internal static partial class ReviewBundles
             Str(admission["status"]) == Text(Typed(receipt, "result", JsonValueKind.Object), "status") &&
             batch == Text(memory, "batch") && snapshot.Id == Text(memory, "snapshot"), "Retained batch differs from the journal close");
         CheckStore(root, store);
-        return ReadMemoryContext(root, store, snapshot, stream, batch, true, cache["scan"]?["impact_scope"]?["comparison"]);
+        return new(root, snapshot, stream, batch, Str(cache["source_inputs"]?["prepared_inventory"]),
+            ReadMemoryContext(root, store, snapshot, stream, batch, true, cache["scan"]?["impact_scope"]?["comparison"], withIds));
     }
 
-    private static JsonObject ExportMemory(SqliteCommand cmd, LocalSnapshot snapshot, string stream, string batch, long version, JsonNode? comparison)
+    private static JsonObject ExportMemory(SqliteCommand cmd, LocalSnapshot snapshot, string stream, string batch, long version, JsonNode? comparison, bool withIds)
     {
         Require(version >= 2, "Local review memory contains no retained batches");
         Bind(cmd, "SELECT attempt_status FROM assessment_batches WHERE id=$p0 AND snapshot_id=$p1 AND inventory_fingerprint=$p2 AND stream=$p3",
@@ -60,7 +65,7 @@ internal static partial class ReviewBundles
         }
         var result = new JsonObject { ["schema_version"] = 1, ["batch"] = batch, ["repository"] = Copy(snapshot.Repository), ["repository_id"] = snapshot.RepositoryId,
             ["snapshot_id"] = snapshot.Id, ["source_fingerprint"] = snapshot.Source, ["inventory_fingerprint"] = snapshot.Inventory, ["stream"] = stream,
-            ["attempt_status"] = status, ["assessments"] = BatchAssessments(cmd, batch), ["file_dependencies"] = dependencies };
+            ["attempt_status"] = status, ["assessments"] = BatchAssessments(cmd, batch, withIds), ["file_dependencies"] = dependencies };
         if (SharingBinding(cmd, snapshot.Repository) is { } sharing) result["sharing"] = sharing;
         if (comparison != null) result["comparison"] = Copy(comparison);
         return result;

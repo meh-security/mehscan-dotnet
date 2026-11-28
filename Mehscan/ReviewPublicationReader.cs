@@ -21,11 +21,11 @@ internal static partial class ReviewBundles
         new("published_inputs", "snapshot_id,path,sha256", "(snapshot_id,path) IN (SELECT snapshot_id,path FROM published_file_dependencies WHERE publication_id IN (SELECT id FROM batches))")
     ];
 
-    private static (JsonObject Current, JsonObject? Baseline, bool Initialized) ReadPublishedContext(TursoReadSession session,
+    private static (JsonObject Current, JsonObject? Baseline, bool Initialized) ReadPublishedContext(TursoSession session,
         string key, LocalSnapshot snapshot, string stream, string? baseline, string? baseInventory)
     {
         const string schemaSql = "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB 'turso_*' AND name NOT GLOB '__turso_internal_*' ORDER BY name";
-        static HashSet<string> Schema(JsonElement rows) => rows.EnumerateArray().Select(r => (string)TursoReadSession.Value(r[0])).ToHashSet(StringComparer.Ordinal);
+        static HashSet<string> Schema(JsonElement rows) => rows.EnumerateArray().Select(r => (string)TursoSession.Value(r[0])).ToHashSet(StringComparer.Ordinal);
         var names = Schema(session.Query([new(schemaSql)])[0]);
         for (int attempt = 0; attempt < 2; attempt++)
         {
@@ -48,7 +48,7 @@ internal static partial class ReviewBundles
                 """;
             string[] args = [key, snapshot.RepositoryId, stream, snapshot.Id, snapshot.Inventory, baseline ?? snapshot.Id, baseInventory ?? snapshot.Inventory];
             var tables = PublicationLayout.Where(t => names.Contains(t.Name)).ToArray();
-            var queries = new List<TursoReadSession.Statement> { new(schemaSql) };
+            var queries = new List<TursoSession.Statement> { new(schemaSql) };
             foreach (var t in tables)
             {
                 string sql = $"SELECT {t.Columns} FROM {t.Name}";
@@ -73,7 +73,7 @@ internal static partial class ReviewBundles
                 {
                     session.Cancellation.ThrowIfCancellationRequested();
                     Require(row.GetArrayLength() == count, "Invalid publication row");
-                    for (int j = 0; j < count; j++) cmd.Parameters[j].Value = TursoReadSession.Value(row[j]);
+                    for (int j = 0; j < count; j++) cmd.Parameters[j].Value = TursoSession.Value(row[j]);
                     cmd.ExecuteNonQuery();
                 }
             }

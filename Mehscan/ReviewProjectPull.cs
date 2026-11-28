@@ -30,7 +30,7 @@ internal static partial class ReviewBundles
                         return true;
                     });
                 var watch = Stopwatch.StartNew();
-                using var session = new TursoReadSession(remote);
+                using var session = new TursoSession(remote, TimeSpan.FromSeconds(15));
                 var (current, prior, initialized) = ReadPublishedContext(session, key, snapshot, stream, baseline, baseInventory);
                 JsonObject? old;
                 try { old = ReadView(); }

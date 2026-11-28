@@ -27,20 +27,24 @@ internal static partial class ReviewBundles
         return ReadReplica(root, replica, key, (cmd, info, tables) =>
         {
             if (snapshot != null) return PublicationContext(cmd, tables, key, snapshot.RepositoryId, snapshot.Id, snapshot.Inventory, stream!, CancellationToken.None);
-            string revert = replica + "-wal-revert";
-            CheckStore(root, revert);
-            long pending = PendingReplicaChanges(cmd, info);
-            // Inspect the committed WAL end on the private copy. The physical file can contain old frames after a reset.
-            Bind(cmd, "PRAGMA wal_checkpoint(PASSIVE)");
-            using var checkpoint = cmd.ExecuteReader();
-            Require(checkpoint.Read(), "Missing replica WAL state");
-            long frames = checkpoint.GetInt64(1);
-            var stats = new JsonObject { ["cdc_operations"] = pending, ["main_wal_size"] = frames <= 0 ? 0 : 24 + 4120 * frames,
-                ["revert_wal_size"] = File.Exists(revert) ? new FileInfo(revert).Length : 0, ["last_pull_unix_time"] = Timestamp(info, "last_pull_unix_time"),
-                ["last_push_unix_time"] = Timestamp(info, "last_push_unix_time"), ["revision"] = ReplicaRevision(info),
-                ["network_sent_bytes"] = 0, ["network_received_bytes"] = 0 };
-            return new() { ["status"] = "ready", ["initialized"] = tables.Count != 0, ["sync"] = stats };
+            return new() { ["status"] = "ready", ["initialized"] = tables.Count != 0, ["sync"] = ReplicaStats(root, replica, cmd, info) };
         });
+    }
+
+    private static JsonObject ReplicaStats(string root, string replica, SqliteCommand cmd, JsonElement info)
+    {
+        string revert = replica + "-wal-revert";
+        CheckStore(root, revert);
+        long pending = PendingReplicaChanges(cmd, info);
+        // Inspect the committed WAL end on the private copy. The physical file can contain old frames after a reset.
+        Bind(cmd, "PRAGMA wal_checkpoint(PASSIVE)");
+        using var checkpoint = cmd.ExecuteReader();
+        Require(checkpoint.Read(), "Missing replica WAL state");
+        long frames = checkpoint.GetInt64(1);
+        return new JsonObject { ["cdc_operations"] = pending, ["main_wal_size"] = frames <= 0 ? 0 : 24 + 4120 * frames,
+            ["revert_wal_size"] = File.Exists(revert) ? new FileInfo(revert).Length : 0, ["last_pull_unix_time"] = Timestamp(info, "last_pull_unix_time"),
+            ["last_push_unix_time"] = Timestamp(info, "last_push_unix_time"), ["revision"] = ReplicaRevision(info),
+            ["network_sent_bytes"] = 0, ["network_received_bytes"] = 0 };
     }
 
     private static long? Timestamp(JsonElement info, string field)

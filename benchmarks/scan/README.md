@@ -2,6 +2,23 @@
 
 The Linux x64 tests compared Rust v0.19.0 with two .NET 11 builds, Native AOT and framework-dependent Release. Every workload and worker count produced equal parsed JSON across implementations, including coverage, evidence and security paths.
 
+## Managed parser optimizations
+
+The comparison used the managed parser at `31aded9` and the optimized managed parser. Both executables were .NET 11.0.100 Native AOT builds for Linux x64. Each cell reports the median of eight alternating, paired runs with fresh processes and a warm file cache. All eight workload and worker combinations produced identical JSON reports. [Raw samples](managed-parser-optimization.csv)
+
+| Workload | Workers | Before | Optimized | Peak RSS before | Peak RSS optimized |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Small Razor project | 1 | 82.4 ms | 76.6 ms | 50.7 MiB | 46.4 MiB |
+| Small Razor project | 4 | 80.2 ms | 79.8 ms | 50.9 MiB | 46.4 MiB |
+| eShop Blazor storefront | 1 | 142.5 ms | 113.0 ms | 56.8 MiB | 52.2 MiB |
+| eShop Blazor storefront | 4 | 107.0 ms | 96.3 ms | 57.6 MiB | 52.9 MiB |
+| Combined .NET fixtures | 1 | 276.3 ms | 266.8 ms | 92.5 MiB | 70.5 MiB |
+| Combined .NET fixtures | 4 | 197.2 ms | 181.7 ms | 93.8 MiB | 72.4 MiB |
+| Scanner and matcher source | 1 | 1,201.5 ms | 945.6 ms | 129.1 MiB | 103.8 MiB |
+| Scanner and matcher source | 4 | 490.2 ms | 413.2 ms | 132.2 MiB | 104.8 MiB |
+
+A separate single-threaded Release benchmark preloaded the 183 C# files under `Mehscan/` and repeatedly constructed an ast-grep `SyntaxTree` for each byte buffer. With tiered compilation disabled, two processes per build each ran one warmup and five measured passes. Median time fell from 869 ms to 589 ms. Per-pass allocations on the parsing thread, measured with `GC.GetAllocatedBytesForCurrentThread()`, fell from 38.2 MiB to 14.0 MiB. These measurements include construction of the scanner’s syntax index and exclude file I/O and rule matching.
+
 ## Managed tree-sitter for C#
 
 The three executables scanned identical inputs with four workers on Linux x64. Each cell gives median wall time and peak RSS across six fresh processes with a warm filesystem cache. Run order rotated across the three engines. Both .NET 11 builds used Native AOT. The native-parser baseline is commit `63e5e99`, the parent of the managed parser change. All three engines produced equal JSON reports on each input. [Raw samples](managed-tree-sitter-samples.csv)

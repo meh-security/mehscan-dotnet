@@ -56,6 +56,10 @@ public sealed class LanguageTables
     [EditorBrowsable(EditorBrowsableState.Never)]
     public ushort[]? ParseTable { get; set; }
 
+    // The generated C# grammar interns identical 16-symbol blocks across rows.
+    // Other grammar providers can continue supplying the dense ABI table.
+    internal ParseTableBlocks? PackedParseTable { get; set; }
+
     /// <summary>Part of the grammar ABI, used by generated code.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public ushort[]? SmallParseTable { get; set; }
@@ -182,4 +186,13 @@ public sealed class LanguageTables
     /// </summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public Func<IExternalScanner>? ExternalScannerCreate { get; set; }
+}
+
+internal sealed class ParseTableBlocks(int blocksPerState, ushort[] indices, ushort[] values)
+{
+    internal ushort Get(int state, int symbol)
+    {
+        int block = indices[state * blocksPerState + (symbol >> 4)];
+        return values[(block << 4) + (symbol & 15)];
+    }
 }

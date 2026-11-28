@@ -109,35 +109,7 @@ public sealed class SyntaxTree
         csharpParser = null;
         using var tree = parser.ParseString(source) ?? throw new InvalidDataException("Could not parse C# source");
         csharpParser = parser;
-        var root = tree.RootNode;
-        var rows = GC.AllocateUninitializedArray<SyntaxNode>(checked((int)root.DescendantCount));
-        var cursor = new TreeSitter.TreeCursor(root);
-        int parent = -1, count = 0;
-        while (true)
-        {
-            int index = count++;
-            var node = cursor.CurrentNode;
-            rows[index] = new SyntaxNode(node.Symbol, (int)node.StartByte, (int)node.EndByte,
-                parent, cursor.CurrentFieldId, node.IsNamed, node.IsMissing, node.IsExtra, node.HasError);
-            if (cursor.GotoFirstChild())
-            {
-                parent = index;
-                continue;
-            }
-            while (true)
-            {
-                rows[index] = rows[index] with { Next = count };
-                if (cursor.GotoNextSibling()) break;
-                if (!cursor.GotoParent())
-                {
-                    if (count != rows.Length)
-                        throw new InvalidDataException("Tree-sitter cursor disagrees with its descendant count");
-                    return rows;
-                }
-                index = parent;
-                parent = rows[index].Parent;
-            }
-        }
+        return CSharpSyntaxIndex.Build(tree);
     }
 
     // Symbol and field IDs are grammar-wide. Once populated, names can be shared

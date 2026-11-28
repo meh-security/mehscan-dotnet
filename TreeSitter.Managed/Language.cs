@@ -94,7 +94,7 @@ public sealed class Language
         RequireArray(tables.PrimaryStateIds, "primary_state_ids");
 
         // The arrays the runtime reads only when the grammar uses them.
-        if (tables.LargeStateCount > 0)
+        if (tables.LargeStateCount > 0 && tables.PackedParseTable is null)
         {
             RequireArray(tables.ParseTable, "parse_table");
         }
@@ -447,6 +447,9 @@ public sealed class Language
     /// <summary>ts_language_lookup</summary>
     internal ushort Lookup(ushort state, ushort symbol)
     {
+        if (Tables.PackedParseTable is { } packed)
+            return packed.Get(state, symbol);
+
         if (state >= Tables.LargeStateCount)
         {
             uint index = Tables.SmallParseTableMap![state - Tables.LargeStateCount];
@@ -474,7 +477,7 @@ public sealed class Language
             return 0;
         }
 
-        return Tables.ParseTable![((int)state * (int)Tables.SymbolCount) + symbol];
+        return Tables.ParseTable![state * (int)Tables.SymbolCount + symbol];
     }
 
     /// <summary>ts_language_has_actions</summary>
@@ -496,7 +499,7 @@ public sealed class Language
         }
         else
         {
-            data = (int)((int)state * (int)Tables.SymbolCount);
+            data = state;
         }
 
         return new LanguageLookaheadIterator(this, data, groupEnd, groupCount, isSmallState);
@@ -806,10 +809,11 @@ internal struct LanguageLookaheadIterator
         {
             // For large parse states every symbol is visited until one with valid
             // actions is found.
-            ushort[] row = tables.ParseTable!;
             int symbol = _phase == Phase.Fresh ? 0 : Symbol + 1;
-            while (symbol < tables.SymbolCount && row[_data + symbol] == 0)
+            while (symbol < tables.SymbolCount)
             {
+                TableValue = _language!.Lookup((ushort)_data, (ushort)symbol);
+                if (TableValue != 0) break;
                 symbol++;
             }
 
@@ -820,7 +824,6 @@ internal struct LanguageLookaheadIterator
             }
 
             Symbol = (ushort)symbol;
-            TableValue = row[_data + symbol];
         }
 
         // The table value is a list of actions for a terminal and a successor state

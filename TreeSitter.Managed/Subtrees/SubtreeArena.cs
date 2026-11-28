@@ -433,16 +433,22 @@ internal static unsafe class SubtreeArena
 
     // Children arrays of an exact length are reused per thread: Subtree holds no reference,
     // so a pooled array keeps nothing alive. Lengths up to MaxPooledChildren, at most
-    // MaxPooledPerLength arrays per length; others are left to the GC.
+    // the per-length cap; others are left to the GC.
     private const int MaxPooledChildren = 32;
-    private const int MaxPooledPerLength = 256;
+    // Unary productions dominate C# trees. Give the common arities more room
+    // while keeping each worker's retained storage bounded.
+    private static int PoolLimit(int length) => length switch { 1 => 8192, 2 or 3 => 2048, _ => 256 };
 
     /// <summary>An array of exactly <paramref name="length"/> children, its contents unspecified.</summary>
     internal static Subtree[] RentChildren(int length)
     {
         if (length > 0 && length <= MaxPooledChildren && BatchThreadLocal.Value is { } pool && pool.ChildArrayCounts[length] > 0)
         {
-            return pool.ChildArrays[length]![--pool.ChildArrayCounts[length]];
+            var bucket = pool.ChildArrays[length]!;
+            int index = --pool.ChildArrayCounts[length];
+            var result = bucket[index];
+            bucket[index] = null!;
+            return result;
         }
 
         return new Subtree[length];
@@ -462,11 +468,16 @@ internal static unsafe class SubtreeArena
         children.AsSpan().Fill(Subtree.Poison);
 #endif
         Batch pool = BatchThreadLocal.Value ??= new Batch();
-        Subtree[][] arrays = pool.ChildArrays[length] ??= new Subtree[MaxPooledPerLength][];
-        if (pool.ChildArrayCounts[length] < MaxPooledPerLength)
+        ref var bucket = ref pool.ChildArrays[length];
+        int count = pool.ChildArrayCounts[length];
+        if (bucket is null || count == bucket.Length)
         {
-            arrays[pool.ChildArrayCounts[length]++] = children;
+            int limit = PoolLimit(length);
+            if (count == limit) return;
+            Array.Resize(ref bucket, Math.Min(limit, Math.Max(16, count * 2)));
         }
+        bucket[count] = children;
+        pool.ChildArrayCounts[length] = count + 1;
     }
 
     // ------------------------------------------------------------ releases deferred by finalizers

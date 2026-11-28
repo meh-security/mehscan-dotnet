@@ -38,7 +38,7 @@ internal static class CSharpGrammar
             SupertypeCount = 9,
             Name = "c_sharp",
             Metadata = new LanguageMetadata(0, 23, 5),
-            ParseTable = tables.ReadUInt16s(),
+            PackedParseTable = new ParseTableBlocks(34, tables.ReadUInt16s(), tables.ReadUInt16s()),
             SmallParseTable = tables.ReadUInt16s(),
             SmallParseTableMap = tables.ReadUInt32s(),
             ParseActions = TableDecoder.ParseActions(tables.ReadUInt16s()),

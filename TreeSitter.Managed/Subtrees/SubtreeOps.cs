@@ -54,7 +54,7 @@ internal static class SubtreeOps
         dest.Capacity = self.Capacity;
         if (self.Capacity > 0)
         {
-            dest.Contents = new Subtree[(int)self.Capacity];
+            dest.Contents = SubtreeArena.RentChildren((int)self.Capacity);
             self.AsSpan().CopyTo(dest.Contents);
             for (uint i = 0; i < self.Size; i++)
             {
@@ -82,6 +82,7 @@ internal static class SubtreeOps
     internal static void ArrayDelete(SubtreePool pool, ref TsArray<Subtree> self)
     {
         ArrayClear(pool, ref self);
+        if (self.Contents is { } contents) SubtreeArena.ReturnChildren(contents);
         self.Delete();
     }
 

@@ -716,6 +716,38 @@ internal sealed class Stack
     /// <summary>ts_stack_pop_count</summary>
     internal TsArray<StackSlice> PopCount(uint version, uint count)
     {
+        // Most reductions follow one short path. Collect borrowed children in
+        // source order before retaining anything, so a fork can restart safely.
+        Span<Subtree> children = stackalloc Subtree[16];
+        int first = children.Length;
+        var node = heads.Get(version).Node;
+        uint remaining = count;
+        while (remaining != 0 && node.LinkCount == 1 && first != 0)
+        {
+            ref readonly var link = ref node.Links[0];
+            var child = link.Tree;
+            node = link.Node;
+            if (!child.IsNull)
+                children[--first] = child;
+            if (child.IsNull || !child.Extra)
+                remaining--;
+        }
+
+        if (remaining == 0)
+        {
+            var ordered = children[first..];
+            TsArray<Subtree> owned = default;
+            owned.Reserve((uint)ordered.Length);
+            foreach (var child in ordered)
+            {
+                SubtreeOps.Retain(child);
+                owned.Push(child);
+            }
+            slices.Clear();
+            AddSlice(version, node, owned);
+            return slices;
+        }
+
         goalSubtreeCount = count;
         return Iterate(version, popCountCallback, includeSubtrees: true);
     }

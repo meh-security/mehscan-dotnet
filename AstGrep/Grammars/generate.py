@@ -3,6 +3,7 @@ import argparse
 import array
 import gzip
 import hashlib
+import itertools
 from pathlib import Path
 import re
 import struct
@@ -13,6 +14,36 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 NATIVE = HERE.parents[1] / 'native'
+
+
+def pack_parse_table(data, symbols, small_table, small_map):
+    # Pad each state's last block so that the hot lookup is two indexed loads.
+    blocks = {}
+    indices = array.array('H')
+    row_bytes = symbols * 2
+    def sparse_rows():
+        entries = [value for value, in struct.iter_unpack('<H', small_table)]
+        for offset, in struct.iter_unpack('<I', small_map):
+            row = bytearray(row_bytes)
+            groups = entries[offset]
+            offset += 1
+            for _ in range(groups):
+                value, count = entries[offset:offset + 2]
+                offset += 2
+                for symbol in entries[offset:offset + count]:
+                    struct.pack_into('<H', row, 2 * symbol, value)
+                offset += count
+            yield bytes(row)
+
+    dense_rows = (data[i:i + row_bytes] for i in range(0, len(data), row_bytes))
+    for row in itertools.chain(dense_rows, sparse_rows()):
+        for offset in range(0, row_bytes, 32):
+            block = row[offset:offset + 32].ljust(32, b'\0')
+            indices.append(blocks.setdefault(block, len(blocks)))
+    if sys.byteorder != 'little':
+        indices.byteswap()
+    return (struct.pack('<I', len(indices)) + indices.tobytes()
+            + struct.pack('<I', len(blocks) * 16) + b''.join(blocks))
 
 
 def write_grammar(name, source):
@@ -36,10 +67,16 @@ def write_grammar(name, source):
         return ''
     body = re.sub(r'    private static ReadOnlySpan<(byte|ushort|uint)> (\w+Data) =>\s*\[([^\]]*)\];\n', extract, source[end:])
     initializer = source[start:end].split('=> new()\n', 1)[1]
+    symbols = int(re.search(r'\bSymbolCount = (\d+)', initializer)[1])
+    initializer = initializer.replace('ParseTable = ParseTableData', 'PackedParseTable = ParseTableData', 1)
     resource = bytearray()
     def read(m):
         prop = m[1]
         typ, chunk = data.pop(prop)
+        if prop == 'ParseTableData':
+            resource.extend(pack_parse_table(chunk[4:], symbols, data['SmallParseTableData'][1][4:],
+                                             data['SmallParseTableMapData'][1][4:]))
+            return f'new ParseTableBlocks({(symbols + 15) // 16}, tables.ReadUInt16s(), tables.ReadUInt16s())'
         resource.extend(chunk)
         return 'tables.Read' + {'byte':'Bytes','ushort':'UInt16s','uint':'UInt32s'}[typ] + '()'
     initializer = re.sub(r'\b(' + '|'.join(data) + r')\b(?:\.ToArray\(\))?', read, initializer)

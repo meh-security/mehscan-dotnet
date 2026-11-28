@@ -9,18 +9,13 @@ internal static partial class ReviewBundles
 {
     private sealed partial class JobRenderer
     {
-        private readonly Dictionary<string, SyntaxTree> vueReviewScripts = [];
-
         private bool AddVueDomFacts(List<JsonObject> facts, JsonObject anchor)
         {
             string path = EvidencePath(anchor), id = V(anchor, "id");
             if (!Tagged(anchor, "vue-dom-ref") || !path.EndsWith(".vue", StringComparison.Ordinal)) return false;
-            var source = sources[path];
-            if (!vueReviewScripts.TryGetValue(path, out var tree))
-            {
-                var component = new VueSfc(path, source);
-                vueReviewScripts[path] = tree = new(component.Language, component.Script);
-            }
+            if (FrontendDocument(input.Files[path]) is not {} document) return false;
+            var source = document.Source;
+            var tree = document.Tree;
             const string navigation = "bounded Vue operand/writer navigation; reaching values and controls require review 1";
             const string domRef = "bounded Vue native template ref navigation; input trust and controls require review 1";
             var packet = new List<JsonObject>();

@@ -110,7 +110,7 @@ internal static partial class ReviewBundles
                     foreach (string line in file.Lines.Where(IsJsImport))
                     {
                         var names = Names().Matches(line).Select(m => m.Value).ToArray();
-                        bool matches = names.Contains(d.Name);
+                        bool matches = names.Select((name, i) => name == d.Name && (i + 1 == names.Length || names[i + 1] != "as")).Any(m => m);
                         if (!matches && line.TrimStart().StartsWith("import * as ", StringComparison.Ordinal) && names.Length >= 3)
                             matches = JobRenderer.MentionsIdentifier(file.Text, names[2] + "." + d.Name);
                         if (!matches && line.Contains("require(", StringComparison.Ordinal) && line.IndexOf('=') is > 0 and var assign)

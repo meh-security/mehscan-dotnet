@@ -30,14 +30,16 @@ internal static partial class ReviewBundles
         private bool AddFrontendFacts(List<JsonObject> facts, JsonObject item, ref bool auxiliary)
         {
             string rule = V(item, "rule_id");
-            bool vue = rule == "vue-sfc-v-html-output";
+            bool vueDom = Tagged(item, "vue-dom-ref");
+            bool vue = rule == "vue-sfc-v-html-output" || vueDom;
             if (!vue && !rule.EndsWith("-react-dangerous-html-output", StringComparison.Ordinal) && !rule.EndsWith("-solid-inner-html-output", StringComparison.Ordinal)) return false;
             var file = FrontendDocument(input.Files[EvidencePath(item)]);
             if (file == null || item["captures"]?["content"]?["location"]?.Deserialize(OutputContext.Default.Location) is not {} location) return false;
             var packet = new FrontendPacket(V(item, "id"));
             if (vue)
             {
-                var props = file.VueProps(CaptureText(item, "content")!.Trim(), (int)Num(item["location"]!["start"]!["byte_offset"])!, packet);
+                var props = vueDom ? file.VueDomProps(facts, location, packet) :
+                    file.VueProps(CaptureText(item, "content")!.Trim(), (int)Num(item["location"]!["start"]!["byte_offset"])!, packet);
                 if (props.Count > 0)
                     foreach (var candidate in input.Files.Values.Where(f => VueSfc.Supports(f.Relative)).OrderBy(f => f.Relative, ChangedSnapshot.PathOrder))
                         FrontendDocument(candidate)?.VueCaller(file.Path, props, packet);
@@ -103,7 +105,8 @@ internal static partial class ReviewBundles
             public bool Partial;
             public List<FrontendFact> Entries { get; } = [];
             internal int Count(string role) => Entries.Count(e => e.Role == role);
-            internal bool Covers(FrontendFile file, int n) => Entries.Any(e => e.File == file && file.Contains(e.Node, n));
+            internal List<(FrontendFile File, int Node)> Existing { get; } = [];
+            internal bool Covers(FrontendFile file, int n) => Existing.Any(e => e.File == file && file.Contains(e.Node, n)) || Entries.Any(e => e.File == file && file.Contains(e.Node, n));
             internal bool Add(FrontendFile file, int n, string role, string symbol, int limit = int.MaxValue)
             {
                 if (n < 0 || Entries.Any(e => e.File == file && e.Node == n && e.Role == role)) return false;
@@ -131,9 +134,9 @@ internal static partial class ReviewBundles
             internal bool Valid(int n) => n >= 0 && !tree[n].HasError && !tree[n].Missing && tree[n].Kind != ushort.MaxValue;
             internal bool Contains(int parent, int n) => parent >= 0 && n >= parent && n < tree[parent].Next;
             private int Parent(int n) => n < 0 ? -1 : tree[n].Parent;
-            private int Field(int n, string key) => tree.Field(n, key);
+            internal int Field(int n, string key) => tree.Field(n, key);
             private int Either(int n, string a, string b) => Field(n, a) is >= 0 and var value ? value : Field(n, b);
-            private IEnumerable<int> Children(int n) => tree.Children(n).Where(i => tree[i].Named && !tree[i].Extra);
+            internal IEnumerable<int> Children(int n) => tree.Children(n).Where(i => tree[i].Named && !tree[i].Extra);
             private bool Callable(int n) => Kind(n) is "function_declaration" or "arrow_function" or "function_expression";
             private bool Scope(int n) => Callable(n) || Kind(n) is "statement_block" or "program";
             private bool NameIn(int n, string name) => Nodes(n).Any(i => Kind(i) is ("identifier" or "shorthand_property_identifier_pattern") && Text(i) == name);

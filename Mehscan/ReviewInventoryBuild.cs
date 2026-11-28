@@ -123,7 +123,9 @@ internal static partial class ReviewBundles
                 bool sink = Str(anchor["kind"]) == "sink", covered = allUsed.Contains(id);
                 bool duplicate = covered || (sink && CoveredByPath(anchor, pathSinks[EvidencePath(anchor)])) || Superseded(anchor, local);
                 bool suppressed = duplicate || FixedOperand(anchor) || FixedJavaScriptOperand(anchor) || (Str(anchor["rule_id"]) == "csharp-cookie-httponly-flag" && CaptureText(anchor, "http_only") == "true");
-                bool standalone = !duplicate && !suppressed;
+                bool requiresPath = Tagged(anchor, "review-admission:source-sink-required") || sink &&
+                    Str(anchor["capability"]) is ("filesystem_read" or "filesystem_write") && JavaScriptAnalysis.Supports(files[EvidencePath(anchor)].Language);
+                bool standalone = !suppressed && !requiresPath;
                 bool selected = pathOwned.Contains(id) || standalone && sink && source;
                 bool onlyInventory = OnlyInventory(anchor, selected || pathSinks[EvidencePath(anchor)].Any(c => Str(c["sink"]!["id"]) == id), connected.Contains(id), Source);
                 string disposition;
@@ -133,8 +135,7 @@ internal static partial class ReviewBundles
                 else if (covered) disposition = "safely_suppressed";
                 else if (duplicate) disposition = "duplicate_superseded";
                 else if (suppressed) disposition = "safely_suppressed";
-                else if (Words(anchor, "tags").Contains("review-admission:source-sink-required") || sink &&
-                    Str(anchor["capability"]) is ("filesystem_read" or "filesystem_write") && JavaScriptAnalysis.Supports(files[EvidencePath(anchor)].Language)) disposition = "inventory_only";
+                else if (requiresPath) disposition = "inventory_only";
                 else { disposition = "observation_admitted"; remaining.Add((anchor, sink ? source ? 0 : 2 : 1)); }
                 if (job != null && standalone && !onlyInventory)
                 {

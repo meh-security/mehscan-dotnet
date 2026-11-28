@@ -16,22 +16,27 @@ internal static partial class ReviewBundles
         [GeneratedRegex(@"[A-Za-z0-9_.]+", RegexOptions.CultureInvariant)]
         private static partial Regex MemberExpressions();
 
-        private static SortedSet<string> OriginFields(JsonObject[] evidence, List<JsonObject> facts, bool path)
+        internal static SortedSet<string> EvidenceMemberFields(JsonObject[] evidence)
         {
             var fields = new SortedSet<string>(StringComparer.Ordinal);
-            if (path)
-                foreach (var item in evidence)
-                {
-                    var captures = (item["captures"] as JsonObject ?? []).Select(p => Str(p.Value?["text"]));
-                    var references = (item["context"]?["literals"] as JsonObject ?? []).SelectMany(p => Words(p.Value!, "references"));
-                    foreach (var text in captures.Concat(references).OfType<string>())
-                        foreach (Match expression in MemberExpressions().Matches(text))
-                        {
-                            string value = expression.Value;
-                            int dot = value.LastIndexOf('.');
-                            if (dot >= 0 && value.Length - dot - 1 is >= 2 and <= 80) fields.Add(value[(dot + 1)..]);
-                        }
-                }
+            foreach (var item in evidence)
+            {
+                var captures = (item["captures"] as JsonObject ?? []).Select(p => Str(p.Value?["text"]));
+                var references = (item["context"]?["literals"] as JsonObject ?? []).SelectMany(p => Words(p.Value!, "references"));
+                foreach (var text in captures.Concat(references).OfType<string>())
+                    foreach (Match expression in MemberExpressions().Matches(text))
+                    {
+                        string value = expression.Value;
+                        int dot = value.LastIndexOf('.');
+                        if (dot >= 0 && value.Length - dot - 1 is >= 2 and <= 80) fields.Add(value[(dot + 1)..]);
+                    }
+            }
+            return fields;
+        }
+
+        private static SortedSet<string> OriginFields(JsonObject[] evidence, List<JsonObject> facts, bool path)
+        {
+            var fields = path ? EvidenceMemberFields(evidence) : new SortedSet<string>(StringComparer.Ordinal);
             if (fields.Count == 0)
                 foreach (var fact in facts.Where(f => Str(f["role"]) is "source_context" or "sink_context"))
                     foreach (var span in Str(fact["excerpt"])!.Split("${").Skip(1))
@@ -63,7 +68,7 @@ internal static partial class ReviewBundles
                 {
                     if (fields.Count == 0) break;
                     string line = file.Lines[lineIndex];
-                    var tokens = Names().Matches(line).Select(m => m.Value).ToHashSet(StringComparer.Ordinal);
+                    var tokens = Names().Matches(line).Select(m => m.Value.TrimStart('$')).ToHashSet(StringComparer.Ordinal);
                     if (fields.FirstOrDefault(tokens.Contains) is not { } field) continue;
                     if (Encoding.UTF8.GetByteCount(line) > 4096) { limited = true; continue; }
                     int first = Math.Max(0, lineIndex - 8), last = lineIndex + 8;

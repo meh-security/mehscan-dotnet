@@ -1,4 +1,6 @@
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using AstGrep;
 
 namespace Mehscan;
@@ -50,6 +52,28 @@ internal static partial class ReviewBundles
                     int value = Field(binding, "value");
                     if (value >= 0) inspected.AddRange(Dependencies(value, packet, false, "frontend_output_dependency_context"));
                 }
+                return VueReadProps(content, inspected, packet);
+            }
+
+            internal HashSet<string> VueDomProps(List<JsonObject> facts, Location location, FrontendPacket packet)
+            {
+                var seeds = new List<int>();
+                int Exact(Location loc) => Nodes(0).FirstOrDefault(n => tree[n].Start == loc.Start.ByteOffset && tree[n].End == loc.End.ByteOffset && Valid(n), -1);
+                int operand = Exact(location);
+                if (operand >= 0) seeds.Add(operand);
+                foreach (var fact in facts.Where(f => V(f, "role").StartsWith("frontend_", StringComparison.Ordinal) && EvidencePath(f) == path))
+                {
+                    int node = Exact(fact["location"]!.Deserialize(OutputContext.Default.Location)!);
+                    if (node < 0) continue;
+                    packet.Existing.Add((this, node));
+                    if (V(fact, "role") == "frontend_output_writer_context" && Either(node, "value", "right") is >= 0 and var rhs) seeds.Add(rhs);
+                }
+                return VueReadProps("", seeds.SelectMany(seed => Dependencies(seed, packet, false, "frontend_output_dependency_context")).ToList(), packet);
+            }
+
+            private HashSet<string> VueReadProps(string content, List<int> inspected, FrontendPacket packet)
+            {
+                var reads = new HashSet<string>(StringComparer.Ordinal);
                 bool shadow = Nodes(0).Any(n => Kind(n) is ("variable_declarator" or "function_declaration") && Text(Field(n, "name")) is "defineProps" or "withDefaults") ||
                     Imports.SelectMany(Nodes).Any(n => Kind(n) == "identifier" && Text(n) is "defineProps" or "withDefaults");
                 if (shadow) return reads;

@@ -10,6 +10,7 @@ internal static partial class ReviewBundles
 {
     private sealed class ReviewJobInputs
     {
+        internal required string Root;
         internal Dictionary<string, string> EmbeddedLanguages { get; } = [];
         internal Dictionary<string, SourceFile> Files = [];
         internal Dictionary<string, JsonObject> Evidence = [];
@@ -26,7 +27,7 @@ internal static partial class ReviewBundles
         Require((limit is null or >= 1 and <= 100) && context is >= 0 and <= 100 && offset >= 0, "Review limit must be 1–100, context 0–100, and offset nonnegative");
         root = BoundRoot(root);
         ValidateRepositoryKeys(key, sourceKey);
-        var inputs = new ReviewJobInputs { Profile = profile };
+        var inputs = new ReviewJobInputs { Root = root, Profile = profile };
         JsonObject cache;
         if (selection == null) cache = InitialInventory(root, material, null, null, null, out _, inputs);
         else

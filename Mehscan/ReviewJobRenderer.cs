@@ -183,6 +183,8 @@ internal static partial class ReviewBundles
                 auxiliary |= AddCallerExamples(facts, sink);
                 auxiliary |= AddMemberFacts(facts, steps, 6);
                 auxiliary |= javaScriptNames.Value.Enrich(facts, [source, sink], steps);
+                AddBrowserEndpointFacts(facts);
+                auxiliary |= AddAngularFacts(facts, steps.Select(EvidencePath), sink, 8, [source, sink]);
             }
             auxiliary |= AddAuthorizations(facts, steps);
             var established = new List<string> { $"The deterministic engine admitted a bounded relationship from source rule {sourceRule} to sink rule {sinkRule}.",

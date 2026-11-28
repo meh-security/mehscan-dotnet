@@ -32,6 +32,8 @@ internal static partial class ReviewBundles
                 if (operation != null && FrontendDocument(input.Files[path]) is {} resourceFile) auxiliary |= resourceFile.LocalFacts(operation, facts, 4);
                 string? window = sources[path].Slice(Math.Max(1, items.Min(Start) - context), items.Max(End) + context, out _).Text;
                 auxiliary |= javaScriptNames.Value.Enrich(facts, items, null, window, operation != null);
+                AddBrowserEndpointFacts(facts);
+                auxiliary |= AddAngularFacts(facts, [path], anchor, 6);
             }
             if (V(anchor, "rule_id") == "csharp-razor-html-raw-output" && anchor["captures"]?["html"] != null)
                 auxiliary |= storedModel.Value.AddFacts(anchor, System.Text.Encoding.UTF8.GetString(sources[path].Bytes), facts);
@@ -110,6 +112,7 @@ internal static partial class ReviewBundles
                 open.Add(check);
                 if (knownOrigin == null) missing.Add(check);
             }
+            else if (BrowserEndpointQuestion(items, facts) is {} endpointQuestion) { open.Add(endpointQuestion); missing.Add(endpointQuestion); }
             else if (origin is { Constrained: false } && knownOrigin == null) { open.Add(origin.Question); missing.Add(origin.Question); }
             else if (directSelector)
             {

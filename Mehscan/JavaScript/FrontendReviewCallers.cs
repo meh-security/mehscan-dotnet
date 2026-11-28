@@ -101,15 +101,45 @@ internal static partial class ReviewBundles
             return (results, cut || bridges.Count > 3);
         }
 
-        private readonly Dictionary<string, string> frontendText = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, byte[]> callerNeedles = new(StringComparer.Ordinal);
         private bool CallerTextMatches(SourceFile caller, List<string> needles)
         {
-            if (!frontendText.TryGetValue(caller.Relative, out var text))
+            if (needles.Count == 0) return false;
+            bool imported = false, mentioned = false;
+            bool Check(ReadOnlySpan<byte> bytes)
             {
-                if (!sources.TryGetValue(caller.Relative, out var source)) sources[caller.Relative] = source = new(caller);
-                frontendText[caller.Relative] = text = Encoding.UTF8.GetString(source.Bytes);
+                imported |= bytes.IndexOf("import"u8) >= 0 || bytes.IndexOf("require"u8) >= 0;
+                if (!mentioned)
+                    foreach (string name in needles)
+                    {
+                        if (!callerNeedles.TryGetValue(name, out var needle)) callerNeedles[name] = needle = Encoding.UTF8.GetBytes(name);
+                        if (bytes.IndexOf(needle) >= 0) { mentioned = true; break; }
+                    }
+                return imported && mentioned;
             }
-            return (text.Contains("import") || text.Contains("require")) && needles.Any(text.Contains);
+            if (sources.TryGetValue(caller.Relative, out var source)) return Check(source.Bytes);
+            if (new FileInfo(caller.FullPath).Length <= 512 * 1024)
+            {
+                sources[caller.Relative] = source = new(caller);
+                return Check(source.Bytes);
+            }
+            // Large inputs can explain incomplete caller coverage without retaining their entire source.
+            int overlap = Math.Max(7, needles.Max(name => Encoding.UTF8.GetByteCount(name))) - 1;
+            using var stream = File.OpenRead(caller.FullPath);
+            var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(16384 + overlap);
+            try
+            {
+                int carry = 0, read;
+                while ((read = stream.Read(buffer.AsSpan(carry, 16384))) > 0)
+                {
+                    var chunk = buffer.AsSpan(0, carry + read);
+                    if (Check(chunk)) return true;
+                    carry = Math.Min(overlap, chunk.Length);
+                    chunk[^carry..].CopyTo(buffer);
+                }
+                return false;
+            }
+            finally { System.Buffers.ArrayPool<byte>.Shared.Return(buffer); }
         }
 
         private Forwarded? ConsumerExport(string current, string name, string target, Dictionary<string, Forwarded> exports, int depth)

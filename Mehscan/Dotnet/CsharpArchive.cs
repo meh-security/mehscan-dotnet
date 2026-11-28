@@ -20,14 +20,8 @@ internal sealed partial class CsharpDocument
         {
             foreach (var hit in Scanner.Matches(tree, source, PathPatterns.Value, true, null))
             {
-                var rule = hit.Rule.Definition;
-                string role = rule.Id == CanonicalPath ? "value" : "path";
-                if (hit.Matcher.CaptureFirstNode(hit.Rule.Captures[role]) is not int value) continue;
-                var item = AddObservation(hit.Node, value, rule.Id, rule.Kind, rule.Capability, role, rule.Cwe, rule.Tags,
-                    "ast-grep 0.45.1", rule.Confidence, version: rule.Version);
-                if (hit.Rule.Captures.TryGetValue("base", out var variable) && hit.Matcher.CaptureFirstNode(variable) is int root)
-                    AddArchiveCapture(item, "base", root);
-                if (rule.Id == PathCheck && Usable(item)) pathChecks.Add((hit.Node, item));
+                var item = AddCatalogObservation(hit);
+                if (item.RuleId == PathCheck && Usable(item)) pathChecks.Add((hit.Node, item));
             }
         }
         if (tree.Source.IndexOf("FullName"u8) >= 0)

@@ -38,13 +38,22 @@ internal sealed partial class CsharpDocument
         return writes.FindLast(w => w.Name == name && tree[w.Node].Start < tree[node].Start)?.Value ?? -1;
     }
 
-    private void AddSqlQuery(int call, int operand, string rule, List<string> tags, bool ef = false)
+    private void AddSqlQuery(int call, int operand, string rule, List<string> tags, bool ef = false,
+        Dictionary<string, SourceMatch>? captures = null, OperandFact[]? facts = null)
     {
         int expression = Kind(operand) == "argument" && tree.Field(operand, "name") < 0 ? Named(operand).LastOrDefault(operand) : operand;
         var literal = Literal(operand);
         string query = Text(operand).Trim();
-        var extra = new Dictionary<string, SourceMatch>(StringComparer.Ordinal);
-        if (QueryComposition(expression) is {} comp)
+        var extra = captures ?? new Dictionary<string, SourceMatch>(StringComparer.Ordinal);
+        bool includeLiteral = !ef && rule is not (CommandText or DapperQuery);
+        int creation = tree.Ancestors(expression).FirstOrDefault(n => Kind(n) is "object_creation_expression" or "implicit_object_creation_expression", -1);
+        bool stored = tags.Contains(StoredProcedure) || creation >= 0 && IsStoredInitializer(creation);
+        if (stored && !tags.Contains(StoredProcedure)) tags.Add(StoredProcedure);
+        string role = stored || rule == DapperQuery && Compact(Text(call)).Contains("commandType:CommandType.StoredProcedure", StringComparison.OrdinalIgnoreCase)
+            ? StoredProcedure : "query-role:sql-text";
+        int normalized = DefinitionText(expression);
+        var comp = QueryComposition(expression);
+        if (comp != null)
         {
             tags.AddRange(["dynamic-query-composition", "review-origin:decision-critical", "query-composition:" + comp.Style]);
             var parameters = Parameters(EnclosingMethod(call)).ToArray();
@@ -68,17 +77,32 @@ internal sealed partial class CsharpDocument
             var dynamic = Capture(selected) with { Text = first };
             extra.Add("dynamic_operand", dynamic);
             if (bound.Count == 1) extra.Add("dynamic_operand_type", dynamic with { Text = bound[0].Type });
-            tags.Add("query-role:sql-text");
         }
-        else
+        if (normalized >= 0)
         {
-            tags.Add("query-role:sql-text");
-            AddSharedQueryTags(call, expression, query, ef ? UnknownValue : literal, tags, extra);
+            tags.Add("query-envelope:dapper-command-definition");
+            extra.Add("query_envelope", Capture(operand));
+            expression = normalized;
+            query = Text(normalized).Trim();
         }
-        var item = AddObservation(call, operand, rule, "sink", "database_query", "query", ["CWE-89"], [.. tags],
-            ef ? EfEngine : StandaloneEngine, ef ? "medium" : "high",
-            version: rule is EfFrom or EfQuery ? 2 : 1, includeLiteral: !ef);
+        if (!tags.Contains(role)) tags.Add(role);
+        if (normalized >= 0)
+        {
+            string operation = Compact(Text(call));
+            if (operation.Contains("parameters:", StringComparison.OrdinalIgnoreCase) || operation.Contains("values:", StringComparison.OrdinalIgnoreCase))
+                tags.Add("query-bindings:separate");
+        }
+        if (comp == null)
+        {
+            if (stored && DynamicOperand(query, includeLiteral ? literal : UnknownValue)) tags.Add("review-origin:decision-critical");
+            AddSharedQueryTags(call, expression, query, includeLiteral ? literal : UnknownValue, tags, extra);
+        }
+        var item = AddObservation(call, operand, rule, "sink", "database_query", "query", ["CWE-89"], [.. tags.Distinct(StringComparer.Ordinal)],
+            rule switch { DatabaseQuery => "ast-grep 0.45.1", CommandText => "mehscan csharp-command-summary 1", DapperQuery => "mehscan csharp-call-summary 1", _ => ef ? EfEngine : StandaloneEngine },
+            ef || rule == DapperQuery ? "medium" : "high",
+            version: rule is EfFrom or EfQuery ? 2 : 1, includeLiteral: includeLiteral, facts: facts);
         foreach (var pair in extra) item.Captures!.Add(pair.Key, pair.Value);
+        if (normalized >= 0) item.Captures!["query"] = Capture(normalized);
     }
 
     private void AddSharedQueryTags(int call, int expression, string query, LiteralFact literal, List<string> tags, Dictionary<string, SourceMatch> extra)

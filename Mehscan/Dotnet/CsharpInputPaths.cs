@@ -23,6 +23,8 @@ internal sealed partial class CsharpDocument
 
     private void LinkInputParameters(int target, DotnetEvidence sink)
     {
+        // The flow pass starts at the smallest syntax node covering the operand.
+        while (tree.Children(target).FirstOrDefault(c => tree[c].Start == tree[target].Start && tree[c].End == tree[target].End, -1) is int child && child >= 0) target = child;
         requestTargets.Add((target, sink));
         int scope = FlowScope(target);
         if (!inputParameters.TryGetValue(scope, out var sources)) return;

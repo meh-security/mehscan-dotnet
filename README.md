@@ -93,6 +93,8 @@ Console input is tracked when its enclosing method has a supported sink. Standal
 
 Process launch evidence resolves executable and argument operands from direct calls, object initializers, and later assignments. For an interpreter configured through `ProcessStartInfo.ArgumentList`, the scan identifies the argument after its command switch. A C# file with a syntax error retains its `parse_failed` status and can still report intact code outside the invalid range.
 
+ADO.NET and Dapper scans record command constructors, assignments to `CommandText`, parameter binding, and the effective SQL operand. The scanner follows typed receivers through local aliases and inherited fields. It records the command text, parameters, and command type of a locally constructed Dapper `CommandDefinition` when the binding is unambiguous.
+
 EF model analysis also follows a request-selected key into a resource lookup, records owner or tenant comparisons in the query, and distinguishes whole-model writes from explicit field mapping. It checks reflected response-field names against sensitive properties declared on the model. An adjacent repeat lookup with the same receiver and stable scalar key links back to the original review.
 
 For a recognized HTTP or RPC input that reaches a supported output, file operation or serializer payload, `security_paths` records the parameter and each supported local alias or projection. A branch-dependent path carries an explicit uncertainty reason. Each report lists its implemented rules. Further C# operation and data-flow passes are tracked in the migration plan.

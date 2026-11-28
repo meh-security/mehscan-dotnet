@@ -36,3 +36,22 @@ int mehscan_sync_directory(const char *path) {
     return result;
 }
 #endif
+
+/* Compare open files, including hard links and alternate path spellings. */
+#ifdef _WIN32
+#include <windows.h>
+int mehscan_same_file(HANDLE left, HANDLE right) {
+    BY_HANDLE_FILE_INFORMATION a, b;
+    if (!GetFileInformationByHandle(left, &a) || !GetFileInformationByHandle(right, &b))
+        return -1;
+    return a.dwVolumeSerialNumber == b.dwVolumeSerialNumber &&
+           a.nFileIndexHigh == b.nFileIndexHigh && a.nFileIndexLow == b.nFileIndexLow;
+}
+#else
+#include <stdint.h>
+int mehscan_same_file(intptr_t left, intptr_t right) {
+    struct stat a, b;
+    if (fstat((int)left, &a) || fstat((int)right, &b)) return -1;
+    return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+}
+#endif

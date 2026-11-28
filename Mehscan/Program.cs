@@ -41,6 +41,8 @@ internal static class Program
                                     [--skill-root DIR] [--provider-contract FILE] [--review-orchestration FILE]
         mehscan state runtime-template --skill-root DIR [--policy value|comprehensive] [--provider-contract FILE] [--review-orchestration FILE]
                                        [--research-rounds N] [--research-queries N] [--research-bytes N] [--timeout SECONDS]
+        mehscan memory import-legacy --store FILE --legacy FILE --origin NAME [--legacy-objects FILE]
+        mehscan memory legacy-history --store FILE --origin NAME [--assessment ID]
         mehscan memory shared-facts --source-root ROOT --inventory DIR [--store FILE] [--input PAGE]
         mehscan memory knowledge-put --source-root ROOT --inventory DIR --input FILE [--store FILE]
         mehscan memory knowledge-list --source-root ROOT --inventory DIR [--item ID] [--history true] [--store FILE]
@@ -157,6 +159,8 @@ internal static class Program
             "memory-knowledge-put" => ["--source-root", "--inventory", "--input", "--store"],
             "memory-knowledge-list" => ["--source-root", "--inventory", "--item", "--history", "--store"],
             "memory-knowledge-withdraw" => ["--source-root", "--inventory", "--item", "--author", "--expected-revision", "--store"],
+            "memory-import-legacy" => ["--store", "--legacy", "--origin", "--legacy-objects"],
+            "memory-legacy-history" => ["--store", "--origin", "--assessment"],
             "memory-shared-facts" => ["--source-root", "--inventory", "--store", "--input"],
             "memory-prepare" => ["--source-root","--inventory","--state-store","--stream","--generation","--owner","--skill-root","--provider-contract","--review-ids","--store","--memory-mode"],
             "memory-reuse" => ["--source-root","--inventory","--state-store","--stream","--owner","--work-package","--skill-root","--provider-contract","--batch","--operation-key","--store"],
@@ -283,6 +287,14 @@ internal static class Program
             Write(ReviewBundles.KnowledgeOperation(command, Required("--source-root"), Required("--inventory"), options.GetValueOrDefault("--store"),
                 command == "memory-knowledge-put" ? Required("--input") : null, command == "memory-knowledge-withdraw" ? Required("--item") : options.GetValueOrDefault("--item"),
                 options.GetValueOrDefault("--author"), command == "memory-knowledge-withdraw" ? Required("--expected-revision") : null, ReviewFlag("--history")), OutputContext.Default.JsonObject);
+            return;
+        }
+        if (command is "memory-import-legacy" or "memory-legacy-history")
+        {
+            if (root != ".") throw new ArgumentException("Legacy memory operations accept named options only");
+            Write(ReviewBundles.LegacyMemory.Run(Required("--store"), Required("--origin"),
+                command == "memory-import-legacy" ? Required("--legacy") : null, options.GetValueOrDefault("--legacy-objects"),
+                options.GetValueOrDefault("--assessment")), OutputContext.Default.JsonObject);
             return;
         }
         if (command == "memory-shared-facts")

@@ -7,7 +7,7 @@ internal sealed record CsharpFileResult(EvidenceCoverage Coverage, List<DotnetEv
 internal static class CsharpScanner
 {
     public static readonly string[] RuleIds = [CsharpDocument.Controller, CsharpDocument.Minimal, CsharpDocument.Grpc,
-        CsharpDocument.Hub, CsharpDocument.Wcf, .. CsharpDocument.SerializerRuleIds, .. CsharpDocument.OutputRuleIds, .. CsharpDocument.LegacyRuleIds, .. CsharpDocument.FilesystemRuleIds, .. CsharpDocument.StandaloneRuleIds, .. CsharpDocument.EfSqlRuleIds, .. CsharpDocument.EfPolicyRuleIds];
+        CsharpDocument.Hub, CsharpDocument.Wcf, .. CsharpDocument.SerializerRuleIds, .. CsharpDocument.OutputRuleIds, .. CsharpDocument.LegacyRuleIds, .. CsharpDocument.FilesystemRuleIds, .. CsharpDocument.StandaloneRuleIds, .. CsharpDocument.EfSqlRuleIds, .. CsharpDocument.EfPolicyRuleIds, .. CsharpDocument.StreamingRuleIds];
 
     public static CsharpFileResult[] Scan(SourceFile[] files, List<SourceFile> discovered, ImpactScope? scope, int jobs)
     {
@@ -82,6 +82,7 @@ internal static class CsharpScanner
                 document.CollectSerializers(projects);
                 document.CollectOutput();
                 document.CollectLegacyWeb();
+                document.CollectStreamingUploads();
                 document.CollectFilesystem(fileImports);
                 if (model is { Contexts.Count: > 0 })
                 {

@@ -88,7 +88,7 @@ internal sealed partial class CsharpDocument
         return resolvedTypes[(actual, canonical)] = resolves;
     }
 
-    private bool ReceiverIs(int site, int receiver, string canonical)
+    private bool ReceiverIs(int site, int receiver, string canonical, bool inferConstruction = true)
     {
         if (Kind(receiver) == "object_creation_expression") return TypeIs(Text(tree.Field(receiver, "type")), canonical);
         string name = Text(receiver).Trim();
@@ -108,6 +108,7 @@ internal sealed partial class CsharpDocument
                 "using_statement" or "fixed_statement" or "switch_section", -1);
             if (block < 0 || site < block || site >= tree[block].Next) continue;
             if (TypeIs(Text(tree.Field(tree[n].Parent, "type")), canonical)) return true;
+            if (!inferConstruction) continue;
             for (int child = n + 1; child < tree[n].Next; child++)
                 if (Kind(child) == "object_creation_expression" && TypeIs(Text(tree.Field(child, "type")), canonical)) return true;
         }

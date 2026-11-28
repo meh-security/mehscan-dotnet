@@ -87,6 +87,8 @@ Classic ASP.NET code-behind scans recognize Web Forms request collections, uploa
 
 Filesystem observations distinguish a filename that selects a destination from uploaded bytes written there. The scanner resolves System.IO imports and aliases, honors source and destination argument names on copy and move calls, and records the access mode for `File.Open` and `FileStream`. If the mode depends on a runtime value, the evidence records the outstanding check. A changed-line scan retains the observations used by any returned path.
 
+ASP.NET Core streaming uploads record request bodies, multipart section contents, and filenames parsed from content-disposition headers. Copy operations are linked to file-backed destinations. Request and reader limits are recorded as configuration evidence.
+
 Console input is tracked when its enclosing method has a supported sink. Standalone C# rules cover process executable and argument selection, CodeDOM source compilation, fastJSON and FsPickler deserialization, and SQL Server Management Objects command text. Entity Framework rules resolve context and set declarations across files for legacy raw SQL and database query APIs. SQL observations distinguish a fixed local query from text built by interpolation, concatenation, formatting, or a local append.
 
 EF model analysis also follows a request-selected key into a resource lookup, records owner or tenant comparisons in the query, and distinguishes whole-model writes from explicit field mapping. It checks reflected response-field names against sensitive properties declared on the model. An adjacent repeat lookup with the same receiver and stable scalar key links back to the original review.
@@ -156,7 +158,7 @@ The JSON `impact_scope` records the strategy, result policy, changed paths and s
 
 ## What the Rust scanner does
 
-The reference is [meh-security/mehscan v0.19.0](https://github.com/meh-security/mehscan/tree/da94021). The Cargo workspace has eight members. Three implement mehscan's contracts, engine and CLI. Four contain the vendored ast-grep core, configuration, language and outline code. The eighth provides the Go grammar.
+The reference is [meh-security/mehscan v0.19.0](https://github.com/meh-security/mehscan/tree/v0.19.0). The Cargo workspace has eight members. Three implement mehscan's contracts, engine and CLI. Four contain the vendored ast-grep core, configuration, language and outline code. The eighth provides the Go grammar.
 
 | Layer | Current implementation | C# migration status |
 | --- | --- | --- |
@@ -164,7 +166,7 @@ The reference is [meh-security/mehscan v0.19.0](https://github.com/meh-security/
 | File outlines | 195 bundled item and member extractors for the scanner languages, with field relationships, predicates and signature transforms | Managed execution of the existing YAML extractors |
 | Source navigation | Repository discovery, bounded reads and searches, portable locations and JSON query journals | Source, structural, outline, symbol, imports, enclosing-at, references, paths, native call sites, provenance and offline RustSec version checks |
 | Declarative detection | 432 rules across 50 YAML catalogs. 415 rules supply 2,219 structural patterns. The other 17 require captures from native analysis passes | Compiles the shipped patterns for the languages present and emits raw matches with semantic capture names |
-| Security evidence and candidate admission | Language-specific checks resolve APIs, operands, guards and configuration. Procedural passes add evidence. 51 relation contracts contribute to bounded security paths | All 15 built-in Ruby rules emit scoped evidence and link direct Rails operands. Six C/C++ call rules and two local buffer validation rules emit scoped evidence. The reference provides additional semantic passes, paths, candidate JSON and candidate SARIF |
+| Security evidence and candidate admission | Language-specific checks resolve APIs, operands, guards and configuration. Procedural passes add evidence. 51 relation contracts contribute to bounded security paths | C# evidence covers ASP.NET input and output, file operations, streaming uploads, standalone C# and EF model policies. Razor, Blazor and Web Forms templates produce output evidence. All 15 built-in Ruby rules emit scoped evidence and link direct Rails operands. Six C/C++ call rules and two local buffer validation rules emit scoped evidence. The reference provides additional semantic passes, paths, candidate JSON and candidate SARIF |
 | Review and reporting | Investigation bundles and identity, review state, Turso memory, project workflows, final reports, benchmark and evaluation commands | C# reads request IDs, emits response schemas and compares saved runs. Review execution, resumption and final reports remain in the reference CLI |
 
 ## Output and performance

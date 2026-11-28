@@ -9,15 +9,15 @@ internal static partial class ReviewBundles
 {
     private static readonly string[] AdmissionDispositions = ["path_owned", "observation_admitted", "safely_suppressed", "duplicate_superseded", "inventory_only", "context_only", "excluded_review_material", "unclassified"];
 
-    public static JsonObject CreateInventory(string root, string output, bool material, ChangeRequest? changes, string? key, string? sourceKey, out TimeSpan scanTime)
+    public static JsonObject CreateInventory(string root, string output, bool material, ChangeRequest? changes, string? key, string? sourceKey, out TimeSpan scanTime, ScanProfile? timing = null)
     {
         root = BoundRoot(root);
-        var cache = InitialInventory(root, material, changes, key, sourceKey, out scanTime);
+        var cache = InitialInventory(root, material, changes, key, sourceKey, out scanTime, timing: timing);
         WriteNewInventory(output, root, cache, InventoryFingerprint(cache), allowExisting: true);
         return new() { ["overview"] = Path.Combine(output, "overview.json"), ["inventory"] = Path.Combine(output, "inventory.json"), ["review_count"] = cache["entries"]!.AsArray().Count };
     }
 
-    private static JsonObject InitialInventory(string root, bool material, ChangeRequest? changes, string? key, string? sourceKey, out TimeSpan scanTime, ReviewJobInputs? job = null)
+    private static JsonObject InitialInventory(string root, bool material, ChangeRequest? changes, string? key, string? sourceKey, out TimeSpan scanTime, ReviewJobInputs? job = null, ScanProfile? timing = null)
     {
         var repository = new Repository(root);
         if (job == null && key == null && sourceKey == null && changes == null && Directory.Exists(root))
@@ -28,7 +28,7 @@ internal static partial class ReviewBundles
             if (!git) key = "mehscan-local-folder:v1:" + Digest(root);
         }
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        var scan = ScanReport.Read(repository, false, Environment.ProcessorCount, changes);
+        var scan = ScanReport.Read(repository, false, Math.Min(32, Environment.ProcessorCount), changes, timing);
         scanTime = System.Diagnostics.Stopwatch.GetElapsedTime(started);
         job?.Profile?.Finish("scan");
         scan["root"] = root;

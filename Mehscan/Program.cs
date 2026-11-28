@@ -15,7 +15,7 @@ internal static class Program
         mehscan report --close-receipt FILE [--format json|sarif|markdown|json-sarif] [--output FILE]
                        [--scope-label TEXT] [--project NAME] [--revision REF] [--sarif-category CATEGORY] [--sarif-run-id ID]
 
-        mehscan scan [ROOT] [--format text|matches|matches-text|evidence|json|candidates|sarif-candidates] [--include-tests] [--jobs N]
+        mehscan scan [ROOT] [--format text|matches|matches-text|evidence|json|candidates|sarif-candidates] [--include-tests] [--jobs N] [--timings]
                      [--changed-from REV | --files-from FILE] [--diff-mode full|impact|files]
                      [--target REV] [--merge-base]
         mehscan state plan-template (--inventory DIR --source-root ROOT | --project-run FILE) [--policy value|comprehensive] [--selection all|policy]
@@ -105,7 +105,7 @@ internal static class Program
         var options = new Dictionary<string, string>(StringComparer.Ordinal);
         string[] allowed = command switch
         {
-            "scan" => ["--format", "--include-tests", "--jobs", "--changed-from", "--files-from", "--diff-mode", "--target", "--merge-base"],
+            "scan" => ["--timings", "--format", "--include-tests", "--jobs", "--changed-from", "--files-from", "--diff-mode", "--target", "--merge-base"],
             "source" => ["--path", "--start-line", "--end-line"],
             "source-review-admit" => ["--inventory", "--input", "--source-plan", "--output"],
             "source-review-check" => ["--inventory", "--input", "--source-plan"],
@@ -153,7 +153,7 @@ internal static class Program
             if (arg is "--help" or "-h") { Console.WriteLine(Help); return; }
             if (!arg.StartsWith('-') && root == null) { root = arg; continue; }
             if (!allowed.Contains(arg) && !(supportsJournal && arg == "--journal")) throw new ArgumentException($"Unexpected argument {arg}");
-            if (arg is "--include-tests" or "--merge-base") options.Add(arg, "true");
+            if (arg is "--include-tests" or "--merge-base" || scan && arg == "--timings") options.Add(arg, "true");
             else if (++i < args.Length) options.Add(arg, args[i]);
             else throw new ArgumentException($"Missing value for {arg}");
         }
@@ -249,7 +249,7 @@ internal static class Program
         {
             var started = System.Diagnostics.Stopwatch.StartNew();
             bool? material = options.ContainsKey("--include-review-material") ? ReviewFlag("--include-review-material") : null;
-            bool timings = ReviewFlag("--timings");
+            ScanProfile? timing = ReviewFlag("--timings") ? new() : null;
             TimeSpan scanTime = TimeSpan.Zero;
             string output = Required("--output");
             string? key = options.GetValueOrDefault("--repository-key"), sourceKey = options.GetValueOrDefault("--source-repository-key");
@@ -263,19 +263,11 @@ internal static class Program
             else
             {
                 if (options.ContainsKey("--marker-page")) throw new ArgumentException("--marker-page requires --continue-from");
-                result = ReviewBundles.CreateInventory(root, output, material ?? false, changes, key, sourceKey, out scanTime);
+                result = ReviewBundles.CreateInventory(root, output, material ?? false, changes, key, sourceKey, out scanTime, timing);
             }
-            if (timings)
-            {
-                var profile = ReviewBundles.InventoryTimings((started.Elapsed - scanTime).Ticks / TimeSpan.TicksPerMillisecond);
-                profile["scan"]!["total_microseconds"] = scanTime.Ticks / TimeSpan.TicksPerMicrosecond;
-                if (scanTime != TimeSpan.Zero) profile["scan"]!["worker_count"] = Environment.ProcessorCount;
-                using var stderr = Console.OpenStandardError();
-                using var writer = new Utf8JsonWriter(stderr);
-                profile.WriteTo(writer);
-                writer.Flush();
-                stderr.WriteByte((byte)'\n');
-            }
+            if (timing != null)
+                ScanProfile.Write(new() { ["scan"] = timing.Result(), ["native_milliseconds"] = 0,
+                    ["inventory_milliseconds"] = (started.Elapsed - scanTime).Ticks / TimeSpan.TicksPerMillisecond });
             Write(result, OutputContext.Default.JsonObject);
             return;
         }
@@ -345,11 +337,13 @@ internal static class Program
             var format = options.GetValueOrDefault("--format", "text");
             if (format is not ("text" or "matches" or "matches-text" or "evidence" or "json" or "candidates" or "sarif" or "sarif-candidates")) throw new ArgumentException("Unknown scan format: " + format);
             bool includeTests = options.ContainsKey("--include-tests");
-            int jobs = Number("--jobs", Environment.ProcessorCount);
+            int jobs = Number("--jobs", Math.Min(32, Environment.ProcessorCount));
+            ScanProfile? profile = options.ContainsKey("--timings") ? new() : null;
             var changes = ChangeRequest.Read(repo, options);
             if (format is "text" or "json" or "candidates" or "sarif" or "sarif-candidates")
             {
-                var report = ScanReport.Read(repo, includeTests, jobs, changes);
+                var report = ScanReport.Read(repo, includeTests, jobs, changes, profile);
+                if (profile != null) ScanProfile.Write(profile.Result());
                 if (format == "text") { ScanReport.WriteSummary(report, Console.Out); return; }
                 if (format != "json") report = ScanCandidates.Build(report);
                 if (format is "sarif" or "sarif-candidates") report = Reporting.CandidateSarif.Build(report);
@@ -358,10 +352,13 @@ internal static class Program
             }
             if (format == "evidence")
             {
-                Write(Scanner.Evidence(repo, includeTests, jobs, changes), OutputContext.Default.EvidenceReport);
+                var report = Scanner.Evidence(repo, includeTests, jobs, changes, profile);
+                if (profile != null) ScanProfile.Write(profile.Result());
+                Write(report, OutputContext.Default.EvidenceReport);
                 return;
             }
-            var result = Scanner.Run(repo, includeTests, jobs, changes);
+            var result = Scanner.Run(repo, includeTests, jobs, changes, profile);
+            if (profile != null) ScanProfile.Write(profile.Result());
             if (format == "matches") Write(result, OutputContext.Default.MatchReport);
             else
             {

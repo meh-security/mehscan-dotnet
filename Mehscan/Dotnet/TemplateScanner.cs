@@ -5,20 +5,23 @@ internal static class TemplateScanner
     public static bool Supports(string path) => Path.GetExtension(path).ToLowerInvariant() is ".cshtml" or ".razor" or ".aspx" or ".ascx";
     private static bool WebFormsFile(string path) => Path.GetExtension(path).ToLowerInvariant() is ".aspx" or ".ascx";
 
-    public static TemplateResult[] Scan(SourceFile[] files, ImpactScope? scope, int jobs)
+    public static TemplateResult[] Scan(SourceFile[] files, ImpactScope? scope, int jobs, ScanProfile? profile = null)
     {
         var reports = new TemplateResult[files.Length];
         var changes = scope?.ResultPolicy == "changed_locations" ? scope.ChangedFiles.ToDictionary(c => c.Path, StringComparer.Ordinal) : null;
         Parallel.For(0, files.Length, new ParallelOptions { MaxDegreeOfParallelism = jobs }, i =>
         {
+            using var time = profile?.Measure("analysis");
             var file = files[i];
             bool webForms = WebFormsFile(file.Relative);
             string language = webForms ? "webforms" : "razor";
             try
             {
-                var doc = new TemplateDocument(file, webForms);
+                TemplateDocument doc;
+                using (profile?.Measure("parse_context")) doc = new TemplateDocument(file, webForms, profile);
                 if (changes == null || changes.ContainsKey(file.Relative))
                 {
+                    using var scan = profile?.Measure("summaries");
                     if (webForms) WebForms.Collect(doc);
                     else Razor.Collect(doc);
                     if (changes?.GetValueOrDefault(file.Relative)?.ChangedLines is { Length: > 0 } lines)

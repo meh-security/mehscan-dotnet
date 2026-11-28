@@ -9,14 +9,15 @@ internal static class CsharpScanner
     public static readonly string[] RuleIds = [CsharpDocument.Controller, CsharpDocument.Minimal, CsharpDocument.Grpc,
         CsharpDocument.Hub, CsharpDocument.Wcf, .. CsharpDocument.SerializerRuleIds, .. CsharpDocument.OutputRuleIds, .. CsharpDocument.LegacyRuleIds, .. CsharpDocument.FilesystemRuleIds, .. CsharpDocument.StandaloneRuleIds, .. CsharpDocument.EfSqlRuleIds, .. CsharpDocument.EfPolicyRuleIds, .. CsharpDocument.StreamingRuleIds, .. CsharpDocument.ProcessRuleIds, .. CsharpDocument.DatabaseRuleIds, .. CsharpDocument.ArchiveRuleIds, .. CsharpDocument.IdentityRuleIds, .. CsharpDocument.HttpPolicyRuleIds, .. CsharpDocument.DirectoryRuleIds, CsharpDocument.StateTransition, .. CsharpDocument.RedirectRuleIds, .. CsharpDocument.HttpClientRuleIds, CsharpDocument.Forwarded, .. CsharpDocument.PrivilegeRuleIds, .. CsharpDocument.CatalogOperationIds, .. CsharpDocument.ConfiguredCallIds, .. CsharpDocument.CryptoRuleIds, .. CsharpDocument.MongoRuleIds];
 
-    public static CsharpFileResult[] Scan(SourceFile[] files, List<SourceFile> discovered, ImpactScope? scope, int jobs)
+    public static CsharpFileResult[] Scan(SourceFile[] files, List<SourceFile> discovered, ImpactScope? scope, int jobs, ScanProfile? profile = null)
     {
         if (files.Length == 0) return [];
         // Impact scans resolve declarations across the repository and report only included files.
         var selected = scope?.ResultPolicy == "impact_scope" ? files.Select(f => f.Relative).ToHashSet(StringComparer.Ordinal) : null;
         if (selected != null) files = discovered.Where(f => f.Language == Language.Csharp).ToArray();
         var results = new CsharpFileResult[files.Length];
-        var projects = new DotnetProjects(discovered);
+        DotnetProjects projects;
+        using (profile?.Measure("project_symbols")) projects = new(discovered);
         // Index WCF contract interfaces before binding their implementations.
         // Keep ordinary files as UTF-8 snapshots until a worker is ready to analyze their tree.
         var pending = new SourceText?[files.Length];
@@ -26,28 +27,30 @@ internal static class CsharpScanner
         var mentionsController = new bool[files.Length];
         var globalImports = new string[]?[files.Length];
         var workers = new ParallelOptions { MaxDegreeOfParallelism = jobs };
-        Parallel.For(0, files.Length, workers, i =>
-        {
-            var file = files[i];
-            try
+        using (profile?.Measure("source_loading_and_secret_scan"))
+            Parallel.For(0, files.Length, workers, i =>
             {
-                var source = new SourceText(file, scanInput: true);
-                mentionsService[i] = CsharpDocument.MayReferenceService(source.Bytes);
-                mentionsController[i] = CsharpDocument.MayBindController(source.Bytes);
-                declaresContext[i] = source.Bytes.AsSpan().IndexOf("DbContext"u8) >= 0;
-                if (source.Bytes.AsSpan().IndexOf("global using "u8) >= 0)
-                    globalImports[i] = CsharpDocument.ReadGlobalImports(source.Bytes);
-                if (source.Bytes.AsSpan().IndexOf("ServiceContract"u8) >= 0) documents[i] = Parse(i, source);
-                else pending[i] = source;
-            }
-            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
-            {
-                results[i] = new(new(file.Relative, "csharp", "unreadable", 0, e.Message), [], []);
-            }
-        });
+                var file = files[i];
+                try
+                {
+                    var source = new SourceText(file, scanInput: true, profile);
+                    mentionsService[i] = CsharpDocument.MayReferenceService(source.Bytes);
+                    mentionsController[i] = CsharpDocument.MayBindController(source.Bytes);
+                    declaresContext[i] = source.Bytes.AsSpan().IndexOf("DbContext"u8) >= 0;
+                    if (source.Bytes.AsSpan().IndexOf("global using "u8) >= 0)
+                        globalImports[i] = CsharpDocument.ReadGlobalImports(source.Bytes);
+                    if (source.Bytes.AsSpan().IndexOf("ServiceContract"u8) >= 0) documents[i] = Parse(i, source);
+                    else pending[i] = source;
+                }
+                catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+                {
+                    results[i] = new(new(file.Relative, "csharp", "unreadable", 0, e.Message), [], []);
+                }
+            });
         var fileImports = new CsharpDocument.ImportScope(globalImports.OfType<string[]>().SelectMany(a => a));
         var contracts = new Dictionary<string, HashSet<string>?>(StringComparer.Ordinal);
-        foreach (var document in documents) document?.IndexContracts(contracts);
+        using (profile?.Measure("csharp_rpc_context"))
+            foreach (var document in documents) document?.IndexContracts(contracts);
         var changes = scope?.ResultPolicy == "changed_locations" ? scope.ChangedFiles.ToDictionary(c => c.Path, StringComparer.Ordinal) : null;
         var models = declaresContext.Contains(true) ? new CsharpDocument.EfModel?[files.Length] : null;
         var handoffs = mentionsService.Contains(true) && mentionsController.Contains(true) ? new CsharpDocument.HandoffFile?[files.Length] : null;
@@ -62,9 +65,10 @@ internal static class CsharpScanner
                 pending[i] = null;
             }
             if (document == null) return;
-            document.CollectHttp();
+            using (profile?.Measure("symbol_rules")) document.CollectHttp();
             if (handoffs != null) handoffs[i] = document.ReadHandoffs(i);
-            if (models != null) models[i] = document.ReadEfModel();
+            if (models != null)
+                using (profile?.Measure("csharp_model_context")) models[i] = document.ReadEfModel();
             if (selected != null && !selected.Contains(files[i].Relative)) { documents[i] = null; return; }
             if (handoffs?[i] is { Methods.Count: > 0 }) snapshots![i] = document.Snapshot;
             if (models != null && document.HasModelOperations()) documents[i] = document;
@@ -74,7 +78,8 @@ internal static class CsharpScanner
         if (models != null)
         {
             projectModel = new();
-            foreach (var model in models) if (model != null) projectModel.Merge(model);
+            using (profile?.Measure("csharp_model_context"))
+                foreach (var model in models) if (model != null) projectModel.Merge(model);
         }
         var forwarded = handoffs == null ? null : CsharpDocument.ResolveHandoffs(handoffs.OfType<CsharpDocument.HandoffFile>());
         if (models != null || forwarded is { Count: > 0 })
@@ -87,7 +92,7 @@ internal static class CsharpScanner
                     {
                         document = Parse(i, snapshot);
                         if (document == null) return;
-                        document.CollectHttp();
+                        using (profile?.Measure("symbol_rules")) document.CollectHttp();
                     }
                     document.AddHandoffs(forwarded[i]);
                 }
@@ -126,37 +131,45 @@ internal static class CsharpScanner
 
         void Complete(int i, CsharpDocument document, CsharpDocument.EfModel? model)
         {
+            using var time = profile?.Measure("analysis");
             string path = document.File.Relative;
-            document.CollectRpc(contracts);
-            document.CollectCatalogOperations(fileImports);
-            document.CollectConfiguredCalls();
-            document.CollectCryptoPolicy();
-            document.CollectSerializers(projects);
-            document.CollectHttpPolicy();
-            document.CollectStateTransitions();
-            document.CollectPrivileges();
-            document.CollectIdentity();
-            document.CollectArchive();
-            document.CollectRedirects();
-            document.CollectHttpClients();
-            document.CollectWebRequests(fileImports);
-            document.CollectOutput();
-            document.CollectDirectoryQueries(fileImports);
-            document.CollectLegacyWeb();
-            document.CollectStreamingUploads();
-            document.CollectFilesystem(fileImports);
-            if (model is { Contexts.Count: > 0 })
+            using (profile?.Measure("symbol_rules"))
             {
-                document.CollectEfSql(model);
-                document.CollectEfPolicy(model);
+                document.CollectRpc(contracts);
+                document.CollectCatalogOperations(fileImports);
             }
-            document.CollectDatabase();
-            document.CollectMongoQueries();
-            document.CollectProcessLaunches(fileImports);
-            document.CollectStandalone();
-            document.AttachRouteEffects();
-            document.FilterInvalidSyntax();
-            document.LinkRequestValues();
+            using (profile?.Measure("summaries"))
+            {
+                document.CollectConfiguredCalls();
+                document.CollectCryptoPolicy();
+                document.CollectSerializers(projects);
+                document.CollectHttpPolicy();
+                document.CollectStateTransitions();
+                document.CollectPrivileges();
+                document.CollectIdentity();
+                document.CollectArchive();
+                document.CollectRedirects();
+                document.CollectHttpClients();
+                document.CollectWebRequests(fileImports);
+                document.CollectOutput();
+                document.CollectDirectoryQueries(fileImports);
+                document.CollectLegacyWeb();
+                document.CollectStreamingUploads();
+                document.CollectFilesystem(fileImports);
+                if (model is { Contexts.Count: > 0 })
+                {
+                    document.CollectEfSql(model);
+                    document.CollectEfPolicy(model);
+                }
+                document.CollectDatabase();
+                document.CollectMongoQueries();
+                document.CollectProcessLaunches(fileImports);
+                document.CollectStandalone();
+                document.AttachRouteEffects();
+                document.FilterInvalidSyntax();
+            }
+            using (profile?.Measure("security_paths")) document.LinkRequestValues();
+            using var sortTime = profile?.Measure("postprocessing");
             document.Evidence.Sort((a, b) =>
             {
                 int order = a.Location.Start.ByteOffset.CompareTo(b.Location.Start.ByteOffset);
@@ -171,6 +184,8 @@ internal static class CsharpScanner
 
         CsharpDocument? Parse(int i, SourceText snapshot)
         {
+            using var time = profile?.Measure("analysis");
+            using var parseTime = profile?.Measure("parse_context");
             SyntaxTree tree;
             try { tree = new SyntaxTree(Language.Csharp, snapshot.Bytes); }
             catch (InvalidDataException e)

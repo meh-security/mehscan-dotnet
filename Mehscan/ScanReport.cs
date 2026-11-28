@@ -6,15 +6,18 @@ namespace Mehscan;
 
 internal static class ScanReport
 {
-    public static JsonObject Read(Repository repo, bool includeTests, int jobs, ChangeRequest? changes)
+    public static JsonObject Read(Repository repo, bool includeTests, int jobs, ChangeRequest? changes, ScanProfile? profile = null)
     {
+        using var timer = profile?.Measure("scan");
         List<string> excluded = [];
-        var files = repo.Discover(includeTests: includeTests, listLinks: true, ignoredSubtrees: excluded);
-        var result = Scanner.Evidence(files.Where(f => !f.IsLink).ToList(), includeTests, jobs, changes, true);
+        List<SourceFile> files;
+        using (profile?.Measure("discovery")) files = repo.Discover(includeTests: includeTests, listLinks: true, ignoredSubtrees: excluded);
+        var result = Scanner.Evidence(files.Where(f => !f.IsLink).ToList(), includeTests, jobs, changes, true, profile);
+        using var finalization = profile?.Measure("finalization");
         var evidence = JsonSerializer.SerializeToNode(result.Evidence, OutputContext.Default.EvidenceItemArray)!.AsArray();
         var paths = JsonSerializer.SerializeToNode(result.SecurityPaths ?? [], OutputContext.Default.DirectPathArray)!.AsArray();
         var diagnostics = new JsonArray();
-        var coverage = Coverage(files, result, evidence, excluded, !Directory.Exists(repo.Root), diagnostics);
+        var coverage = Coverage(files, result, evidence, excluded, !Directory.Exists(repo.Root), diagnostics, profile);
         if (result.ImpactScope is { ResultPolicy: "changed_locations" } scope)
             RetainChanged(scope, evidence, paths);
         JsonObject report = new() { ["schema_version"] = "2.1", ["root"] = ".", ["evidence"] = evidence, ["coverage"] = coverage };
@@ -76,7 +79,7 @@ internal static class ScanReport
     }
 
     private static JsonObject Coverage(List<SourceFile> files, EvidenceReport result, JsonArray evidence, List<string> excluded,
-        bool single, JsonArray diagnostics)
+        bool single, JsonArray diagnostics, ScanProfile? profile)
     {
         var entries = result.Coverage.ToDictionary(c => c.Path, StringComparer.Ordinal);
         var changes = result.ImpactScope?.ChangedFiles.Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
@@ -178,7 +181,7 @@ internal static class ScanReport
             ["ignored_subtrees"] = Strings(excluded.Order(ChangedSnapshot.PathOrder))
         };
         if (omitted.Count > 0) coverage["omitted_files_by_extension"] = omitted;
-        AddCweCoverage(coverage, evidence);
+        AddCweCoverage(coverage, evidence, profile);
         return coverage;
     }
 
@@ -199,9 +202,10 @@ internal static class ScanReport
 
     private static void Increment(JsonObject counts, string key, int amount = 1) => counts[key] = ((int?)counts[key] ?? 0) + amount;
 
-    private static void AddCweCoverage(JsonObject coverage, JsonArray evidence)
+    private static void AddCweCoverage(JsonObject coverage, JsonArray evidence, ScanProfile? profile)
     {
-        var catalog = RuleCatalog.Metadata.Value;
+        Dictionary<string, (Language Language, string[] Cwes, string[] Guidance)> catalog;
+        using (profile?.Measure("rule_loading")) catalog = RuleCatalog.Metadata.Value;
         var rules = catalog.Values.SelectMany(rule => rule.Cwes.Select(cwe => (cwe, rule.Language))).ToLookup(x => x.cwe, x => x.Language);
         var observed = new Dictionary<string, SortedSet<Language>>(StringComparer.Ordinal);
         int procedural = 0, unattributed = 0;

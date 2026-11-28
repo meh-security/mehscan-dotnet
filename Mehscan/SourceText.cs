@@ -12,6 +12,7 @@ internal sealed record SourceMatch(string Text, Location Location, LineRange? Li
 internal sealed class SourceText
 {
     public byte[] Bytes { get; }
+    internal ScanProfile? Profile { get; }
     private readonly List<int> starts = [0];
     private readonly string path;
     private const int BlockSize = 256;
@@ -19,10 +20,11 @@ internal sealed class SourceText
     private static readonly SearchValues<byte> Continuations =
         SearchValues.Create(Enumerable.Range(0x80, 64).Select(b => (byte)b).ToArray());
 
-    public SourceText(SourceFile file, bool scanInput = false)
+    public SourceText(SourceFile file, bool scanInput = false, ScanProfile? profile = null)
     {
         path = file.Relative;
-        Bytes = ReadBytes(file, scanInput);
+        Profile = profile;
+        using (profile?.Measure("source_read")) Bytes = ReadBytes(file, scanInput);
         ReadOnlySpan<byte> bytes = Bytes;
         for (int from = 0; from < bytes.Length;)
         {

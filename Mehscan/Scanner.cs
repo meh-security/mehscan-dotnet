@@ -20,27 +20,38 @@ internal static class Scanner
         }
     }
 
-    public static MatchReport Run(Repository repo, bool includeTests, int jobs, ChangeRequest? request)
+    public static MatchReport Run(Repository repo, bool includeTests, int jobs, ChangeRequest? request, ScanProfile? profile = null)
     {
-        var (selected, scope) = Select(repo.Discover(includeTests: includeTests), includeTests, request);
+        using var timer = profile?.Measure("scan");
+        List<SourceFile> found;
+        using (profile?.Measure("discovery")) found = repo.Discover(includeTests: includeTests);
+        var (selected, scope) = Select(found, includeTests, request);
+        profile?.SelectWorkers(jobs, selected);
         var files = Scan<RuleMatch>(selected.Where(f => f.Language.HasValue).ToArray(), scope, jobs, false, (file, source, tree, hits, lines, output) =>
         {
             foreach (var hit in hits) output.Add(new(hit.Rule.Definition.Id, hit.Location, hit.Captures(source)));
-        });
+        }, profile);
+        profile?.Count("files", files.Length);
         return new(".", "declarative_pattern_matches", files, scope);
     }
 
-    public static EvidenceReport Evidence(Repository repo, bool includeTests, int jobs, ChangeRequest? request) =>
-        Evidence(repo.Discover(includeTests: includeTests), includeTests, jobs, request, false);
+    public static EvidenceReport Evidence(Repository repo, bool includeTests, int jobs, ChangeRequest? request, ScanProfile? profile = null)
+    {
+        using var timer = profile?.Measure("scan");
+        List<SourceFile> files;
+        using (profile?.Measure("discovery")) files = repo.Discover(includeTests: includeTests);
+        return Evidence(files, includeTests, jobs, request, false, profile);
+    }
 
-    internal static EvidenceReport Evidence(List<SourceFile> discovered, bool includeTests, int jobs, ChangeRequest? request, bool deferLocationFilter)
+    internal static EvidenceReport Evidence(List<SourceFile> discovered, bool includeTests, int jobs, ChangeRequest? request, bool deferLocationFilter, ScanProfile? profile = null)
     {
         var (selected, scope) = Select(discovered, includeTests, request);
+        profile?.SelectWorkers(jobs, selected);
         var analysisScope = deferLocationFilter && scope?.ResultPolicy == "changed_locations" ? null : scope;
-        var native = Scan<CallEvidence>(selected.Where(f => f.Language.HasValue && f.Language is not (Language.Ruby or Language.Csharp)).ToArray(), analysisScope, jobs, true, NativeEvidence.Collect);
+        var native = Scan<CallEvidence>(selected.Where(f => f.Language.HasValue && f.Language is not (Language.Ruby or Language.Csharp)).ToArray(), analysisScope, jobs, true, NativeEvidence.Collect, profile);
         var ruby = RubyScanner.Scan(selected.Where(f => f.Language == Language.Ruby).ToArray(), analysisScope, jobs);
-        var csharp = CsharpScanner.Scan(selected.Where(f => f.Language == Language.Csharp).ToArray(), discovered, analysisScope, jobs);
-        var templates = TemplateScanner.Scan(selected.Where(f => !f.Language.HasValue).ToArray(), analysisScope, jobs);
+        var csharp = CsharpScanner.Scan(selected.Where(f => f.Language == Language.Csharp).ToArray(), discovered, analysisScope, jobs, profile);
+        var templates = TemplateScanner.Scan(selected.Where(f => !f.Language.HasValue).ToArray(), analysisScope, jobs, profile);
         var files = native.Select(f => (
                 Coverage: new EvidenceCoverage(f.Path, f.Language, f.Status, f.Matches.Count, f.Detail),
                 Evidence: (IEnumerable<EvidenceItem>)f.Matches))
@@ -49,6 +60,7 @@ internal static class Scanner
             .Concat(templates.Select(f => (f.Coverage, Evidence: (IEnumerable<EvidenceItem>)f.Evidence)))
             .OrderBy(f => f.Coverage.Path, ChangedSnapshot.PathOrder).ToArray();
         var coverage = files.Select(f => f.Coverage).ToArray();
+        profile?.Count("files", coverage.Count(c => c.Status != "unreadable"));
         var evidence = files.SelectMany(f => f.Evidence).ToArray();
         if (ruby.Length == 0 && csharp.Length == 0 && templates.Length == 0)
             return new("mehscan.native-call-evidence/v1", ".", NativeEvidence.RuleIds, coverage, evidence, scope);
@@ -75,16 +87,18 @@ internal static class Scanner
     }
 
     private static FileMatches<T>[] Scan<T>(SourceFile[] files, ImpactScope? scope, int jobs,
-        bool nativeEvidence, Action<SourceFile, SourceText, SyntaxTree, IEnumerable<Hit>, ChangedRange[]?, List<T>> collect)
+        bool nativeEvidence, Action<SourceFile, SourceText, SyntaxTree, IEnumerable<Hit>, ChangedRange[]?, List<T>> collect, ScanProfile? profile = null)
     {
         var changed = scope?.ResultPolicy == "changed_locations"
             ? scope.ChangedFiles.ToDictionary(f => f.Path, StringComparer.Ordinal) : null;
         var languages = files.Select(f => f.Language!.Value).Where(l => !nativeEvidence || l is Language.C or Language.Cpp);
-        var catalog = RuleCatalog.Compile(languages.ToHashSet(), nativeEvidence ? NativeEvidence.SupportsCatalog : null,
+        Dictionary<Language, List<RulePattern>> catalog;
+        using (profile?.Measure("rule_compilation")) catalog = RuleCatalog.Compile(languages.ToHashSet(), nativeEvidence ? NativeEvidence.SupportsCatalog : null,
             nativeEvidence ? NativeEvidence.SupportsRule : null);
         var reports = new FileMatches<T>[files.Length];
         Parallel.For(0, files.Length, new ParallelOptions { MaxDegreeOfParallelism = jobs }, i =>
         {
+            using var time = profile?.Measure("analysis");
             var file = files[i];
             var language = file.Language!.Value;
             string label = language.ToString().ToLowerInvariant();
@@ -96,8 +110,9 @@ internal static class Scanner
             }
             try
             {
-                var source = new SourceText(file);
-                var tree = new SyntaxTree(language, source.Bytes);
+                var source = new SourceText(file, profile: profile);
+                SyntaxTree tree;
+                using (profile?.Measure("parse_context")) tree = new SyntaxTree(language, source.Bytes);
                 if (ParseErrors.HasUnsupported(tree))
                 {
                     reports[i] = new(file.Relative, label, "parse_failed", output);
@@ -120,8 +135,16 @@ internal static class Scanner
     internal static IEnumerable<Hit> Matches(SyntaxTree tree, SourceText source, List<RulePattern> rules, bool showFile, ChangedRange[]? lines)
     {
         if (!showFile) yield break;
+        using var timer = source.Profile?.Measure("declarative_rules");
         var patterns = rules.Where(r => r.Pattern.CanOccurIn(source.Bytes))
             .ToLookup(r => r.Pattern.RootKind ?? ushort.MaxValue, r => (Rule: r, Matcher: r.Pattern.ForTree(tree)));
+        if (source.Profile is { } profile)
+        {
+            int executed = patterns.Sum(group => group.Count());
+            profile.Count("declarative_patterns_considered", rules.Count);
+            profile.Count("declarative_patterns_executed", executed);
+            profile.Count("declarative_patterns_skipped", rules.Count - executed);
+        }
         if (patterns.Count == 0) yield break;
         var seen = new HashSet<(string, int, int)>();
         for (int n = 0; n < tree.Count; n++)

@@ -17,11 +17,11 @@ internal sealed class TemplateDocument
     public List<DotnetEvidence> Evidence { get; } = [];
     public List<DirectPath> Paths { get; } = [];
 
-    public TemplateDocument(SourceFile file, bool webForms)
+    public TemplateDocument(SourceFile file, bool webForms, ScanProfile? profile = null)
     {
         Path = file.Relative;
         Symbol = webForms ? "WebForms template" : Path.EndsWith(".razor", StringComparison.Ordinal) ? "Razor component" : "Razor view";
-        var source = new SourceText(file, scanInput: true);
+        var source = new SourceText(file, scanInput: true, profile);
         Text = Encoding.UTF8.GetString(source.Bytes);
         for (int i = Text.IndexOf('\n'); i >= 0; i = Text.IndexOf('\n', i + 1)) lineStarts.Add(i + 1);
         if (source.Bytes.Length == Text.Length) return;

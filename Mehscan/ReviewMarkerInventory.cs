@@ -7,17 +7,6 @@ namespace Mehscan;
 
 internal static partial class ReviewBundles
 {
-    internal static JsonObject InventoryTimings(long inventoryMilliseconds)
-    {
-        // Unused reference phases remain zero. A marker continuation reuses the entire scan.
-        var scan = new JsonObject();
-        foreach (string field in "total_microseconds rule_loading_microseconds discovery_microseconds rule_compilation_microseconds source_loading_and_secret_scan_microseconds source_read_microseconds rust_module_configuration_microseconds loading_secret_scan_microseconds project_symbols_microseconds node_project_context_microseconds object_input_context_microseconds csharp_model_context_microseconds csharp_rpc_context_microseconds java_project_context_microseconds go_project_context_microseconds drogon_project_context_microseconds native_invalidation_context_microseconds native_copy_context_microseconds python_project_context_microseconds worker_count finalization_microseconds".Split(' ')) scan[field] = 0;
-        var analysis = new JsonObject();
-        foreach (string field in "files total_microseconds parse_context_microseconds declarative_rules_microseconds symbol_rules_microseconds summaries_microseconds native_pass_microseconds security_paths_microseconds postprocessing_microseconds declarative_patterns_considered declarative_patterns_skipped declarative_patterns_executed".Split(' ')) analysis[field] = 0;
-        scan["file_analysis"] = analysis;
-        return new() { ["scan"] = scan, ["native_milliseconds"] = 0, ["inventory_milliseconds"] = inventoryMilliseconds };
-    }
-
     public static JsonObject ContinueMarkers(string root, string directory, int page, string output, bool? material, string? repositoryKey, string? sourceRepositoryKey)
     {
         root = BoundRoot(root);

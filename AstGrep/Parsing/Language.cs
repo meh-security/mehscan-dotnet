@@ -13,7 +13,7 @@ internal sealed class Language
     private Language(LanguageTables tables) => Tables = tables;
 
     internal static Language FromTables(LanguageTables tables) =>
-        tables.AbiVersion == 15 ? new(tables) : throw new InvalidDataException("Unsupported tree-sitter grammar ABI");
+        tables.AbiVersion is 14 or 15 ? new(tables) : throw new InvalidDataException("Unsupported tree-sitter grammar ABI");
 
     private ushort Lookup(ushort state, ushort symbol) => Tables.PackedParseTable.Get(state, symbol);
     internal bool HasActions(ushort state, ushort symbol) => Lookup(state, symbol) != 0;

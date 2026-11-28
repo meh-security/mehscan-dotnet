@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using static AstGrep.Native;
+using TreeSitter.Grammars.Mehscan;
 
 namespace AstGrep;
 
@@ -26,6 +27,7 @@ public sealed class SyntaxTree
 {
     private static readonly Lazy<Grammar>[] Grammars = Enum.GetValues<Language>()
         .Select(language => new Lazy<Grammar>(() => new Grammar(language))).ToArray();
+    private readonly TreeSitter.Language? managed;
     private readonly Grammar? grammar;
     private readonly SyntaxNode[] nodes;
     private readonly byte[] source;
@@ -58,10 +60,10 @@ public sealed class SyntaxTree
     public ReadOnlySpan<byte> Source => source;
     public SyntaxNode this[int index] => nodes[index];
     public ReadOnlySpan<byte> Text(int index) => source.AsSpan(nodes[index].Start, nodes[index].End - nodes[index].Start);
-    public string KindName(int index) => grammar is null
-        ? TreeSitter.Grammars.Mehscan.CSharpGrammar.Language.SymbolName(nodes[index].Kind)! : grammar.KindName(nodes[index].Kind);
-    public string? FieldName(int index) => grammar is null
-        ? TreeSitter.Grammars.Mehscan.CSharpGrammar.Language.FieldNameForId(nodes[index].Field) : grammar.FieldName(nodes[index].Field);
+    public string KindName(int index) => managed is not null
+        ? managed.SymbolName(nodes[index].Kind)! : grammar!.KindName(nodes[index].Kind);
+    public string? FieldName(int index) => managed is not null
+        ? managed.FieldNameForId(nodes[index].Field) : grammar!.FieldName(nodes[index].Field);
 
     public int Field(int node, string name)
     {
@@ -88,9 +90,19 @@ public sealed class SyntaxTree
         Language = language;
         source = utf8;
         if ((uint)language >= Grammars.Length) throw new ArgumentOutOfRangeException(nameof(language));
-        if (language == Language.Csharp)
+        managed = language switch
         {
-            nodes = ParseCSharp(utf8);
+            Language.Csharp => CSharpGrammar.Language,
+            Language.Javascript => JavaScriptGrammar.Language,
+            Language.Typescript => TypeScriptGrammar.Language,
+            Language.Tsx => TsxGrammar.Language,
+            _ => null
+        };
+        if (managed != null)
+        {
+            var pool = parsers ??= new TreeSitter.Parser?[Grammars.Length];
+            var worker = pool[(int)language] ??= new TreeSitter.Parser(managed);
+            nodes = worker.ParseRows(utf8);
             return;
         }
         grammar = Grammars[(int)language].Value;
@@ -119,13 +131,7 @@ public sealed class SyntaxTree
 
     // A parser owns mutable scratch storage. A synchronous worker can reuse
     // it after a completed parse, once Reset has released its input and stack.
-    [ThreadStatic] private static TreeSitter.Parser? csharpParser;
-
-    private static SyntaxNode[] ParseCSharp(byte[] source)
-    {
-        var parser = csharpParser ??= new TreeSitter.Parser(TreeSitter.Grammars.Mehscan.CSharpGrammar.Language);
-        return parser.ParseRows(source);
-    }
+    [ThreadStatic] private static TreeSitter.Parser?[]? parsers;
 
     // Symbol and field IDs are grammar-wide. Once populated, names can be shared
     // by all scans and all worker threads, even after their trees are released.
@@ -141,8 +147,7 @@ public sealed class SyntaxTree
             {
                 Language.C => tree_sitter_c(), Language.Cpp => tree_sitter_cpp(),
                 Language.Java => tree_sitter_java(),
-                Language.Kotlin => tree_sitter_kotlin(), Language.Javascript => tree_sitter_javascript(),
-                Language.Typescript => tree_sitter_typescript(), Language.Tsx => tree_sitter_tsx(),
+                Language.Kotlin => tree_sitter_kotlin(),
                 Language.Python => tree_sitter_python(), Language.Php => tree_sitter_php(),
                 Language.Go => tree_sitter_go(), Language.Rust => tree_sitter_rust(),
                 Language.Ruby => tree_sitter_ruby(), _ => throw new ArgumentOutOfRangeException(nameof(language))

@@ -107,20 +107,37 @@ def main():
     parser.add_argument('--generator', default='ts2cs')
     args = parser.parse_args()
     hashes = {name: digest for digest, name in (line.split() for line in (NATIVE/'vendor/sources.sha256').read_text().splitlines())}
-    name = 'CSharp'
-    package = 'c-sharp'
-    archive = NATIVE / 'vendor' / 'tree-sitter-c-sharp.tar.xz'
-    if hashlib.sha256(archive.read_bytes()).hexdigest() != hashes['tree-sitter-c-sharp']:
+    for name, package, entry in (
+        ('CSharp', 'c-sharp', 'src/parser.c'),
+        ('JavaScript', 'javascript', 'src/parser.c'),
+        ('TypeScript', 'typescript', 'typescript/src/parser.c'),
+        ('Tsx', 'typescript', 'tsx/src/parser.c'),
+    ):
+        generate(args.generator, hashes, name, package, entry)
+
+
+def generate(generator, hashes, name, package, entry):
+    archive = NATIVE / 'vendor' / f'tree-sitter-{package}.tar.xz'
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != hashes[f'tree-sitter-{package}']:
         raise ValueError(f'Checksum mismatch: {archive.name}')
     with tarfile.open(archive) as tar:
-        source = tar.extractfile('src/parser.c').read().decode()
+        source = tar.extractfile(entry).read().decode()
+    if package == 'typescript':
+        # The ABI 14 tables use older C type names. ts2cs expects ABI 15 spellings.
+        source = (source.replace('static TSCharacterRange ', 'static const TSCharacterRange ')
+                  .replace('.version = LANGUAGE_VERSION', '.abi_version = LANGUAGE_VERSION')
+                  .replace('TSFieldMapSlice', 'TSMapSlice').replace('TSLexMode', 'TSLexerMode'))
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
         (root/'parser.c').write_text(source)
-        subprocess.run([args.generator, 'generate', root/'parser.c', '--name', name,
+        subprocess.run([generator, 'generate', root/'parser.c', '--name', name,
                         '--namespace', 'TreeSitter.Grammars.Mehscan', '--out', root,
                         '--source', 'mehscan '+package+' grammar'], check=True)
-        write_grammar(name, (root/(name+'Language.g.cs')).read_text())
+        code = (root/(name+'Language.g.cs')).read_text()
+        if name in ('JavaScript', 'TypeScript', 'Tsx'):
+            typed = 'false' if name == 'JavaScript' else 'true'
+            code = code.replace(f'new {name}Scanner()', f'new JavaScriptScanner(typed: {typed})')
+        write_grammar(name, code)
 
 
 if __name__ == '__main__':

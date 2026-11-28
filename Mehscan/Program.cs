@@ -25,6 +25,7 @@ internal static class Program
                           [--memory-store FILE | --memory-mode temporary]
         mehscan state status|history --store DIR --stream NAME (--repository-key KEY | --inventory DIR)
         mehscan state claim --project-run FILE --attempt-id ID --expected-generation N --operation-key KEY
+        mehscan state claim --close-receipt FILE [--policy comprehensive] --attempt-id ID --operation-key KEY
         mehscan state record --project-run FILE --run DIR --claim CLAIM_FILE --operation-key KEY
         mehscan state end --project-run ADMITTED_FILE --claim CLAIM_FILE --status finished|incomplete|cancelled --operation-key KEY
         mehscan state plan (--project-run FILE --claim FILE | --store DIR --stream NAME --inventory DIR --source-root ROOT --generation N --owner TOKEN)
@@ -42,6 +43,8 @@ internal static class Program
         mehscan memory knowledge-withdraw --source-root ROOT --inventory DIR --item ID --author NAME --expected-revision ID [--store FILE]
         mehscan memory location --source-root ROOT --inventory DIR
         mehscan memory compare --source-root ROOT --inventory DIR --stream STREAM --batch ID [--store FILE]
+        mehscan memory prepare --source-root ROOT --inventory DIR --state-store STATE --stream NAME --generation N --owner TOKEN --skill-root DIR
+        mehscan memory reuse --source-root ROOT --inventory DIR --state-store STATE --stream NAME --owner TOKEN --work-package FILE --skill-root DIR --batch ID --operation-key KEY
         mehscan memory export (--close-receipt FILE | --source-root ROOT --inventory DIR --stream STREAM --batch ID [--store FILE])
         mehscan memory retain --source-root ROOT --inventory DIR --state-store DIR --stream STREAM --generation N [--store FILE]
         mehscan memory assessments --source-root ROOT --inventory DIR --stream STREAM [--store FILE]
@@ -139,7 +142,7 @@ internal static class Program
             "state-release" => ["--project-run", "--claim","--store", "--stream", "--repository-key", "--generation", "--owner", "--operation-key", "--assignment"],
             "state-pending" or "state-pending-batch" or "state-fact" => ["--project-run", "--claim", "--store", "--stream", "--inventory", "--source-root", "--generation", "--owner", "--input", "--operation-key"],
             "state-plan" => ["--work-package","--project-run", "--claim", "--store", "--stream", "--inventory", "--source-root", "--generation", "--owner", "--input", "--expected-plan-id", "--operation-key", "--skill-root", "--provider-contract", "--memory-mode", "--memory-store"],
-            "state-claim" => ["--project-run", "--store", "--stream", "--inventory", "--source-root", "--attempt-id", "--expected-generation", "--operation-key", "--coordination-key", "--retry"],
+            "state-claim" => ["--close-receipt", "--policy","--project-run", "--store", "--stream", "--inventory", "--source-root", "--attempt-id", "--expected-generation", "--operation-key", "--coordination-key", "--retry"],
             "state-record" => ["--work-package", "--assignment", "--skill-root", "--provider-contract", "--review-execution","--project-run", "--claim", "--store", "--stream", "--inventory", "--source-root", "--run", "--generation", "--owner", "--operation-key", "--allow-partial", "--reviewer", "--supersessions", "--memory-mode", "--memory-store"],
             "state-end" => ["--project-run", "--claim", "--store", "--stream", "--repository-key", "--generation", "--owner", "--operation-key", "--status", "--memory-mode", "--memory-store", "--inventory", "--source-root"],
             "state-status" or "state-history" => ["--project-run", "--store", "--stream", "--inventory", "--repository-key"],
@@ -148,6 +151,8 @@ internal static class Program
             "memory-knowledge-put" => ["--source-root", "--inventory", "--input", "--store"],
             "memory-knowledge-list" => ["--source-root", "--inventory", "--item", "--history", "--store"],
             "memory-knowledge-withdraw" => ["--source-root", "--inventory", "--item", "--author", "--expected-revision", "--store"],
+            "memory-prepare" => ["--source-root","--inventory","--state-store","--stream","--generation","--owner","--skill-root","--provider-contract","--review-ids","--store","--memory-mode"],
+            "memory-reuse" => ["--source-root","--inventory","--state-store","--stream","--owner","--work-package","--skill-root","--provider-contract","--batch","--operation-key","--store"],
             "memory-export" => ["--close-receipt", "--source-root", "--inventory", "--stream", "--batch", "--store"],
             "memory-retain" => ["--source-root", "--inventory", "--stream", "--state-store", "--store", "--generation"],
             "memory-location" => ["--source-root", "--inventory"],
@@ -271,6 +276,12 @@ internal static class Program
             Write(ReviewBundles.KnowledgeOperation(command, Required("--source-root"), Required("--inventory"), options.GetValueOrDefault("--store"),
                 command == "memory-knowledge-put" ? Required("--input") : null, command == "memory-knowledge-withdraw" ? Required("--item") : options.GetValueOrDefault("--item"),
                 options.GetValueOrDefault("--author"), command == "memory-knowledge-withdraw" ? Required("--expected-revision") : null, ReviewFlag("--history")), OutputContext.Default.JsonObject);
+            return;
+        }
+        if (command is "memory-prepare" or "memory-reuse")
+        {
+            if (root != ".") throw new ArgumentException("Memory operations accept named options only");
+            Write(ReviewBundles.PrepareMemory(command == "memory-prepare", options), OutputContext.Default.JsonObject);
             return;
         }
         if (command is "memory-snapshot" or "memory-location" or "memory-assessments" or "memory-compare" or "memory-retain" or "memory-export")

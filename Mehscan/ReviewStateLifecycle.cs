@@ -9,14 +9,17 @@ internal static partial class ReviewBundles
     private sealed partial class LocalReviewState
     {
         internal ulong Sequence;
+        internal HashSet<string>? OperationKeys;
         private sealed class Attempt(ulong generation, string id, string snapshot, JsonObject binding, string owner)
         {
             internal readonly ulong Generation = generation;
             internal readonly string Id = id, Snapshot = snapshot, Owner = owner;
             internal readonly JsonObject Binding = binding;
+            internal ulong OriginGeneration = generation;
             internal string Status = "running";
             internal readonly JsonArray Plans = [];
             internal string? ReportDigest;
+            internal readonly Dictionary<string, string> Reusable = new(StringComparer.Ordinal);
             internal readonly Dictionary<string, string[]> Premises = new(StringComparer.Ordinal);
             internal ulong ClosedAt;
             internal readonly SortedSet<string> Admissions = new(StringComparer.Ordinal);
@@ -57,6 +60,7 @@ internal static partial class ReviewBundles
                 "plan" => ["kind","key","generation","owner","expected_plan_id","plan","work_package"],
                 "claim" => ["kind","repository_key","stream","binding","attempt_id","expected_generation","retry","audit_parent","continuation_policy","routed_source_generation"],
                 "record" => ["kind","key","generation","owner","records","supersessions","provenance","work_package","assignment"],
+                "reuse" => ["kind","key","generation","owner","batch","previous_generation","previous_attempt","decision_ids","work_package"],
                 "allocate" => ["kind","key","generation","owner","assignment","worker","reserve_calls","work_package"],
                 "release" => ["kind","key","generation","owner","assignment"],
                 "pending" => ["kind","key","generation","owner","inventory_input_fingerprint","draft"],
@@ -75,6 +79,7 @@ internal static partial class ReviewBundles
             if (kind == "plan") return Plan(cmd, stream);
             if (kind is "allocate" or "release") return AssignmentCommand(stream, cmd);
             if (kind is "pending" or "pending_batch" or "fact") return AddPending(stream, cmd);
+            if (kind == "reuse") return Reuse(stream, cmd);
             if (kind == "record") return Record(cmd, stream);
             string status = String(cmd, "status");
             Require(status is "finished" or "cancelled" or "incomplete", "Invalid terminal review state");
@@ -88,7 +93,6 @@ internal static partial class ReviewBundles
 
         private JsonObject Claim(JsonObject cmd)
         {
-            Require(cmd["audit_parent"] == null && cmd["continuation_policy"] == null && cmd["routed_source_generation"] == null, "Audit continuation requires a bound completion plan");
             string repository = String(cmd, "repository_key"), name = String(cmd, "stream"), id = String(cmd, "attempt_id");
             string key = StateStreamKey(repository, name);
             Reporting.ProjectReceipt.ValidateLabel(id, "attempt ID");
@@ -99,13 +103,23 @@ internal static partial class ReviewBundles
             string snapshot = IdentityHash("mehscanStateSnapshot/v1", binding);
             ulong generation = (ulong)stream.Attempts.Count;
             Require(generation == Number(cmd, "expected_generation"), $"Generation changed. Current generation is {generation}");
+            var inherited = AuditPlan(stream, cmd, snapshot);
             if (generation > 0 && stream.Current.Snapshot == snapshot && !Flag(cmd["retry"]) && stream.Current.Status is "running" or "finished")
                 return new() { ["status"] = "coalesced", ["stream_key"] = key, ["generation"] = generation, ["snapshot_id"] = snapshot };
             Require(stream.Attempts.All(a => a.Id != id), "Attempt IDs are immutable");
             generation++;
             string owner = IdentityHash("mehscanStateOwner/v1", new JsonArray((JsonNode)key, (JsonNode)generation, (JsonNode)id, (JsonNode)snapshot, (JsonNode)(Sequence + 1)));
-            stream.Attempts.Add(new(generation, id, snapshot, binding, owner));
-            return new() { ["status"] = "claimed", ["stream_key"] = key, ["generation"] = generation, ["snapshot_id"] = snapshot, ["owner"] = owner };
+            var attempt = new Attempt(generation, id, snapshot, binding, owner);
+            if (inherited != null) attempt.OriginGeneration = stream.Current.OriginGeneration;
+            stream.Attempts.Add(attempt);
+            var result = new JsonObject { ["status"] = "claimed", ["stream_key"] = key, ["generation"] = generation, ["snapshot_id"] = snapshot, ["owner"] = owner };
+            if (inherited != null)
+            {
+                Plan(new() { ["key"] = key, ["generation"] = generation, ["plan"] = inherited }, stream);
+                result["audit_parent"] = Copy(cmd["audit_parent"]);
+                if (cmd["continuation_policy"] != null) result["continuation_policy"] = Copy(cmd["continuation_policy"]);
+            }
+            return result;
         }
 
         private static JsonObject Record(JsonObject cmd, StreamState stream)
@@ -163,9 +177,11 @@ internal static partial class ReviewBundles
                     stream.Sharing = Copy(sharing);
                     provenance["sharing"] = Copy(sharing);
                 }
+                bool eligible = Reusable(payload) && payload["pending_questions"] is JsonArray { Count: 0 } && payload["evidence_updates"] is JsonArray { Count: 0 };
                 foreach (var (decision, record) in incoming)
                 {
                     string review = String(record["response"]!, "review_id");
+                    if (eligible && Settled(record)) attempt.Reusable[decision] = String(payload, "plan_id");
                     attempt.Premises[decision] = PackagePremises(context, review);
                     if (context?["by_review"]?[review] is JsonArray { Count: > 0 } knowledgeLinks) revisions[review] = Copy(knowledgeLinks);
                     foreach (var fact in Objects(payload["evidence_updates"]))

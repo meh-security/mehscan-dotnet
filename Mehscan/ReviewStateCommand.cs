@@ -12,7 +12,9 @@ internal static partial class ReviewBundles
         string Need(string name) => options.GetValueOrDefault(name) ?? throw new ArgumentException($"Expected {name}");
         ulong Count(string name) => ulong.TryParse(Need(name), NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : throw new ArgumentException($"Invalid {name}");
         bool Switch(string name) => options.GetValueOrDefault(name) switch { null or "false" => false, "true" => true, _ => throw new ArgumentException($"Invalid {name}") };
-        string? projectPath = options.GetValueOrDefault("--project-run");
+        var close = options.TryGetValue("--close-receipt", out var closePath) ? AuditClose.ReadReceipt(closePath, options) : null;
+        Require(close != null || !options.ContainsKey("--policy"), "A continuation policy requires --close-receipt");
+        string? projectPath = close?.Project ?? options.GetValueOrDefault("--project-run");
         var project = projectPath == null ? null : SupplyProjectOptions(command, options, projectPath);
         string? memory = options.GetValueOrDefault("--memory-store"), mode = options.GetValueOrDefault("--memory-mode");
         bool temporary = TemporaryMemory(mode, memory);
@@ -86,8 +88,19 @@ internal static partial class ReviewBundles
         using var stage = project != null && command == "state-record" ? ManualAdmission.Stage(store, root!, Need("--run")) : null;
         JsonObject action;
         if (command == "state-claim")
+        {
             action = new() { ["kind"] = "claim", ["repository_key"] = repository, ["stream"] = name, ["binding"] = binding, ["attempt_id"] = Need("--attempt-id"),
-                ["expected_generation"] = Count("--expected-generation"), ["retry"] = Switch("--retry") };
+                ["expected_generation"] = close?.Generation ?? Count("--expected-generation"), ["retry"] = close != null || Switch("--retry") };
+            if (close != null)
+            {
+                action["audit_parent"] = Copy(close.Parent);
+                if (options.TryGetValue("--policy", out var policy))
+                {
+                    action["continuation_policy"] = policy;
+                    if (project!["routed_source_generation"] != null) action["routed_source_generation"] = Copy(project["routed_source_generation"]);
+                }
+            }
+        }
         else if (command == "state-release")
         {
             action = Owned("release");
@@ -189,6 +202,7 @@ internal static partial class ReviewBundles
         }
         JsonObject result;
         string operation = Need("--operation-key");
+        string? auditBuild = close == null ? null : EngineDigest();
         bool finish = retention && Str(action["status"]) == "finished";
         Microsoft.Win32.SafeHandles.SafeFileHandle? knowledgeLock = null;
         try
@@ -206,7 +220,8 @@ internal static partial class ReviewBundles
             }
             void Validate(LocalReviewState state)
             {
-                if (command == "state-end" && Str(action["status"]) == "finished")
+                if (close != null) state.CheckAuditBuild(key, close.Generation, close.Parent, auditBuild!);
+                else if (command == "state-end" && Str(action["status"]) == "finished")
                 {
                     WorkKnowledge? selection = null;
                     if (knowledgeLock != null)

@@ -49,7 +49,11 @@ internal static partial class ReviewBundles
             if (state.Sequence == through) break;
         }
         Require(through == null || through == state.Sequence, "State journal prefix does not exist");
-        if (command == null) return project?.Invoke(state) ?? state.View(key, history);
+        if (command == null)
+        {
+            state.OperationKeys = keys;
+            return project?.Invoke(state) ?? state.View(key, history);
+        }
         JsonObject resultNode;
         ulong sequence;
         bool replayed = prior != null;

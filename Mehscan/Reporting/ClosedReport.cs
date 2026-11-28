@@ -26,7 +26,7 @@ internal static partial class ClosedReport
         {
             if (options.Keys.Any(key => key is "--run" or "--project-run" or "--responses" or "--allow-partial" or "--source-root" or "--reviewer" or "--include-dismissed"))
                 throw new ArgumentException("Run options require --run DIR");
-            report = ReadReceipt(receipt, format is "json" or "json-sarif");
+            report = ReadReceipt(ReadCloseBinding(receipt), format is "json" or "json-sarif");
         }
         else
         {
@@ -112,9 +112,9 @@ internal static partial class ClosedReport
         return (run, digest, Count(admitted, "generation"));
     }
 
-    private static JsonObject ReadReceipt(string path, bool retainDecisions)
+    internal static JsonObject ReadReceipt((string Run, string Digest, ulong Generation) binding, bool retainDecisions)
     {
-        var (run, digest, _) = ReadCloseBinding(path);
+        var (run, digest, _) = binding;
         byte[] bytes = File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(run) ?? run, "findings.json"));
         if (!string.Equals(Convert.ToHexStringLower(SHA256.HashData(bytes)), digest, StringComparison.Ordinal))
             throw new InvalidDataException("Findings differ from the admitted report");

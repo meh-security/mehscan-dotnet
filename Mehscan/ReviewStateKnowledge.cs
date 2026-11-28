@@ -80,7 +80,11 @@ internal static partial class ReviewBundles
             using var cmd = db.CreateCommand();
             cmd.Transaction = tx;
             if (!HasMemoryTable(cmd, "review_knowledge") && !HasMemoryTable(cmd, "review_sharing")) return Empty;
-            var snapshot = CaptureSources(root, cache, input);
+            return Select(cmd, CaptureSources(root, cache, input));
+        }
+
+        internal static WorkKnowledge Select(SqliteCommand cmd, LocalSnapshot snapshot)
+        {
             var sharing = SharingBinding(cmd, snapshot.Repository);
             var listed = ListKnowledge(cmd, snapshot, null, false, sharing);
             return new(Objects(listed["items"]).Where(i => Flag(i["applicable_to_current_source"])).Select(i => i["sharing"] == null ?

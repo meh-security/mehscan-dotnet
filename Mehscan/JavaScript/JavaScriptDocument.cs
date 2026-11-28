@@ -7,6 +7,7 @@ internal sealed partial class JavaScriptDocument(string path, SyntaxTree tree, S
 {
     private readonly record struct Binding(int Scope, int Declaration, int Value, string? Target, string? Method);
     private readonly Dictionary<string, List<Binding>> bindings = new(StringComparer.Ordinal);
+    private readonly HashSet<string> ambiguousLiterals = new(StringComparer.Ordinal);
     private readonly List<int> calls = [], errors = [];
     private readonly Dictionary<(string Rule, int Node), JavaScriptEvidence> observations = [];
     public List<JavaScriptEvidence> Evidence { get; } = [];
@@ -80,6 +81,9 @@ internal sealed partial class JavaScriptDocument(string path, SyntaxTree tree, S
         for (int n = 0; n < tree.Count; n++)
         {
             string kind = Kind(n);
+            if (kind == "identifier" && tree.Ancestors(n).Take(2).Any(i => Kind(i).Contains("parameter"))) ambiguousLiterals.Add(Text(n));
+            if (kind == "variable_declarator" && Kind(Field(n, "name")) == "identifier" && !tree.Text(tree[n].Parent).StartsWith("const "u8))
+                ambiguousLiterals.Add(Text(Field(n, "name")));
             if (tree[n].Missing || tree[n].Kind == ushort.MaxValue) errors.Add(n);
             if (kind == "class_declaration") Bind(Field(n, "name"), Scope(n, true), n);
             if (Function(kind))
@@ -154,7 +158,7 @@ internal sealed partial class JavaScriptDocument(string path, SyntaxTree tree, S
     {
         foreach (int parent in tree.Ancestors(n))
         {
-            if (!Function(Kind(parent))) continue;
+            if (!Function(Kind(parent)) || Kind(parent) is "generator_function" or "generator_function_declaration") continue;
             int name = Field(parent, "name");
             if (name >= 0) return Text(name);
             int owner = tree[parent].Parent;
@@ -252,6 +256,9 @@ internal sealed partial class JavaScriptDocument(string path, SyntaxTree tree, S
         CollectPages();
         CollectNextAuth();
         CollectExpress();
+        CollectFileRoles();
+        CollectDuplicateKeys();
+        CollectRxJs();
         CollectNest();
         CollectFastify();
         CollectMySql();
@@ -263,6 +270,7 @@ internal sealed partial class JavaScriptDocument(string path, SyntaxTree tree, S
     {
         Evidence.AddRange(observations.Values.OrderBy(e => e.Location.Start.ByteOffset).ThenBy(e => e.RuleId, StringComparer.Ordinal));
         CollectPaths();
+        CollectVmPaths();
     }
 
     private void Add(int n, RuleDefinition rule, Dictionary<string, int> operands, DotnetSymbol? symbol, bool normalized)
@@ -288,12 +296,17 @@ internal sealed partial class JavaScriptDocument(string path, SyntaxTree tree, S
             }
             tags.Add(shell ? "process-invocation:shell-command" : "process-invocation:executable-selection");
         }
-        if (rule.Capability == "dynamic_code_execution" && Dynamic("code") ||
+        if (rule.Capability == "dynamic_code_execution" && facts.TryGetValue("code", out var code) && code.Value is not StringLiteral ||
             rule.Capability == "outbound_network_request" && Dynamic("endpoint") ||
-            rule.Capability == "redirect" && Dynamic("location") || rule.Capability == "process_execution" && Dynamic("command"))
+            rule.Capability == "redirect" && Dynamic("location") || rule.Capability == "process_execution" && (Dynamic("command") || operands.TryGetValue("command", out int cmd) && Kind(cmd) == "template_string" && Children(cmd).Any(i => Kind(i) == "template_substitution")))
             tags.AddRange(["review-origin:decision-critical", "review-language:" + Label]);
         if (rule.Capability == "deserialization")
-            tags.AddRange([JavaScriptAnalysis.Family(rule.Id) == "node-serialize-deserialization" ? "loader-capability:object-reconstruction" : "loader-capability:structured-data", "deserialization-input:bytes-or-text"]);
+            {
+            bool executable = JavaScriptAnalysis.Family(rule.Id) == "node-serialize-deserialization";
+            tags.AddRange([executable ? "loader-capability:executable-object" : "loader-capability:structured-data", "deserialization-input:bytes-or-text"]);
+            if (operands.ContainsKey("type")) tags.Add("deserialization-type-policy:explicit");
+            if (executable && Dynamic("payload")) tags.AddRange(["review-origin:decision-critical", "review-language:" + Label]);
+        }
         OperandFact[]? operandFacts = null;
         if (rule.Capability == "database_query")
             operandFacts = DatabaseFacts(n, operands, captures, facts, tags);
@@ -308,7 +321,7 @@ internal sealed partial class JavaScriptDocument(string path, SyntaxTree tree, S
         {
             int owner = Scope(n);
             var boundaries = rule.Capability == "resource_access" ? SelectorFacts(n, operands) : [];
-            if (owner != 0) boundaries.Add(new(rule.Capability == "resource_access" ? "resource_operation" : "outbound_operation", "query_structure", Location(owner), "local_callable_context",
+            if (owner != 0 && Kind(owner) is not ("generator_function" or "generator_function_declaration")) boundaries.Add(new(rule.Capability == "resource_access" ? "resource_operation" : "outbound_operation", "query_structure", Location(owner), "local_callable_context",
                 ["caller_authority", "branch_ordering", "operation_effects"]));
             if (boundaries.Count > 0) operandFacts = [.. boundaries];
             if (facts.GetValueOrDefault("endpoint")?.Value is StringLiteral endpoint && endpoint.Value.StartsWith('/') && !endpoint.Value.StartsWith("//"))

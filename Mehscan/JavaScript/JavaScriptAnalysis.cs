@@ -6,7 +6,7 @@ internal sealed record JavaScriptEvidence(string Id, string RuleId, string Kind,
     string? EnclosingSymbol, Dictionary<string, SourceMatch>? Captures, string[]? CweCandidates, string[] Tags,
     string Confidence, EvidenceProvenance Provenance, JavaScriptContext Context, DotnetSymbol? SymbolResolution, string[]? RelatedEvidence = null) : EvidenceItem;
 internal sealed record JavaScriptContext(bool Comment, Reachability Reachability, Availability Availability,
-    Dictionary<string, LiteralFact>? Literals, string RuntimeEnvironment, OperandFact[]? OperandFacts = null, JavaScriptRoute[]? HttpRoutes = null, JavaScriptTransform? ValueTransform = null);
+    Dictionary<string, LiteralFact>? Literals, string RuntimeEnvironment, OperandFact[]? OperandFacts = null, JavaScriptRoute[]? HttpRoutes = null, JavaScriptTransform? ValueTransform = null, ResourcePolicy? ResourcePolicy = null);
 internal sealed record JavaScriptTransform(string OutputFormat, int ExactLength, string Algorithm);
 internal sealed record JavaScriptResult(EvidenceCoverage Coverage, List<JavaScriptEvidence> Evidence, List<DirectPath> Paths);
 
@@ -80,11 +80,16 @@ internal static class JavaScriptAnalysis
         var exports = helpers.Where(h => h.Export.Length > 0).ToLookup(h => (h.Module, h.Export));
         var locals = helpers.ToLookup(h => (h.Module, h.Name));
         var passwordHelpers = documents.OfType<JavaScriptDocument>().SelectMany(d => d.PasswordHelpers()).ToLookup(h => (h.Module, h.Name));
+        var callbacks = documents.OfType<JavaScriptDocument>().SelectMany(d => d.BoundaryHelpers()).ToLookup(h => (h.Module, h.Export));
         var transforms = documents.OfType<JavaScriptDocument>().SelectMany(d => d.FixedFormats()).GroupBy(h => (h.Module, h.Export))
             .ToDictionary(g => g.Key, g => g.OrderBy(h => h.Path, StringComparer.Ordinal).Last().Format);
         var models = documents.OfType<JavaScriptDocument>().SelectMany(d => d.ObjectModels()).ToLookup(p => p.Model, p => p.Field, StringComparer.Ordinal);
+        string[] sensitiveUserFields = documents.OfType<JavaScriptDocument>().SelectMany(d => d.ObjectModels(disclosure: true))
+            .Where(p => p.Model == "User").Select(p => p.Field).Distinct().Order(StringComparer.Ordinal).ToArray();
         bool mongoDriver = documents.OfType<JavaScriptDocument>().Any(d => d.UsesMongoDriver);
         var imports = new JavaScriptImports(discovered);
+        var wrappers = documents.OfType<JavaScriptDocument>().SelectMany(d => d.RouteWrappers()).ToHashSet();
+        var routes = documents.OfType<JavaScriptDocument>().SelectMany(d => d.RouteRegistrations(imports, wrappers)).ToLookup(r => r.Module);
         var uniqueModules = files.GroupBy(f => Path.ChangeExtension(f.Relative, null)).Where(g => g.Count() == 1).Select(g => g.Key).ToHashSet();
         Parallel.For(0, files.Length, workers, i =>
         {
@@ -93,8 +98,11 @@ internal static class JavaScriptAnalysis
             string path = files[i].Relative;
             if (doc == null || !selected.Contains(path) || changes != null && !changes.ContainsKey(path)) return;
             doc.CollectObjectInput(models, mongoDriver);
+            doc.CollectResponseFields(sensitiveUserFields);
             doc.ApplyHelpers(exports, locals, uniqueModules, imports);
             doc.CollectPasswordStorage(passwordHelpers, imports, uniqueModules);
+            doc.ApplyRoutes(routes);
+            doc.ApplyBoundaries(callbacks, imports, uniqueModules);
             doc.CollectNextPolicy();
             doc.ApplyFixedFormats(transforms, imports);
             doc.Finish();
@@ -111,7 +119,8 @@ internal static class JavaScriptAnalysis
 
     private static IEnumerable<string> ProceduralRules(Language language)
     {
-        string[] shared = ["nextjs-client-controlled-financial-amount-review", "nextjs-authoritative-financial-value-binding-control", "nextjs-explicit-state-transition-control",
+        string[] shared = ["dao-request-parameter", "dao-password-material", "xxe-parser-summary", "angular-rxjs-stored-source", "async-continuation-request-source", "archive-entry-path", "archive-raw-path-write", "forwarded-file-parameter", "poison-null-byte-send-file", "express-raw-body", "sequelize-duplicate-key-mutation",
+            "express-query-field-selection", "dynamic-sensitive-response-field", "express-pug-layout-filesystem-read", "nextjs-client-controlled-financial-amount-review", "nextjs-authoritative-financial-value-binding-control", "nextjs-explicit-state-transition-control",
             "nextjs-client-controlled-state-transition-review", "nextjs-atomic-shared-state-limit-control", "nextjs-read-check-write-race-review", "stored-user-content", "stored-subtitle-content", "fixed-format-transform", "mongodb-where-query", "graphql-resolver-argument-source", "nextjs-route-authorization-review", "nextjs-client-controlled-privilege-assignment", "nextjs-middleware-auth-coverage-review",
             "nextjs-distinct-login-response-review", "nextjs-literal-default-credential", "nextjs-reset-token-response", "manual-jwt-weak-fallback-secret",
             "manual-jwt-without-expiry", "manual-jwt-alg-none-acceptance", "model-tool-input", "unbounded-coupon-operation", "totp-secret-source", "plaintext-totp-storage", "generated-crud-review",

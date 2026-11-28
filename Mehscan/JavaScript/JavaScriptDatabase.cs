@@ -42,6 +42,28 @@ internal sealed partial class JavaScriptDocument
         if (!captures.TryGetValue("query", out var query)) return null;
         int node = operands["query"];
         var literal = facts["query"];
+        if (Kind(node) == "identifier" && Lookup(Text(node), node) is { Value: >= 0 } local && Scope(node) == Scope(local.Declaration))
+        {
+            int lastWrite = writes.GetValueOrDefault(Text(node), []).LastOrDefault(w => w < n && w > local.Declaration && Scope(w) == Scope(n), -1);
+            int initial = lastWrite >= 0 ? Field(lastWrite, "right") : local.Value;
+            if (Kind(initial) == "string") return LocalFacts();
+        }
+        if (tags.Contains("mysql-instance") && Kind(node) == "identifier" && ValueBinding(node) is {} binding)
+        {
+            if (Scope(node) != Scope(binding.Declaration)) literal = Unknown;
+            else if (Kind(binding.Value) is "template_string" or "binary_expression")
+            {
+                var refs = Subtree(binding.Value).Where(i => Kind(i) is "identifier" or "property_identifier").Select(Text).Distinct().ToArray();
+                if (refs.Length > 0)
+                {
+                    tags.AddRange(["dynamic-query-composition", "review-origin:decision-critical", "query-composition:bounded-local-alias", "dynamic-origin:local-expression"]);
+                    captures["dynamic_operand"] = new(refs[0], query.Location);
+                    captures["dynamic_operands"] = new(string.Join(", ", refs), query.Location);
+                    captures["query_composition"] = query;
+                    return LocalFacts();
+                }
+            }
+        }
         if (literal.State == "partial")
         {
             tags.AddRange(["dynamic-query-composition", "review-origin:decision-critical", "query-composition:partial-literal", "dynamic-origin:local-expression"]);
@@ -55,14 +77,15 @@ internal sealed partial class JavaScriptDocument
             tags.AddRange(["dynamic-query-operand", "review-origin:decision-critical", "query-operand:nonliteral", "dynamic-origin:unknown"]);
             captures["dynamic_operand"] = query;
         }
-        if (Kind(node) == "identifier")
+        return Kind(node) == "identifier" ? LocalFacts() : null;
+
+        OperandFact[] LocalFacts()
         {
             List<OperandFact> origins = [];
             int value = LocalOperand(node, "query", origins);
             if (value >= 0 && Kind(value) != "object") origins.Add(Boundary("query", value, "one_object_initializer"));
             return [.. origins];
         }
-        return null;
     }
 }
 

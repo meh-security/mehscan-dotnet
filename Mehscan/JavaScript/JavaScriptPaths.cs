@@ -9,7 +9,7 @@ internal sealed partial class JavaScriptDocument
 
     private void CollectPaths()
     {
-        var inputs = observations.Where(p => p.Value.Kind == "source" && p.Value.Context.Reachability.State == "reachable")
+        var inputs = observations.Where(p => p.Value.Kind == "source" && p.Value.Provenance.Engine is not (FileRoleEngine or DuplicateEngine or ResponseFieldEngine) && p.Value.Context.Reachability.State == "reachable")
             .ToLookup(p => p.Key.Node, p => p.Value);
         if (inputs.Count == 0) return;
         var bound = observations.Where(p => BoundSource(p.Value))
@@ -19,7 +19,8 @@ internal sealed partial class JavaScriptDocument
         var found = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (site, sink) in observations)
         {
-            if (sink.Provenance.Engine is PasswordEngine or IdentityEngine or NodePolicyEngine || sink.Provenance.Engine == ObjectInputEngine && !sink.RuleId.EndsWith("-nextjs-whole-body-persistence", StringComparison.Ordinal) || sink.Kind != "sink" || sink.Context.Reachability.State != "reachable") continue;
+            if (sink.Provenance.Engine is PasswordEngine or IdentityEngine or NodePolicyEngine or FileRoleEngine or ResponseFieldEngine or DuplicateEngine or PugEngine || sink.Provenance.Engine == ObjectInputEngine && !sink.RuleId.EndsWith("-nextjs-whole-body-persistence", StringComparison.Ordinal) || sink.Kind != "sink" || sink.Context.Reachability.State != "reachable") continue;
+            if (sink.Context.ResourcePolicy?.State is "owner_scoped" or "public_catalog") continue;
             if (sink.Capability == "outbound_network_request" && runtime == "browser") continue;
             foreach (var relation in RuleCatalog.Relations.Value[sink.Capability])
             foreach (string role in relation.Inputs)
@@ -29,10 +30,21 @@ internal sealed partial class JavaScriptDocument
                     operandsBySite[p.Key].GetValueOrDefault("query", -1) == operand).Value : null;
                 var origins = Origins(operand, operand, 0, sink, role);
                 if (sqlBinding != null && operandsBySite[(sqlBinding.RuleId, site.Node)].TryGetValue("parameters", out int parameters))
-                    origins = origins.Concat(Origins(parameters, parameters, 0, sink, role));
+                {
+                    // Binding arrays convey data through a parameter slot; selector objects have separate semantics.
+                    if (Kind(parameters) == "array")
+                        origins = origins.Concat(Children(parameters).SelectMany(value => inputs[value]).Select(src => (src, new List<PathStep>())));
+                    else if (Kind(parameters) == "object")
+                        foreach (int property in Children(parameters).Where(i => Kind(i) == "pair"))
+                        {
+                            int value = Field(property, "value");
+                            origins = origins.Concat(inputs[value].Select(src => (src, new List<PathStep>())));
+                        }
+                }
                 foreach (var (input, aliases) in origins)
                 {
                     if (!relation.Sources.Contains(input.Capability)) continue;
+                    if (sink.RuleId.EndsWith("-nextjs-whole-body-persistence", StringComparison.Ordinal) && sink.RelatedEvidence?.Contains(input.Id) != true) continue;
                     var control = sqlBinding ?? byNode[site.Node].FirstOrDefault(p => p.Value.Capability == relation.Protection && (p.Value.Capability != "process_argument_separation" || role == "arguments") &&
                         operandsBySite[p.Key].TryGetValue(role, out int controlled) && controlled == operand).Value;
                     if (control == null && input.Tags.Contains("postmessage") && relation.Protection == "authorization")
@@ -48,7 +60,13 @@ internal sealed partial class JavaScriptDocument
                     }
                     bool guarded = tree.Ancestors(site.Node).TakeWhile(parent => !Function(Kind(parent))).Any(parent =>
                         Kind(parent) is "if_statement" or "switch_statement" or "ternary_expression" or "for_statement" or "while_statement" or "try_statement" or "catch_clause");
-                    var path = MakePath(input, sink, aliases, control, relation.Cwes, guarded);
+                    if (sink.RuleId.EndsWith("-nextjs-response-redirect", StringComparison.Ordinal) && aliases.Count == 0) guarded = false;
+                    JavaScriptEvidence? boundValues = null;
+                    if (control != null && sink.RuleId.EndsWith("-mysql-query", StringComparison.Ordinal) && operandsBySite[site].TryGetValue("parameters", out int values))
+                        boundValues = byNode[values].FirstOrDefault(p => p.Value.Capability == "sql_parameterization").Value;
+                    bool closure = sink.RuleId.EndsWith("-mysql-query", StringComparison.Ordinal) && Kind(operand) == "identifier" && ValueBinding(operand) is {} sourceBinding &&
+                        Scope(operand) != Scope(sourceBinding.Declaration);
+                    var path = MakePath(input, sink, aliases, control, relation.Cwes, guarded, closure ? "node_lexical_closure_capture_is_syntactic" : null, boundValues);
                     if (found.Add(path.Id)) Paths.Add(path);
                 }
             }
@@ -58,11 +76,31 @@ internal sealed partial class JavaScriptDocument
         {
             if (n < 0 || depth > 4) yield break;
             foreach (var input in inputs[n]) yield return (input, []);
+            if (Kind(n) == "identifier" && Lookup(Text(n), n) is { Value: >= 0 } reassigned && writes.TryGetValue(Text(n), out var mutations))
+            {
+                var changes = mutations.Where(w => w > reassigned.Declaration && w < n && Lookup(Text(n), w) == reassigned).ToArray();
+                if (changes is [int update] && Scope(update) == Scope(n))
+                {
+                    string name = Text(n);
+                    int right = Field(update, "right");
+                    string? via = Kind(right) == "call_expression" && Member(Callee(right)) == name + ".trim" && !Children(Field(right, "arguments")).Any() ? name + ".trim" : null;
+                    bool truncation = Kind(right) == "ternary_expression" && Text(Field(right, "consequence")) == name &&
+                        Member(Callee(Field(right, "alternative"))) == name + ".substring" && Compact(Text(Field(right, "condition"))).StartsWith(name + ".length<", StringComparison.Ordinal);
+                    if (truncation) via = name + ".bounded length/truncation choice";
+                    if (via != null)
+                    {
+                        int value = reassigned.Value;
+                        if (Kind(value) == "ternary_expression") value = Field(value, "alternative");
+                        foreach (var (input, steps) in Origins(value, original, depth + 1, sink, role))
+                            yield return (input, [.. steps, new("assignment", Location(reassigned.Declaration), null, name), new("alias", Location(update), null, name + " via " + via)]);
+                    }
+                }
+            }
             if (Kind(n) == "identifier" && Lookup(Text(n), n) is {} parameter && Function(Kind(parameter.Declaration)) &&
                 !writes.GetValueOrDefault(Text(n), []).Any(w => w < n && Lookup(Text(n), w) == parameter))
                 foreach (var input in bound[(parameter.Declaration, Text(n))])
                     yield return (input, [new("alias", Location(original), null, "NestJS-bound parameter " + Text(n))]);
-            if (Kind(n) is ("identifier" or "shorthand_property_identifier") && ValueBinding(n) is {} binding && Scope(n) == Scope(binding.Declaration))
+            if (Kind(n) is ("identifier" or "shorthand_property_identifier") && ValueBinding(n) is {} binding && (Scope(n) == Scope(binding.Declaration) || sink.RuleId.EndsWith("-mysql-query", StringComparison.Ordinal) && tree.Ancestors(n).Contains(Scope(binding.Declaration))))
             {
                 foreach (var (input, steps) in Origins(binding.Value, original, depth + 1, sink, role))
                 {
@@ -72,6 +110,7 @@ internal sealed partial class JavaScriptDocument
                     else
                     {
                         string name = Text(n);
+                        if (steps.Count > 0 && Kind(binding.Value) == "binary_expression") name += " via value.JavaScript string composition";
                         if (input.Capability == "stored_user_content" && Kind(binding.Value) == "call_expression" && Text(Field(Callee(binding.Value), "property")) is ("slice" or "substring" or "substr"))
                             name += " via " + Member(Callee(binding.Value));
                         yield return (input, [.. steps, new(steps.Count == 0 ? "assignment" : "alias", Location(binding.Declaration), null, name)]);
@@ -83,12 +122,15 @@ internal sealed partial class JavaScriptDocument
                 foreach (int value in Children(n).Where(c => Kind(c) is "pair" or "shorthand_property_identifier")
                     .Select(c => Kind(c) == "pair" ? Field(c, "value") : c))
                     foreach (var origin in Origins(value, original, depth + 1, sink, role))
-                        if (origin.Input.Capability == "credential_material" || role == "filter" && sink.Capability == "resource_access" ||
+                        if (origin.Input.Capability == "credential_material" || role == "endpoint" && sink.SymbolResolution?.Canonical == "html-pdf-node.generatePdf" || role == "filter" && sink.Capability == "resource_access" ||
                             role == "query" && sink.RuleId.EndsWith("-parameter-sink-summary", StringComparison.Ordinal) && origin.Input.Tags.Contains("nextjs-app-router")) yield return origin;
             }
             else if (Kind(n) is "call_expression" or "new_expression")
             {
                 int receiver = Field(Callee(n), "object");
+                if (role == "query" && sink.RuleId.EndsWith("-parameter-sink-summary", StringComparison.Ordinal) && Kind(tree[n].Parent) == "await_expression")
+                    foreach (int a in Children(Field(n, "arguments")))
+                        foreach (var src in inputs[a].Where(e => e.Tags.Contains("nextjs-app-router"))) yield return (src, []);
                 if (role == "location" && Text(Field(Callee(n), "property")) == "toString")
                     foreach (var origin in Origins(receiver, original, depth + 1, sink, role)) yield return origin;
                 string target = Resolve(Member(Callee(n)), n).Name ?? "";
@@ -100,6 +142,10 @@ internal sealed partial class JavaScriptDocument
                     !moduleNames.Any(m => m.StartsWith('.') && target.StartsWith(m + ".", StringComparison.Ordinal)))
                     foreach (int arg in Children(Field(n, "arguments")))
                         foreach (var origin in Origins(arg, original, depth + 1, sink, role)) yield return origin;
+                if (sink.RuleId.EndsWith("-xxe-parser-summary", StringComparison.Ordinal) && Text(Field(Callee(n), "property")) == "toString")
+                    foreach (var input in inputs[Callee(n)]) yield return (input, []);
+                if (sink.RuleId.EndsWith("-xxe-parser-summary", StringComparison.Ordinal) && Text(Field(Callee(n), "property")) == "toString")
+                    foreach (var origin in Origins(receiver, original, depth + 1, sink, role)) yield return origin;
                 if (Text(Field(Callee(n), "property")) is "slice" or "substring" or "substr")
                     foreach (var origin in Origins(receiver, original, depth + 1, sink, role))
                         if (origin.Input.Capability == "stored_user_content") yield return origin;
@@ -120,6 +166,11 @@ internal sealed partial class JavaScriptDocument
             }
             else if (Kind(n) is "member_expression" or "subscript_expression")
             {
+                foreach (var input in Subtree(n).Where(i => Kind(i) == "identifier").SelectMany(i => inputs[i]).Where(e => e.Provenance.Engine == RxJsEngine))
+                    yield return (input, []);
+                if (role == "query" && sink.RuleId.EndsWith("-parameter-sink-summary", StringComparison.Ordinal))
+                    foreach (var origin in Origins(Field(n, "object"), original, depth + 1, sink, role))
+                        if (origin.Input.Tags.Contains("nextjs-app-router")) yield return origin;
                 foreach (var input in inputs[Field(n, "object")].Where(e => e.RuleId.EndsWith("-serverless-request-source", StringComparison.Ordinal)))
                     yield return (input, []);
             }
@@ -135,12 +186,13 @@ internal sealed partial class JavaScriptDocument
         "nestjs-request-parameter" or "express-request-binding-source";
 
     private static DirectPath MakePath(JavaScriptEvidence input, JavaScriptEvidence sink, List<PathStep> aliases,
-        JavaScriptEvidence? control, string[] cwes, bool guarded, string? uncertainty = null)
+        JavaScriptEvidence? control, string[] cwes, bool guarded, string? uncertainty = null, JavaScriptEvidence? secondControl = null)
     {
         bool syntactic = input.Tags.Contains("flow-contract:exact-node-operand");
         string state = control != null ? "Protected" : guarded || syntactic || uncertainty != null ? "Unknown" : aliases.Count == 0 ? "Direct" : "Propagated";
         List<PathStep> steps = [new("source", input.Location, input.Id), .. aliases];
         if (control != null) steps.Add(new("protection", control.Location, control.Id));
+        if (secondControl != null) steps.Add(new("protection", secondControl.Location, secondControl.Id));
         steps.Add(new("sink", sink.Location, sink.Id));
         var key = new StringBuilder().Append(input.Id).Append('\0').Append(sink.Id).Append('\0').Append(state);
         foreach (var step in steps)
@@ -157,7 +209,9 @@ internal sealed partial class JavaScriptDocument
             if (input.Tags.Contains("storage")) reasons.Add("browser_storage_writer_origin_unverified");
             if (input.Tags.Contains("websocket")) reasons.Add("socket_message_producer_validation_unverified");
         }
-        if (input.Capability == "stored_user_content")
+        if (input.Provenance.Engine == RxJsEngine)
+            reasons.AddRange(["angular_service_response_origin_is_syntactic", "angular_rxjs_source_summary_is_syntactic"]);
+        else if (input.Capability == "stored_user_content")
             reasons.Add(input.Tags.Contains("subtitle") ? "stored_file_origin_is_syntactic" : "stored_model_origin_is_syntactic");
         if (uncertainty != null) reasons.Add(uncertainty);
         if (syntactic) reasons.Add("node_explicit_operand_flow_is_syntactic");
@@ -166,9 +220,13 @@ internal sealed partial class JavaScriptDocument
             if (!syntactic && input.Capability != "stored_user_content" && !sink.RuleId.EndsWith("-sequelize-resource-access", StringComparison.Ordinal) && !sink.RuleId.EndsWith("-nextjs-response-redirect", StringComparison.Ordinal)) reasons.Add(aliases.Count > 0 ? "node_guarded_alias_operand_flow" : "node_guarded_direct_operand_flow");
             reasons.Add("control_flow_context_not_modeled");
         }
+        if (input.RuleId.EndsWith("-parameter-return-request-source", StringComparison.Ordinal)) reasons.Add("node_parameter_return_summary_is_syntactic");
+        if (aliases.Any(s => s.Symbol?.Contains("bounded length/truncation choice") == true)) reasons.Add("node_value_preserving_reassignment_is_syntactic");
+        if (input.Provenance.Engine == ContinuationEngine) reasons.Add("node_async_continuation_summary_is_syntactic");
+        if (sink.RuleId.EndsWith("-xxe-parser-summary", StringComparison.Ordinal)) reasons.Add("node_libxml2_xxe_summary_is_syntactic");
         if (sink.RuleId.EndsWith("-parameter-sink-summary", StringComparison.Ordinal)) reasons.Add("node_parameter_sink_summary_is_syntactic");
         return new(EvidenceId.Hash("path-", key.ToString()), input.Id, sink.Id, sink.Capability, cwes, state.ToLowerInvariant(), [.. steps],
             reasons.Count > 0 ? [.. reasons] : null,
-            new("mehscan bounded-local-flow 1", 4), control != null ? [control.Id] : null);
+            new("mehscan bounded-local-flow 1", 4), control == null ? null : secondControl == null ? [control.Id] : [control.Id, secondControl.Id]);
     }
 }

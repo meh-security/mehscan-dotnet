@@ -5,7 +5,7 @@ internal sealed partial class JavaScriptDocument
     private const string ObjectInputEngine = "ast-grep 0.45.1 + bounded-node-object-input";
     internal bool UsesMongoDriver => moduleNames.Contains("mongodb");
 
-    internal IEnumerable<(string Model, string Field)> ObjectModels()
+    internal IEnumerable<(string Model, string Field)> ObjectModels(bool disclosure = false)
     {
         for (int n = 1; n < tree.Count; n++)
         {
@@ -27,7 +27,13 @@ internal sealed partial class JavaScriptDocument
             foreach (int member in Children(definition))
             {
                 string key = Text(Field(member, Kind(member) == "pair" ? "key" : "name")).Trim('"', '\'');
-                if (key.Replace("_", "").ToLowerInvariant() is "role" or "roles" or "admin" or "isadmin" or "permissions"
+                string normalized = key.Replace("_", "").ToLowerInvariant();
+                if (disclosure)
+                {
+                    if (normalized is "password" or "passwordhash" or "passwd" or "accesstoken" or "refreshtoken" or "sessiontoken" or "deluxetoken"
+                        or "totpsecret" or "mfasecret" or "twofactorsecret" or "recoverycode" or "recoverycodes" or "apikey" or "clientsecret" or "privatekey") yield return (model, key);
+                }
+                else if (normalized is "role" or "roles" or "admin" or "isadmin" or "permissions"
                     or "privileges" or "verified" or "emailverified" or "isactive" or "balance" or "credit" or "userid" or "ownerid" or "accountid" or "tenantid")
                     yield return (model, key);
             }

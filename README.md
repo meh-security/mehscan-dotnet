@@ -1,10 +1,10 @@
 # Mehscan for .NET 11
 
-Mehscan's C# CLI runs structural queries, declarative rule scans, and evidence scans for C#, Razor, Blazor, Web Forms, Ruby, C and C++. Each scan supports Git changes or a file list. The ast-grep matcher is managed C#. The AstGrep assembly owns C# parsing and matching. Its internal tree-sitter parser reads UTF-8 and produces the same node index that structural queries and rule sets search. The other language modes use native tree-sitter. The migration plan tracks the remaining work through release cutover. [Migration plan](MIGRATION.md)
+Mehscan’s .NET 11 CLI runs structural queries, declarative rules and evidence scans for C#, Razor, Blazor, Web Forms, JavaScript, TypeScript, TSX, Ruby, C and C++. Scans can target a directory, Git changes or a file list. The C# ast-grep matcher and its internal tree-sitter runtime parse C#, JavaScript, TypeScript and TSX directly from UTF-8. The remaining structural-query languages use native tree-sitter. [Port status and verification](MIGRATION.md)
 
 ## Build and run
 
-Install the .NET 11 SDK, CMake 3.20 or newer, and a host C toolchain. The first build restores managed packages from NuGet. CMake verifies and builds the native grammars alongside the Go grammar. The C# runtime, lexer and parser tables are checked in and build with the .NET SDK. Maintainers can run `python3 native/vendor/refresh.py` to regenerate the archives. It downloads individual C files and headers from the upstream commits in `native/vendor/packages.lock` and verifies each file before packaging it.
+Install the .NET 11 SDK, CMake 3.20 or newer, and a host C toolchain. The first build restores managed packages from NuGet. CMake verifies and builds the native grammars alongside the Go grammar. The managed runtime, external scanners, lexers and compressed parse tables are checked in and build with the .NET SDK. Maintainers can run `python3 native/vendor/refresh.py` to regenerate the archives. It downloads individual C files and headers from the upstream commits in `native/vendor/packages.lock` and verifies each file before packaging it.
 
 From the repository root, run
 
@@ -33,6 +33,12 @@ The `mehscan benchmark ROOT --manifest PATH --format json` command checks a v0.1
 Use `mehscan evaluate prepare ROOT --manifest PATH` to generate matched trials with source alone, source plus evidence, and source plus candidates. Use `evaluate review-prepare` for verdicts on individual review packets. Each command writes an offline JSON pack to stdout. Score a saved provider response with the same root and manifest using `evaluate score` or `evaluate review-score` and `--responses FILE`. Pack IDs bind responses to the supplied evidence. Pack preparation includes source text. As in v0.19.0, its default scan runs with secret detection disabled.
 
 For .NET, the v0.19.0 matched-source manifest accepts C# files. The verdict selector requires a review with a matching language, location and optional rule ID. Standalone template packets without a language field remain available through `investigate review-jobs` and `investigate review-bundles`.
+
+## Scanning JavaScript and TypeScript
+
+Run `mehscan scan ./app --format json` to get evidence, bounded security paths and per-file coverage. The scanner recognizes JavaScript, JSX, TypeScript, TSX and the CommonJS and ES module extensions. It also scans executable inline JavaScript in EJS templates. Use `mehscan investigate structural ./app --language tsx --pattern 'fetch($URL)'` to query a syntax pattern directly.
+
+The source analysis resolves ES imports, CommonJS bindings and local helpers. It includes browser HTML and navigation, request handling in Express, Fastify, NestJS and Next.js, serverless handlers, SQL, filesystem operations and authentication policy. The migration notes give the measured coverage against v0.19.0. [JavaScript and TypeScript verification](MIGRATION.md#javascript-and-typescript)
 
 ## Repository investigation
 

@@ -1,7 +1,7 @@
 namespace Mehscan;
 
 internal sealed record JavaScriptHelper(string Module, string Export, string Name, SourceMatch Definition, int Slot,
-    string Capability, string Role, string Cwe, string? ReturnedMember, bool Async);
+    string Capability, string Role, string Cwe, string? ReturnedMember, bool Async, SourceMatch? Primitive = null);
 
 internal sealed partial class JavaScriptDocument
 {
@@ -58,7 +58,7 @@ internal sealed partial class JavaScriptDocument
                 string parameter = Text(operand);
                 int slot = Array.IndexOf(names, parameter);
                 if (slot < 0 || Lookup(parameter, operand)?.Declaration != fn || writes.GetValueOrDefault(parameter)?.Any(i => Contains(fn, i)) == true) continue;
-                yield return new(module, export, name, definition, slot, sink.Value.Capability, role, sink.Value.CweCandidates![0], null, async);
+                yield return new(module, export, name, definition, slot, sink.Value.Capability, role, sink.Value.CweCandidates![0], null, async, sink.Value.Capability == "outbound_network_request" ? Capture(sink.Key.Node) : null);
             }
             int[] returns = BodyNodes(fn).Where(n => Kind(n) == "return_statement").ToArray();
             if (returns.Length != 1) continue;
@@ -122,6 +122,7 @@ internal sealed partial class JavaScriptDocument
                 List<string> tags = ["interprocedural", "parameter-to-sink", "maximum-depth-1", "helper-operand:" + h.Role, h.Capability == "database_query" ? "postgres-js-unsafe-query" : "bounded-helper"];
                 if (h.Capability is "process_execution" or "filesystem_read" or "filesystem_write" or "outbound_network_request")
                     tags.Add("review-admission:source-sink-required");
+                if (h.Primitive != null) tags.AddRange(["http", "network", "ssrf", "http-effect:observed-direct-parameter", "http-effect:reachability-and-controls-unproved"]);
                 if (h.Capability == "process_execution") tags.Add("process-invocation:executable-selection");
                 if (h.Capability == "deserialization") tags.AddRange(["loader-capability:structured-data", "deserialization-input:bytes-or-text"]);
                 if (h.Capability is "process_execution" or "dynamic_code_execution" or "redirect" or "outbound_network_request" && Literal(arg).State != "known")
@@ -130,6 +131,14 @@ internal sealed partial class JavaScriptDocument
                     new() { [h.Role] = Capture(arg), ["helper_definition"] = h.Definition }, [h.Cwe], [.. tags], "medium",
                     new("ast", "ast-grep 0.45.1 + bounded-parameter-sink-summary", 1), new(false, Reach(call), new("always"), null, runtime), symbol);
                 operandsBySite[keySite] = new() { [h.Role] = arg };
+                if (h.Primitive != null)
+                {
+                    var evidence = observations[keySite];
+                    evidence.Captures!["http_helper_definition"] = h.Definition;
+                    evidence.Captures["http_primitive_0_definition"] = h.Primitive;
+                    if (Scope(call) is int owner && owner > 0)
+                        observations[keySite] = evidence with { Context = evidence.Context with { OperandFacts = [new("outbound_operation", "query_structure", Location(owner), "local_callable_context", ["caller_authority", "branch_ordering", "operation_effects"])] } };
+                }
                 if (h.Capability == "database_query")
                     QueryComposition(keySite, arg, tags);
             }

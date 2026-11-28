@@ -36,6 +36,7 @@ internal sealed partial class JavaScriptDocument
                     .Replace("\\t", "\t").Replace("\\\"", "\"").Replace("\\'", "'").Replace("\\\\", "\\"))) : Unknown;
             case "property_identifier" or "identifier" or "shorthand_property_identifier":
                 string name = Text(n);
+                if (ambiguousLiterals.Contains(name)) return new("unknown", References: [name]);
                 if (Kind(n) == "property_identifier" && Lookup(name, n) is { Value: >= 0 } assigned && Contains(assigned.Value, n) &&
                     assigned.Value == tree[n].Parent && Member(assigned.Value) is { Length: > 0 } self)
                     return new("unknown", References: [name, self]);

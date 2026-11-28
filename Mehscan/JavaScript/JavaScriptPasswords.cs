@@ -14,7 +14,7 @@ internal sealed partial class JavaScriptDocument
             string observed = Member(Callee(n));
             var target = Resolve(observed, n);
             var args = Children(Field(n, "arguments")).ToArray();
-            if (args.Length == 0 || target.Name == null) continue;
+            if (args.Length == 0 || target.Name == null && observed != "hash") continue;
             string? algorithm = target.Name switch
             {
                 "bcrypt.hash" or "bcrypt.hashSync" or "bcryptjs.hash" or "bcryptjs.hashSync" => "bcrypt", "argon2.hash" => "argon2",
@@ -26,7 +26,7 @@ internal sealed partial class JavaScriptDocument
                 int input = Children(Field(update, "arguments")).FirstOrDefault(value);
                 return (new(QuotedRoute(args[0])?.ToLowerInvariant() ?? "unknown-fast-digest", "fast-digest", null, false), n, input, null);
             }
-            if (algorithm == null && observed == "hash" && Lookup(observed, n) == null)
+            if (algorithm == null && observed == "hash" && Lookup(observed, n)?.Target == null)
                 return (new("bcrypt", "unknown", null, false), n, args[0], new("bcrypt.hash", observed, "unqualified", "ambiguous"));
             if (algorithm == null) continue;
             int slot = algorithm switch { "bcrypt" => 1, "pbkdf2" => 2, _ => -1 };
@@ -40,7 +40,7 @@ internal sealed partial class JavaScriptDocument
                 "scrypt" when random => "recognized", "pbkdf2" when random && work >= 100000 => "recognized",
                 "scrypt" or "pbkdf2" when constant => "weak-parameters", "pbkdf2" when work < 100000 => "weak-parameters", _ => "unknown"
             };
-            return (new(algorithm, state, work, constant), n, args[0], new(target.Name, observed, target.Method!, target.Method == "fully_qualified" ? "exact" : "high"));
+            return (new(algorithm, state, work, constant), n, args[0], new(target.Name!, observed, target.Method!, target.Method == "fully_qualified" ? "exact" : "high"));
         }
         return null;
     }

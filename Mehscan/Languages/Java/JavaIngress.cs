@@ -1,0 +1,62 @@
+namespace Mehscan;
+
+internal sealed partial class JavaDocument
+{
+    private const string SpringWeb = "org.springframework.web.bind.annotation.";
+    private const string SpringSourceEngine = "mehscan java-spring-mvc-parameter-summary 1";
+    private const string SpringParameterRule = "java-spring-mvc-parameter-source";
+    private const string SpringMultipartRule = "java-spring-multipart-content-source";
+    private const string MultipartType = "org.springframework.web.multipart.MultipartFile";
+
+    private static readonly string[] Mapping = ["RequestMapping", "GetMapping", "PostMapping", "PutMapping", "DeleteMapping", "PatchMapping"];
+    private static readonly (string Annotation, string Role)[] BindingAnnotations =
+    [
+        ("RequestBody", "request_body"), ("RequestParam", "request_parameter"), ("PathVariable", "path_variable"),
+        ("RequestHeader", "request_header"), ("CookieValue", "request_cookie"), ("RequestPart", "multipart_part"),
+        ("ModelAttribute", "model_attribute")
+    ];
+
+    private bool AnnotationIs(int annotation, string canonical) =>
+        Kind(annotation) is "annotation" or "marker_annotation" && TypeMatches(FieldText(annotation, "name"), canonical, annotation);
+    private IEnumerable<int> Annotations(int declaration) =>
+        Named(Named(declaration).FirstOrDefault(n => Kind(n) == "modifiers", -1));
+
+    private bool IsSpringRoute(int annotation) => Mapping.Any(mapping => AnnotationIs(annotation, SpringWeb + mapping));
+    private bool IsSpringEndpoint(int method) => Annotations(method).Any(IsSpringRoute);
+    private IEnumerable<int> Parameters(int method) => Named(Field(method, "parameters")).Where(n => Kind(n) is "formal_parameter" or "spread_parameter");
+
+    private readonly Dictionary<int, InputBinding> parameterSources = [];
+    private sealed record InputBinding(JavaEvidence Evidence, PathStep[] Steps);
+
+    private void CollectIngress()
+    {
+        foreach (int call in operations)
+        {
+            string member = Operation(call);
+            if (member is not ("getParameter" or "getHeader" or "getPathInfo" or "getReader" or "getInputStream" or "getCookies") ||
+                !ServletReceiver(Receiver(call), "HttpServletRequest") || observations.ContainsKey(("java-http-request-data", call))) continue;
+            int[] args = Args(call);
+            if (member is "getParameter" or "getHeader" ? args.Length != 1 : args.Length != 0) continue;
+            Add(call, "java-http-request-data", "source", "http_request_data", args.Length == 0 ? [] : new() { ["name"] = args[0] },
+                ["CWE-20"], ["http", "request", "attacker-controlled", "servlet"], "medium", AstGrepEngine);
+        }
+        if (!imports.Any(import => import.StartsWith(SpringWeb, StringComparison.Ordinal)) &&
+            !wildcardImports.Contains(SpringWeb[..^1]) && !tree.Source.Contains((byte)'@')) return;
+        foreach (int method in methods)
+        {
+            if (!Valid(method) || !IsSpringEndpoint(method)) continue;
+            foreach (int parameter in Parameters(method))
+            {
+                int name = Field(parameter, "name"), type = Field(parameter, "type");
+                if (name < 0 || type < 0) continue;
+                var binding = BindingAnnotations.FirstOrDefault(b => Annotations(parameter).Any(n => AnnotationIs(n, SpringWeb + b.Annotation)));
+                if (binding.Role == null) continue;
+                bool multipart = binding.Role is "multipart_part" or "request_parameter" && TypeMatches(Text(type), MultipartType, parameter);
+                var observation = Add(name, multipart ? SpringMultipartRule : SpringParameterRule, "source", multipart ? "uploaded_file_content" : "http_request_data",
+                    new() { ["parameter"] = name, ["type"] = type }, [multipart ? "CWE-434" : "CWE-20"],
+                    ["http", "request", "attacker-controlled", "spring-mvc", "model-binding", binding.Role], "medium", SpringSourceEngine, evaluate: false);
+                if (observation != null) parameterSources[name] = new(observation, []);
+            }
+        }
+    }
+}

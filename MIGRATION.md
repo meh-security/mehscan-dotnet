@@ -1,6 +1,6 @@
 # Migration to C# on .NET 11
 
-The goal is to build, scan, resume existing reviews, and publish reports using the C# CLI and managed ast-grep matcher. The build uses the .NET SDK, CMake, and a C compiler. Ast-grep uses a managed tree-sitter runtime and external scanners for C# (tree-sitter-c-sharp 0.23.5), JavaScript and JSX (tree-sitter-javascript 0.25.0), TypeScript and TSX (tree-sitter-typescript 0.23.2), and HTML (tree-sitter-html 0.23.2). Other structural-query languages use the native tree-sitter runtime.
+The goal is to build, scan, resume existing reviews, and publish reports using the C# CLI and managed ast-grep matcher. The build uses the .NET SDK, CMake, and a C compiler. Ast-grep uses a managed tree-sitter runtime and external scanners for C# (tree-sitter-c-sharp 0.23.5), JavaScript and JSX (tree-sitter-javascript 0.25.0), TypeScript and TSX (tree-sitter-typescript 0.23.2), HTML (tree-sitter-html 0.23.2), and Java (tree-sitter-java 0.23.5). Other structural-query languages use the native tree-sitter runtime.
 
 The managed runtime under `AstGrep/Parsing/` comes from upstream revision `d34a61e763ffafa550a699750001f70d1dc9b261`. Its error costs, recovery ordering and missing-token states follow tree-sitter 0.26.12 to preserve scan behavior on incomplete files. The C# grammar lexer and compressed tables can be regenerated with `TreeSitter.Managed.Generator` 1.0.0 (`ts2cs`) on the PATH and `python3 AstGrep/Grammars/generate.py`. The external scanner in `AstGrep/Grammars/CSharpScanner.cs` implements the same grammar revision’s interpolation and raw-string tokens.
 
@@ -28,6 +28,14 @@ Across 69 v0.19.0 fixture directories, all 1,316 JavaScript-family evidence reco
 The .NET 11 Release build of `investigate review-jobs` matches all 509 JavaScript-family packets across the same 69 directories (259 path reviews and 250 observation reviews). The comparison includes captured source ranges, provenance, truncation, decision facts, open questions and investigation requests. All 40 directories limited to JavaScript-family inputs match the complete review job, including admission and coverage counts. The five Vue and imported-helper fixtures also match the complete job (31 packets across those fixtures, with some overlap with the 509).
 
 The managed review code follows lexical callers, imported helpers and component props into React, Solid and Vue output. Angular reviews follow explicit component and pipe registrations, inline and external templates, child inputs and Material dialog data. Browser reviews can link a literal fetch route to its registered handler.
+
+## Java
+
+Java structural queries and scans use the managed tree-sitter runtime and ast-grep matcher over the same UTF-8 syntax tree. All syntax rows matched the pinned native parser across 114 upstream Java fixture files, including inputs with parse errors.
+
+The scanner shares per-file import, type and lexical indexes across the Java passes. It resolves Servlet and Spring MVC inputs, unique controller-to-service handoffs, JDBC and persistence, filesystem and archive paths, HTTP clients and TLS, XML and deserialization, HTML output, cryptography and identity policy. The review inventory puts traced SQL and NoSQL inputs in Value, defers unresolved query operands to Comprehensive, and retains fixed SQL as evidence. Cross-file Spring paths include the controller call in the review packet.
+
+Across 39 v0.19.0 fixture directories, the port emitted 407 Java observations, 46 paths and 157 review packets. It reproduced 390 of 423 reference observations by rule and source range, 34 of 48 path IDs and 131 of 168 review IDs. The remaining differences include multi-step stored command provenance, some repository and identity controls, and review packet context. The 509 existing JavaScript and TypeScript fixture reviews matched the preceding .NET revision.
 
 ## Shared investigation and publication
 

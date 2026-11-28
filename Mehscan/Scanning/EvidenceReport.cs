@@ -20,6 +20,7 @@ internal sealed record EvidenceReport(string SchemaVersion, string Root, string[
 [JsonDerivedType(typeof(CallEvidence))]
 [JsonDerivedType(typeof(RubyEvidence))]
 [JsonDerivedType(typeof(JavaScriptEvidence))]
+[JsonDerivedType(typeof(JavaEvidence))]
 [JsonDerivedType(typeof(DotnetEvidence))]
 internal abstract record EvidenceItem;
 

@@ -25,6 +25,7 @@
     <InternalsVisibleTo Include="Mehscan.Core.Tests" />
     <InternalsVisibleTo Include="Mehscan.Dotnet.Tests" />
     <InternalsVisibleTo Include="Mehscan.JavaScript.Tests" />
+    <InternalsVisibleTo Include="Mehscan.Java.Tests" />
     <InternalsVisibleTo Include="Mehscan.Cpp.Tests" />
     <InternalsVisibleTo Include="Mehscan.Ruby.Tests" />
     <None Include="../LICENSE;../THIRD-PARTY-NOTICES.txt" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

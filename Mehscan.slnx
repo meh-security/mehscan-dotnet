@@ -6,6 +6,7 @@
     <Project Path="tests/Mehscan.Core.Tests/Mehscan.Core.Tests.csproj" />
     <Project Path="tests/Mehscan.Dotnet.Tests/Mehscan.Dotnet.Tests.csproj" />
     <Project Path="tests/Mehscan.JavaScript.Tests/Mehscan.JavaScript.Tests.csproj" />
+    <Project Path="tests/Mehscan.Java.Tests/Mehscan.Java.Tests.csproj" />
     <Project Path="tests/Mehscan.Cpp.Tests/Mehscan.Cpp.Tests.csproj" />
     <Project Path="tests/Mehscan.Ruby.Tests/Mehscan.Ruby.Tests.csproj" />
   </Folder>

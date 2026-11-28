@@ -12,6 +12,8 @@ internal static partial class ReviewBundles
                 return ["Do the supplied Mongo producer, Express render binding, template expression, and effective template configuration show that attacker-controlled stored content reaches an execution-capable HTML, attribute, URL, CSS, or script context? Apply Marked or another sanitizer only to values it actually wraps, and verify that its configured version protects the relevant context."];
             if (V(candidate, "capability") == "cryptographic_hash" && Words(candidate, "cwe_candidates").Contains("CWE-916"))
                 return ["Does the supplied DAO implementation persist this password value without a recognized password KDF such as Argon2, scrypt, PBKDF2 with adequate parameters, or bcrypt with an adequate cost? A commented example is not an executable transform."];
+            if (Words(candidate, "cwe_candidates").Contains("CWE-943") && V(candidate, "capability") == "database_query" && V(sink, "rule_id").StartsWith("java-", StringComparison.Ordinal))
+                return ["Does input control keys, operators, or raw query text in this Java driver call? Inspect the exact filter producer and any typed value slots or validation that constrain the filter."];
             if (Words(candidate, "cwe_candidates").Contains("CWE-943") && V(candidate, "capability") == "database_query")
                 return ["Does the supplied DAO implementation interpolate this request-derived value into MongoDB $where JavaScript, and is there an executable rejecting scalar/range validation before the predicate is constructed?"];
             if (V(sink, "rule_id") == "csharp-request-controlled-role-assignment")
@@ -127,7 +129,7 @@ internal static partial class ReviewBundles
             if (!Tagged(e, "review-origin:decision-critical")) return null;
             string? language = V(e, "rule_id").Split('-', 2)[0] switch
             {
-                "csharp" => "C#", "javascript" => "JavaScript", "typescript" => "TypeScript", "tsx" => "TSX", _ => null
+                "csharp" => "C#", "java" => "Java", "javascript" => "JavaScript", "typescript" => "TypeScript", "tsx" => "TSX", _ => null
             };
             if (language == null || V(e, "kind") != "sink" && !(V(e, "kind") == "sensitive_operation" &&
                 V(e, "capability") == "database_query" && Words(e, "cwe_candidates").Contains("CWE-943"))) return null;

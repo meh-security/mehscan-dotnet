@@ -11,6 +11,7 @@ internal static class LanguageScan
     private static readonly Pass[] Passes = [
         new([Language.C, Language.Cpp], [], NativeEvidence.Scan, NativeEvidence.RuleIds),
         new([Language.Javascript, Language.Typescript, Language.Tsx], [EjsScripts.Extension, VueSfc.Extension], JavaScriptAnalysis.Scan),
+        new([Language.Java], [], JavaScanner.Scan),
         new([Language.Csharp], [], CsharpScanner.Scan),
         new([Language.Ruby], [], RubyScanner.Scan),
         new([], TemplateScanner.Extensions, TemplateScanner.Scan),

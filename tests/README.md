@@ -16,6 +16,7 @@ The solution uses xUnit v3 on Microsoft.Testing.Platform. The coverage command w
 | `Mehscan.Core.Tests` | Source ranges, repository discovery, deterministic mixed-language scans, change scopes and fingerprints, candidate identity, review pagination, saved requests and response validation |
 | `Mehscan.Dotnet.Tests` | ASP.NET request binding, WCF signatures, API ownership, SQL parameters, process arguments, C# recovery, Razor, Blazor and Web Forms |
 | `Mehscan.JavaScript.Tests` | Express paths, TypeScript aliases and workspace exports, scoped output, React callers, Angular templates, Vue and EJS offsets |
+| `Mehscan.Java.Tests` | Managed AST matches, Servlet and JDBC paths, Spring handoffs and security policies, archive containment, XML controls, and review admission |
 | `Mehscan.Cpp.Tests` | Native call navigation, local buffer evidence, preprocessor availability and reachability |
 | `Mehscan.Ruby.Tests` | Cross-file Rails ancestry, Ruby library and call-shape recognition, unreadable source and syntax errors |
 

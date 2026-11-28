@@ -1,0 +1,28 @@
+using System.Text.Json.Nodes;
+
+namespace Mehscan;
+
+internal static partial class ReviewBundles
+{
+    private sealed partial class JobRenderer
+    {
+        private readonly record struct ObservationFacts(bool Truncated, bool FrontendTruncated);
+
+        private ObservationFacts AddObservationLanguageFacts(List<JsonObject> facts, JsonObject anchor, JsonObject[] items)
+        {
+            var file = input.Files[EvidencePath(anchor)];
+            if (JavaScriptAnalysis.Supports(file.Language) || VueSfc.Supports(file.Relative) || EjsScripts.Supports(file.Relative))
+                return JavaScriptObservationFacts(facts, anchor, items);
+            if (file.Language == AstGrep.Language.Csharp || TemplateScanner.Supports(file.Relative))
+                return DotnetObservationFacts(facts, anchor, items);
+            return default;
+        }
+
+        private bool AddPathLanguageFacts(List<JsonObject> facts, JsonObject source, JsonObject sink, JsonNode candidateSink, JsonObject[] steps)
+        {
+            var language = input.Files[EvidencePath(sink)].Language;
+            if (JavaScriptAnalysis.Supports(language)) return JavaScriptPathFacts(facts, source, sink, steps);
+            return language == AstGrep.Language.Csharp && DotnetPathFacts(facts, source, sink, candidateSink, steps);
+        }
+    }
+}

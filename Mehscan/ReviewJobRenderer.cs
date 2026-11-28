@@ -170,22 +170,7 @@ internal static partial class ReviewBundles
                 facts.Add(SourceFact(role, symbol, step["location"]!, Start(step), End(step), Str(step["evidence_id"]), "mehscan bounded path-review source 1", ref cut));
             }
             bool auxiliary = AddFrameworks(facts, steps.Select(EvidencePath).ToHashSet());
-            if (input.Files[EvidencePath(sink)].Language == AstGrep.Language.Csharp)
-            {
-                if (sinkRule == "csharp-request-controlled-role-assignment") auxiliary |= csharpNames.Value.PrivilegeAssignment(facts, c["sink"]!);
-                auxiliary |= csharpNames.Value.Enrich(facts, [source, sink], steps);
-                if (sinkRule == "csharp-request-controlled-role-assignment")
-                    facts.RemoveAll(f => V(f, "role") == "reference_use_context" || V(f, "role") == "helper_definition_context" && V(f, "symbol") != CaptureText(source, "type"));
-            }
-            else if (JavaScriptAnalysis.Supports(input.Files[EvidencePath(sink)].Language))
-            {
-                auxiliary |= AddLocalControls(facts, sink, [sink]);
-                auxiliary |= AddCallerExamples(facts, sink);
-                auxiliary |= AddMemberFacts(facts, steps, 6);
-                auxiliary |= javaScriptNames.Value.Enrich(facts, [source, sink], steps);
-                AddBrowserEndpointFacts(facts);
-                auxiliary |= AddAngularFacts(facts, steps.Select(EvidencePath), sink, 8, [source, sink]);
-            }
+            auxiliary |= AddPathLanguageFacts(facts, source, sink, c["sink"]!, steps);
             auxiliary |= AddAuthorizations(facts, steps);
             var established = new List<string> { $"The deterministic engine admitted a bounded relationship from source rule {sourceRule} to sink rule {sinkRule}.",
                 $"The source is at {EvidencePath(c["source"]!)}:{Start(c["source"]!)} and the sink is at {EvidencePath(c["sink"]!)}:{Start(c["sink"]!)}.", $"The bounded path state is {DebugLabel(V(c, "state"))}." };

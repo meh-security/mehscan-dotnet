@@ -34,6 +34,15 @@ Use `mehscan evaluate prepare ROOT --manifest PATH` to generate matched trials w
 
 For .NET, the v0.19.0 matched-source manifest accepts C# files. The verdict selector requires a review with a matching language, location and optional rule ID. Standalone template packets without a language field remain available through `investigate review-jobs` and `investigate review-bundles`.
 
+## Adding a language
+
+The scanner discovers files and plans the changed-file scope once. It groups selected files by language, calls each registered evidence pass once per batch, then combines coverage, evidence, paths and diagnostics in report order. A pass owns its parser choice, rule compilation, project indexes and worker loops. [Scan entry point](Mehscan/Scanning/Scanner.cs) · [Pass registry](Mehscan/Scanning/LanguageScan.cs)
+
+1. Put the analyzer under `Mehscan/Languages/<family>/`. Register its grammar IDs and any embedded-template extensions in the pass registry. For a new source extension, also map it to its grammar in repository discovery. [File recognition](Mehscan/Repository.cs)
+2. Implement `LanguageEvidence Scan(SourceFile[] files, ScanContext context)`. Return one coverage row per selected file, including unreadable files and parse failures. The result carries the active rule IDs and optional diagnostics. A typed `FileEvidence<T>` keeps the analyzer’s evidence and path lists available for project-wide linking. A new evidence record also needs registration on the serialized `EvidenceItem` base type. [Result contract](Mehscan/Scanning/LanguageEvidence.cs) · [Wire types](Mehscan/Scanning/EvidenceReport.cs)
+3. Use `context.Workers` for file-level parallelism. For cross-file rules, build the project index before collecting results. On an impact scan, `context.Discovered` supplies surrounding files for resolution and the input batch defines which files to report. The Ruby pass shows a small two-stage implementation. [Scan context](Mehscan/Scanning/ScanContext.cs) · [Ruby scanner](Mehscan/Languages/Ruby/RubyScanner.cs)
+4. If review packets need language-specific source context, keep the implementation under the family’s `Review/` directory and connect it through the review dispatcher. Embedded-language readers live under `Templates/`. [Review dispatch](Mehscan/Review/Context/LanguageReviewContext.cs) · [JavaScript review context](Mehscan/Languages/JavaScript/Review/JavaScriptReviewContext.cs)
+
 ## Scanning JavaScript and TypeScript
 
 Run `mehscan scan ./app --format json` to get evidence, bounded security paths and per-file coverage. The scanner recognizes JavaScript, JSX, TypeScript, TSX and the CommonJS and ES module extensions. It scans executable inline JavaScript in EJS templates and inspects scripts, template directives and DOM refs in Vue single-file components. Embedded evidence points to the original file. Use `mehscan investigate structural ./app --language tsx --pattern 'fetch($URL)'` to query a syntax pattern directly.

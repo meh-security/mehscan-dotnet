@@ -19,24 +19,8 @@ internal static partial class ReviewBundles
                 facts.Add(SourceFact("generated_route_registration_context", symbol, anchor["location"]!, items.Min(Start) - 192, items.Max(End) + 12,
                     null, "bounded generated route and preceding registration scope 1", ref cut, margin: 0));
             bool auxiliary = AddFrameworks(facts, [path]);
-            auxiliary |= AddVueDomFacts(facts, anchor);
-            bool frontendTruncated = AddFrontendFacts(facts, anchor, ref auxiliary);
-            auxiliary |= frontendTruncated;
-            auxiliary |= input.Files[path].Language == AstGrep.Language.Csharp && csharpNames.Value.Enrich(facts, items, null);
-            if (JavaScriptAnalysis.Supports(input.Files[path].Language))
-            {
-                auxiliary |= AddLocalControls(facts, anchor, items);
-                auxiliary |= AddCallerExamples(facts, anchor);
-                if (V(anchor, "capability") != "resource_access") auxiliary |= AddMemberFacts(facts, [anchor], 4);
-                var operation = ResourceOperation(anchor);
-                if (operation != null && FrontendDocument(input.Files[path]) is {} resourceFile) auxiliary |= resourceFile.LocalFacts(operation, facts, 4);
-                string? window = sources[path].Slice(Math.Max(1, items.Min(Start) - context), items.Max(End) + context, out _).Text;
-                auxiliary |= javaScriptNames.Value.Enrich(facts, items, null, window, operation != null);
-                AddBrowserEndpointFacts(facts);
-                auxiliary |= AddAngularFacts(facts, [path], anchor, 6);
-            }
-            if (V(anchor, "rule_id") == "csharp-razor-html-raw-output" && anchor["captures"]?["html"] != null)
-                auxiliary |= storedModel.Value.AddFacts(anchor, System.Text.Encoding.UTF8.GetString(sources[path].Bytes), facts);
+            var languageFacts = AddObservationLanguageFacts(facts, anchor, items);
+            auxiliary |= languageFacts.Truncated;
             auxiliary |= items.Length > 100;
             items = [anchor, .. items.Where(e => e != anchor).Take(99)];
 
@@ -171,7 +155,7 @@ internal static partial class ReviewBundles
             if (facts.Any(f => V(f, "role") == "frontend_prop_caller_context"))
             {
                 established.Add("The packet locates JSX callers of the raw-output component and their explicit prop expressions. This is bounded syntax navigation, not proof of attacker control, reaching values, sanitization or caller completeness.");
-                if (frontendTruncated) missing.Add("The JSX caller sample is partial: omitted callers, spread/duplicate props, or parser error regions may remain. Inspect the listed caller's effective prop value and remaining component references before generalizing a caller-specific conclusion.");
+                if (languageFacts.FrontendTruncated) missing.Add("The JSX caller sample is partial: omitted callers, spread/duplicate props, or parser error regions may remain. Inspect the listed caller's effective prop value and remaining component references before generalizing a caller-specific conclusion.");
             }
             string? lookup = missing.SelectMany(q => q.Split('`').Where((_, i) => i % 2 == 1)).FirstOrDefault(Identifier) ??
                 items.SelectMany(e => (e["captures"] as JsonObject ?? []).Select(p => V(p.Value!, "text").Trim().TrimStart('@', '$'))).FirstOrDefault(Identifier);

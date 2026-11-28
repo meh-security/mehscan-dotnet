@@ -34,6 +34,17 @@ Keep the native syntax library beside the executable. The CMake build targets th
 
 Provenance inspects up to 8 KiB per source header and 2 MiB per package manifest or source map. It resolves references against discovered repository files. Package scripts are read as text. Advisory matching uses the supplied database snapshot and leaves runtime applicability for review.
 
+## Building reviews from source
+
+```sh
+mehscan investigate review-jobs ./app --limit 20 --offset 0
+mehscan investigate review-tasks ./app --context-lines 4
+mehscan investigate review-bundles ./app --output ./review-run
+mehscan investigate review-bundles ./app --inventory ./inventory --review-ids "$review_id" --output ./chunk
+```
+
+The first two commands emit a page of reviews or individual reviewer tasks. Bundle generation writes a manifest, request files, a source binding and a response directory. Use `--max-reviews` and `--max-bytes` to bound each request. For a full run, `--max-total-reviews` reserves capacity across capability families and records deferred IDs. A selected run inherits its inventory's repository identity, source scope and material policy. It checks the source fingerprint before publishing. Pass `--ledger` with a selection to catch IDs that already have finalized decisions.
+
 ## Working with saved reviews
 
 The CLI can open inventories, ledgers and review requests produced by v0.19.0.

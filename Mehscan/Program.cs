@@ -50,6 +50,9 @@ internal static class Program
         mehscan investigate review-facts [ROOT] --inventory DIR (--notes INPUT --output FILE | --facts FILE) [--contract KEY]
         mehscan investigate review-inventory [ROOT] --output DIR [--changed-from REF | --files-from FILE] [--diff-mode files|impact|full]
         mehscan investigate review-inventory [ROOT] --continue-from DIR --marker-page N --output DIR
+        mehscan investigate review-bundles [ROOT] --output DIR [--max-bytes N] [--max-reviews N] [--max-total-reviews N]
+        mehscan investigate review-jobs|review-tasks [ROOT] [--context-lines N] [--limit N] [--offset N]
+                         [--include-review-material true|false] [--repository-key KEY] [--source-repository-key KEY]
         mehscan investigate review-ledger --inventory DIR --history RUN_ROOT[,RUN_ROOT] --output FILE
         mehscan investigate review-inventory-list --inventory DIR [--ledger FILE] [--selection all|value|deferred|comprehensive|excluded]
                          [--capability NAME] [--cwe CWE] [--path-prefix PATH] [--contract KEY] [--operand-kind KIND]
@@ -116,6 +119,8 @@ internal static class Program
             "project-prepare" => ["--config", "--output", "--stream", "--base", "--artifact", "--pull", "--memory-mode"],
             "project-bind" => ["--source-root", "--inventory", "--stream", "--store", "--memory-store", "--memory-mode"],
             "project-resolve" => ["--project-run"],
+            "review-bundles" => ["--context-lines", "--max-bytes", "--max-reviews", "--max-total-reviews", "--output", "--inventory", "--review-ids", "--ledger", "--include-review-material", "--repository-key", "--source-repository-key", "--scope-label", "--project", "--revision"],
+            "review-jobs" or "review-tasks" => ["--context-lines", "--limit", "--offset", "--include-review-material", "--repository-key", "--source-repository-key"],
             "review-ledger" => ["--inventory", "--history", "--output"],
             "review-inventory-list" => ["--inventory", "--ledger", "--selection", "--capability", "--cwe", "--path-prefix",
                 "--contract", "--operand-kind", "--group-by", "--offset", "--limit"],
@@ -188,6 +193,21 @@ internal static class Program
             }
             string[] ids = (options.GetValueOrDefault("--review-ids") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
             Write(ReviewBundles.SourcePlan(root, Required("--inventory"), ids, ReviewFlag("--include-supporting-source")), OutputContext.Default.JsonObject);
+            return;
+        }
+        int Setting(string flag, int fallback) => !options.TryGetValue(flag, out var value) ? fallback :
+                int.TryParse(value, System.Globalization.NumberStyles.None, null, out int result) ? result : throw new ArgumentException($"Expected a nonnegative integer for {flag}");
+        if (command == "review-bundles")
+        {
+            Write(ReviewBundles.BuildRun(root, Required("--output"), Setting("--context-lines", 8), ReviewFlag("--include-review-material"),
+                Setting("--max-bytes", 512 * 1024), Setting("--max-reviews", 20), options.ContainsKey("--max-total-reviews") ? Number("--max-total-reviews") : null, options), OutputContext.Default.JsonObject);
+            return;
+        }
+        if (command is "review-jobs" or "review-tasks")
+        {
+            Write(ReviewBundles.BuildJobs(root, Setting("--limit", 100), Setting("--offset", 0), Setting("--context-lines", 8),
+                ReviewFlag("--include-review-material"), options.GetValueOrDefault("--repository-key"), options.GetValueOrDefault("--source-repository-key"),
+                command == "review-tasks"), OutputContext.Default.JsonObject);
             return;
         }
         if (command == "review-facts")

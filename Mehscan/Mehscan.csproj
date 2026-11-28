@@ -16,6 +16,7 @@
     <EmbeddedResource Include="../rules/relations/security-paths.yml" LogicalName="security-paths.yml" />
     <EmbeddedResource Include="Contracts/memory-*.sql" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="Contracts/triage-contract.json" LogicalName="triage-contract.json" />
+    <EmbeddedResource Include="Contracts/review-questions.json" LogicalName="review-questions.json" />
     <EmbeddedResource Include="Contracts/review-response.schema.json" LogicalName="review-response.schema.json" />
     <EmbeddedResource Include="Contracts/finding-report.schema.json" LogicalName="finding-report.schema.json" />
     <EmbeddedResource Include="Contracts/review-inventory.schema.json" LogicalName="review-inventory.schema.json" />

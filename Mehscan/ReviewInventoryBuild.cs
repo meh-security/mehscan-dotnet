@@ -17,10 +17,10 @@ internal static partial class ReviewBundles
         return new() { ["overview"] = Path.Combine(output, "overview.json"), ["inventory"] = Path.Combine(output, "inventory.json"), ["review_count"] = cache["entries"]!.AsArray().Count };
     }
 
-    private static JsonObject InitialInventory(string root, bool material, ChangeRequest? changes, string? key, string? sourceKey, out TimeSpan scanTime)
+    private static JsonObject InitialInventory(string root, bool material, ChangeRequest? changes, string? key, string? sourceKey, out TimeSpan scanTime, ReviewJobInputs? job = null)
     {
         var repository = new Repository(root);
-        if (key == null && sourceKey == null && changes == null && Directory.Exists(root))
+        if (job == null && key == null && sourceKey == null && changes == null && Directory.Exists(root))
         {
             bool git = false;
             for (var dir = new DirectoryInfo(root); dir != null; dir = dir.Parent)
@@ -36,7 +36,7 @@ internal static partial class ReviewBundles
         var catalog = SourceCatalog(root, files.Values, key, sourceKey, out var fingerprint);
         var cache = new JsonObject { ["identity_catalog"] = catalog, ["schema_version"] = "38", ["portable_input_fingerprint"] = true,
             ["source_fingerprint"] = fingerprint, ["include_review_material"] = material, ["scan"] = scan };
-        BuildReviewEntries(files, scan, catalog, cache, material);
+        BuildReviewEntries(files, scan, catalog, cache, material, job);
         return FindingContract.ReadInventory(JsonSerializer.SerializeToElement(cache, OutputContext.Default.JsonObject));
     }
 
@@ -44,13 +44,19 @@ internal static partial class ReviewBundles
     private static string GroupSymbol(JsonNode e) => Str(e["enclosing_symbol"]) ?? $"line-{e["location"]!["start"]!["line"]}-{e["location"]!["start"]!["column"]}";
     private static bool ReviewBoundary(JsonObject e) => Str(e["kind"]) is "sink" or "sensitive_operation" or "security_configuration" && Words(e,"cwe_candidates").Any();
 
-    private static void BuildReviewEntries(Dictionary<string, SourceFile> files, JsonObject scan, JsonObject catalog, JsonObject inventory, bool material)
+    private static void BuildReviewEntries(Dictionary<string, SourceFile> files, JsonObject scan, JsonObject catalog, JsonObject inventory, bool material, ReviewJobInputs? job = null, int markerPage = 0)
     {
         var order = ChangedSnapshot.PathOrder;
         var observations = Objects(scan["evidence"]).ToArray();
         var byId = observations.ToDictionary(e => Str(e["id"])!);
         var groups = observations.Where(e => Str(e["kind"]) != "secret").ToLookup(e => (EvidencePath(e), GroupSymbol(e)));
         var candidates = Objects(ScanCandidates.Build(scan)["candidates"]).ToArray();
+        if (job != null)
+        {
+            job.Files = files;
+            job.Evidence = byId;
+            job.Recognized = candidates.Length;
+        }
         var pathSinks = candidates.ToLookup(e => EvidencePath(e["sink"]!));
         var allUsed = new HashSet<string>();
         var pathOwned = new HashSet<string>();
@@ -69,10 +75,15 @@ internal static partial class ReviewBundles
             var used = Objects(candidate["protections"]).Select(p => Str(p["id"])!).Append(sink).Append(producer).ToArray();
             allUsed.UnionWith(used);
             var anchor = byId[sink];
-            if ((!material && IsReviewMaterial(EvidencePath(anchor))) || OnlyInventory(anchor, true, connected.Contains(sink), Source) || ClosedOperand(anchor) != null ||
-                QueryOnlyRedirect(candidate, byId[producer], anchor, files)) continue;
+            if ((!material && IsReviewMaterial(EvidencePath(anchor))) || OnlyInventory(anchor, true, connected.Contains(sink), Source) || ClosedOperand(anchor) != null)
+            {
+                if (job != null) job.Excluded++;
+                continue;
+            }
+            if (QueryOnlyRedirect(candidate, byId[producer], anchor, files)) continue;
             pathOwned.UnionWith(used);
             string id = "review-" + Str(candidate["id"])![5..];
+            if (job != null) job.Paths.Add(id, candidate);
             subjects[id] = PathSubject(catalog, candidate, Index);
             var entry = InventoryEntry(anchor, id, "path", Str(candidate["state"])!, Str(anchor["enclosing_symbol"]));
             entry["cwe_candidates"] = Copy(candidate["cwe_candidates"]);
@@ -102,11 +113,21 @@ internal static partial class ReviewBundles
                 else if (suppressed) disposition = "safely_suppressed";
                 else if (Words(anchor, "tags").Contains("review-admission:source-sink-required")) disposition = "inventory_only";
                 else { disposition = "observation_admitted"; remaining.Add((anchor, sink ? source ? 0 : 2 : 1)); }
+                if (job != null && standalone && !onlyInventory)
+                {
+                    job.Recognized++;
+                    if (!material && IsReviewMaterial(EvidencePath(anchor))) job.Excluded++;
+                }
                 dispositions[id] = disposition;
             }
         }
 
-        var (markers, accounting) = MutationPage(files.Values, scan, 0, material);
+        var (markers, accounting) = MutationPage(files.Values, scan, markerPage, material);
+        if (job != null)
+        {
+            foreach (var marker in markers) job.Evidence.Add(Str(marker["id"])!, marker);
+            job.Recognized += markers.Count + (int)accounting["previously_admitted"]! + (int)accounting["budget_deferred"]!;
+        }
         remaining.AddRange(markers.Select(e => (e, 1)));
         foreach (var (anchor, priority) in remaining.OrderBy(x => IsReviewMaterial(EvidencePath(x.Anchor))).ThenBy(x => x.Priority)
             .ThenBy(x => EvidencePath(x.Anchor), order).ThenBy(x => GroupSymbol(x.Anchor), order))

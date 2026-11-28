@@ -123,6 +123,25 @@ internal sealed class SourceText
     public SourceMatch Match(int start, int end, bool boundText = true) =>
         new(Preview(start, end, boundText), Locate(start, end));
 
+    internal Location ReviewWindow(int first, int last, Location anchor, out bool truncated)
+    {
+        int lines = Math.Max(1, starts.Count - (starts.Count > 1 && starts[^1] == Bytes.Length ? 1 : 0));
+        int endLine = Math.Min(last, lines);
+        if (first < 1 || endLine < first) throw new InvalidDataException($"Review anchor is outside {path}");
+        truncated = endLine - first + 1 > 400;
+        if (truncated) first = Math.Clamp(anchor.Start.Line - 200, first, endLine - 399);
+        endLine = Math.Min(endLine, first + 399);
+        int start = starts[first - 1], end = endLine < starts.Count ? starts[endLine] : Bytes.Length;
+        if (end - start <= 4096) return Locate(start, end);
+        truncated = true;
+        int left = Math.Clamp(anchor.Start.ByteOffset, start, end), right = Math.Clamp(anchor.End.ByteOffset, left, end);
+        int begin = Math.Clamp(left - Math.Max(0, (4096 - (right - left)) / 2), start, end - 4096);
+        int finish = begin + 4096;
+        while (begin < finish && (Bytes[begin] & 0xc0) == 0x80) begin++;
+        while (finish < Bytes.Length && (Bytes[finish] & 0xc0) == 0x80) finish--;
+        return Locate(begin, finish);
+    }
+
     public SourceMatch Slice(int first, int last, out bool truncated)
     {
         int lines = starts.Count - (Bytes.Length > 0 && starts[^1] == Bytes.Length ? 1 : 0);

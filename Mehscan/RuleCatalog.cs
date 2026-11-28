@@ -8,6 +8,8 @@ internal sealed record RuleSymbol(string Canonical, Dictionary<string, int> Capt
 internal sealed record RuleDefinition(string Id, string Kind, string Capability, string Confidence, int Version, string[] Cwe, string[] Tags, RuleSymbol[] Symbols);
 internal sealed record RulePattern(RuleDefinition Definition, Pattern Pattern, Dictionary<string, string> Captures);
 
+internal sealed record RuleGuidance(string Title, string Note, string[] Investigate, string[] Verify, string[] Exclude);
+
 internal static class RuleCatalog
 {
     private static string[] Values(YamlMappingNode rule, string name) =>
@@ -16,6 +18,13 @@ internal static class RuleCatalog
     internal static readonly Lazy<Dictionary<string, (Language Language, string[] Cwes, string[] Guidance)>> Metadata = new(() =>
         ReadRules(null).ToDictionary(rule => rule["id"].ToString(), rule =>
             (Enum.Parse<Language>(rule["language"].ToString(), true), Values(rule, "cwe"), rule.Children.TryGetValue("ai", out var ai) ? Values((YamlMappingNode)ai, "investigate") : []), StringComparer.Ordinal));
+
+    internal static readonly Lazy<Dictionary<string, RuleGuidance>> ReviewGuides = new(() =>
+        ReadRules(null).ToDictionary(r => r["id"].ToString(), r =>
+        {
+            var ai = (YamlMappingNode)r["ai"];
+            return new RuleGuidance(r["title"].ToString(), r["provenance"]["note"].ToString(), Values(ai, "investigate"), Values(ai, "verify"), Values(ai, "exclude"));
+        }, StringComparer.Ordinal));
 
     // The relation catalog describes which source capabilities are eligible for each sink.
     internal static readonly Lazy<Dictionary<string, HashSet<string>>> RelationSources = new(() =>

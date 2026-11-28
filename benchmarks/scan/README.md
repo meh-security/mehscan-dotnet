@@ -1,6 +1,6 @@
 # .NET 11 and Rust scan performance
 
-Both Linux x64 executables ran the built-in semantic scan with JSON output. All six workload and worker-count combinations produced equal parsed JSON, including coverage, evidence and security paths.
+The Linux x64 tests compared Rust v0.19.0 with two .NET 11 builds, Native AOT and framework-dependent Release. Every workload and worker count produced equal parsed JSON across implementations, including coverage, evidence and security paths.
 
 ## Native AOT results
 

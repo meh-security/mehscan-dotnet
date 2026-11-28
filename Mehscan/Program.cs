@@ -15,6 +15,7 @@ internal static class Program
         mehscan report --close-receipt FILE [--format json|sarif|markdown|json-sarif] [--output FILE]
                        [--scope-label TEXT] [--project NAME] [--revision REF] [--sarif-category CATEGORY] [--sarif-run-id ID]
 
+        mehscan benchmark [ROOT] [--manifest PATH] [--include-optional] [--format text|json]
         mehscan scan [ROOT] [--format text|matches|matches-text|evidence|json|candidates|sarif-candidates] [--include-tests] [--jobs N] [--timings]
                      [--changed-from REV | --files-from FILE] [--diff-mode full|impact|files]
                      [--target REV] [--merge-base]
@@ -104,6 +105,7 @@ internal static class Program
                 Console.WriteLine(Help);
             else if (args is ["version" or "--version" or "-V"])
                 Console.WriteLine("mehscan 0.19.0 (C# port)");
+            else if (args[0] == "benchmark") ScanBenchmark.Run(args.AsSpan(1));
             else if (args[0] == "report" && !args.Skip(1).Any(a => a is "--help" or "-h")) Reporting.ClosedReport.Export(args.AsSpan(1));
             else if (args[0] == "report") Console.WriteLine(Help);
             else Run(args);

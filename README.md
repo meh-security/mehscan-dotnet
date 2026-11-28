@@ -28,6 +28,8 @@ Use `scan --timings` to write a JSON profile to standard error. It records sourc
 
 Linux x64 benchmarks compare the framework-dependent Release build, Native AOT and the Rust v0.19.0 release on small Razor, combined .NET fixtures and the scanner’s own source. The results include startup time, memory use and full report equality checks. [Scan performance comparison](benchmarks/scan/README.md)
 
+The `mehscan benchmark ROOT --manifest PATH --format json` command checks a v0.19.0 SAST benchmark manifest against local source. Each fixture runs twice to check deterministic evidence, paths and coverage. Add `--include-optional` to measure optional corpora against their file counts and source-line expectations. Manifests and fixtures must resolve beneath the workspace root.
+
 ## Repository investigation
 
 | Command | Result |

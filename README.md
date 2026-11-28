@@ -1,6 +1,6 @@
 # Mehscan for .NET 11
 
-Mehscan's C# CLI runs structural queries, declarative rule scans, and evidence scans for Ruby, C and C++. Each scan supports Git changes or a file list. The ast-grep matcher is managed C#. Tree-sitter and its generated grammars are C. The migration plan tracks the remaining work through release cutover. [Migration plan](MIGRATION.md)
+Mehscan's C# CLI runs structural queries, declarative rule scans, and evidence scans for C#, Razor, Blazor, Web Forms, Ruby, C and C++. Each scan supports Git changes or a file list. The ast-grep matcher is managed C#. Tree-sitter and its generated grammars are C. The migration plan tracks the remaining work through release cutover. [Migration plan](MIGRATION.md)
 
 ## Build and run
 
@@ -65,6 +65,22 @@ mehscan report --close-receipt close-receipt.json --format json-sarif --sarif-ca
 
 The default JSON export includes decision records for all verdicts. Markdown puts unresolved checks first and retains separate locations for findings with a shared remediation. SARIF 2.1.0 exports the confirmed findings and preserves their fingerprints and source paths. Use `--scope-label`, `--project` and `--revision` to replace the corresponding handoff labels.
 
+## C# and ASP.NET analysis
+
+Use `investigate structural` and `investigate outline` on `.cs` files. The managed ast-grep matcher uses the checked-in C# tree-sitter grammar. The shipped C# catalog has 40 rules with 169 pattern alternatives. Use `scan --format matches` for their raw matches.
+
+```sh
+mehscan investigate structural . --language csharp --pattern 'app.MapGet($ROUTE, $HANDLER)'
+mehscan investigate outline . --path Controllers/OrdersController.cs
+mehscan scan . --format evidence
+```
+
+The evidence scan identifies HTTP input parameters on controller actions and minimal API handlers, and RPC input parameters on gRPC, SignalR and WCF methods. It records the parameter name, declared type when present, binding, and source range. WCF implementations must match the signature of a unique service contract. Framework context, stream writers and service-injected arguments are excluded according to the binding rules.
+
+For `.cshtml` and `.razor`, the built-in markup scan locates `Html.Raw` and directly rendered Blazor `MarkupString` expressions. It distinguishes HTML text, attribute, URL and JavaScript contexts and links recognized encoding controls to their output. For `.aspx` and `.ascx`, it records request-validation settings, inline output, encoding and direct request-to-output paths. Template locations preserve the reference format's UTF-8 byte columns. These passes read the checked-in files directly.
+
+C# evidence currently covers HTTP and RPC parameter rules. The other C# semantic and data-flow passes are tracked in the migration plan. A report's `implemented_rules` lists what ran for the selected languages.
+
 ## Ruby evidence and direct Rails paths
 
 Run `mehscan scan . --format evidence` on a Ruby project. The scanner parses each selected Ruby file once and indexes class declarations, ancestors and method overrides before binding operations. It reads the application source directly.
@@ -77,7 +93,7 @@ Run `mehscan scan . --format evidence` on a Ruby project. The scanner parses eac
 
 When a controller action passes a recognized request parameter directly to an operation, `security_paths` links the exact source and sink evidence IDs. Each path records both source ranges and the uncertainty around runtime method dispatch. A local `params` binding, a method override, or ambiguous framework ancestry prevents that link. Library observations that require a load carry its source range.
 
-Reports whose selected scope includes Ruby use `mehscan.source-evidence/v1`. They combine Ruby and C/C++ records in the `evidence` array and include `security_paths`, which can be empty. Other selections keep the existing `mehscan.native-call-evidence/v1` format. Check the report's `schema_version` when consuming mixed repositories. Each file's coverage count reflects the observations returned after change filtering.
+Reports whose selected scope includes Ruby, C# or an ASP.NET template use `mehscan.source-evidence/v1`. They combine the selected language records in the `evidence` array and include `security_paths`, which can be empty. Other selections keep the existing `mehscan.native-call-evidence/v1` format. Check the report's `schema_version` when consuming mixed repositories. Each file's coverage count reflects the observations returned after change filtering.
 
 ## C and C++ call evidence
 

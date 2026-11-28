@@ -40,6 +40,26 @@ public sealed class SyntaxTree
         return name;
     }
 
+    public int Field(int node, string name)
+    {
+        if (node >= 0)
+            for (int i = node + 1; i < nodes[node].Next; i = nodes[i].Next)
+                if (FieldName(i) == name) return i;
+        return -1;
+    }
+
+    public IEnumerable<int> Children(int node)
+    {
+        if (node < 0) yield break;
+        for (int i = node + 1; i < nodes[node].Next; i = nodes[i].Next) yield return i;
+    }
+
+    public IEnumerable<int> Ancestors(int node)
+    {
+        if (node < 0) yield break;
+        for (int i = nodes[node].Parent; i >= 0; i = nodes[i].Parent) yield return i;
+    }
+
     public unsafe SyntaxTree(Language language, byte[] utf8)
     {
         Language = language;

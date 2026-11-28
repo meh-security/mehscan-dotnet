@@ -18,13 +18,7 @@ internal sealed class NativeCallIndex
     private bool indexed;
     public NativeCallIndex(SyntaxTree tree) => this.tree = tree;
 
-    public int Field(int node, string name)
-    {
-        if (node >= 0)
-            for (int i = node + 1; i < tree[node].Next; i = tree[i].Next)
-                if (tree.FieldName(i) == name) return i;
-        return -1;
-    }
+    public int Field(int node, string name) => tree.Field(node, name);
 
     public int ArgumentCount(int call)
     {

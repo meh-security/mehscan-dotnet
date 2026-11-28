@@ -143,7 +143,7 @@ internal sealed class Repository
         "e2e e2e-tests e2e_tests end-to-end end_to_end fixture fixtures testdata example examples sample samples " +
         "benches benchmark benchmarks fuzz oss-fuzz __mocks__ migrations").Split(' ').ToFrozenSet();
 
-    private static bool IsNonproduction(string relative)
+    internal static bool IsNonproduction(string relative)
     {
         string name = Path.GetFileName(relative);
         var lower = name.ToLowerInvariant();

@@ -33,13 +33,7 @@ internal sealed class RubySyntax(SourceText source, SyntaxTree tree)
         for (int i = tree[n].Parent; i >= 0; i = tree[i].Parent) yield return i;
     }
 
-    public int Field(int n, string name)
-    {
-        if (n >= 0)
-            for (int i = n + 1; i < tree[n].Next; i = tree[i].Next)
-                if (tree.FieldName(i) == name) return i;
-        return -1;
-    }
+    public int Field(int node, string name) => tree.Field(node, name);
 
     public int[] Arguments(int call) => Children(Field(call, "arguments")).ToArray();
 

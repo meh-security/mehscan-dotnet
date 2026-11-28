@@ -10,9 +10,11 @@ namespace Mehscan;
 [JsonDerivedType(typeof(NumberLiteral), "number")]
 [JsonDerivedType(typeof(StringLiteral), "string")]
 [JsonDerivedType(typeof(NullLiteral), "null")]
+[JsonDerivedType(typeof(EnumLiteral), "enum")]
 internal abstract record LiteralValue;
 internal sealed record BooleanLiteral(bool Value) : LiteralValue;
 internal sealed record NumberLiteral(string Value) : LiteralValue;
+internal sealed record EnumLiteral(string Value) : LiteralValue;
 internal sealed record StringLiteral(string Value) : LiteralValue;
 internal sealed record NullLiteral : LiteralValue;
 internal sealed record LiteralFact(string State, LiteralValue? Value = null, string[]? ConstantFragments = null, string[]? References = null);

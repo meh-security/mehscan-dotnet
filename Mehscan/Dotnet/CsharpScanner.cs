@@ -2,17 +2,21 @@ using AstGrep;
 
 namespace Mehscan;
 
-internal sealed record CsharpFileResult(EvidenceCoverage Coverage, List<DotnetEvidence> Evidence);
+internal sealed record CsharpFileResult(EvidenceCoverage Coverage, List<DotnetEvidence> Evidence, List<DirectPath> Paths);
 
 internal static class CsharpScanner
 {
     public static readonly string[] RuleIds = [CsharpDocument.Controller, CsharpDocument.Minimal, CsharpDocument.Grpc,
-        CsharpDocument.Hub, CsharpDocument.Wcf];
+        CsharpDocument.Hub, CsharpDocument.Wcf, .. CsharpDocument.SerializerRuleIds];
 
-    public static CsharpFileResult[] Scan(SourceFile[] files, ImpactScope? scope, int jobs)
+    public static CsharpFileResult[] Scan(SourceFile[] files, List<SourceFile> discovered, ImpactScope? scope, int jobs)
     {
         var results = new CsharpFileResult[files.Length];
         if (files.Length == 0) return results;
+        var projects = new DotnetProjects(discovered);
+        // Cross-file lookup only needs interface declarations bearing a ServiceContract attribute.
+        // Keep ordinary files as UTF-8 snapshots until a worker is ready to analyze their tree.
+        var pending = new SourceText?[files.Length];
         var documents = new CsharpDocument?[files.Length];
         var workers = new ParallelOptions { MaxDegreeOfParallelism = jobs };
         Parallel.For(0, files.Length, workers, i =>
@@ -21,19 +25,12 @@ internal static class CsharpScanner
             try
             {
                 var source = new SourceText(file);
-                var tree = new SyntaxTree(Language.Csharp, source.Bytes);
-                if (ParseErrors.HasUnsupported(tree))
-                {
-                    results[i] = new(new(file.Relative, "csharp", "parse_failed", 0), []);
-                    return;
-                }
-                var document = new CsharpDocument(file, source, tree);
-                document.Index();
-                documents[i] = document;
+                if (source.Bytes.AsSpan().IndexOf("ServiceContract"u8) >= 0) documents[i] = Parse(i, source);
+                else pending[i] = source;
             }
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
             {
-                results[i] = new(new(file.Relative, "csharp", "unreadable", 0, e.Message), []);
+                results[i] = new(new(file.Relative, "csharp", "unreadable", 0, e.Message), [], []);
             }
         });
         var contracts = new Dictionary<string, HashSet<string>?>(StringComparer.Ordinal);
@@ -41,20 +38,50 @@ internal static class CsharpScanner
         var changes = scope?.ResultPolicy == "changed_locations" ? scope.ChangedFiles.ToDictionary(c => c.Path, StringComparer.Ordinal) : null;
         Parallel.For(0, files.Length, workers, i =>
         {
-            if (documents[i] is not {} document) return;
+            var document = documents[i];
+            if (pending[i] is {} snapshot)
+            {
+                document = Parse(i, snapshot);
+                pending[i] = null;
+            }
+            if (document == null) return;
             string path = document.File.Relative;
             if (changes == null || changes.ContainsKey(path))
             {
                 document.CollectHttp();
                 document.CollectRpc(contracts);
+                document.CollectSerializers(projects);
                 if (changes?.GetValueOrDefault(path)?.ChangedLines is { Length: > 0 } lines)
-                    document.Evidence.RemoveAll(e => !Scanner.Overlaps(lines, e.Location));
+                {
+                    document.Paths.RemoveAll(p => !p.Steps.Any(step => Scanner.Overlaps(lines, step.Location)));
+                    var retained = document.Paths.SelectMany(p => new[] { p.SourceEvidenceId, p.SinkEvidenceId }).ToHashSet(StringComparer.Ordinal);
+                    document.Evidence.RemoveAll(e => !retained.Contains(e.Id) && !Scanner.Overlaps(lines, e.Location));
+                }
                 document.Evidence.Sort((a, b) => a.Location.Start.ByteOffset != b.Location.Start.ByteOffset
                     ? a.Location.Start.ByteOffset.CompareTo(b.Location.Start.ByteOffset) : string.CompareOrdinal(a.RuleId, b.RuleId));
             }
-            results[i] = new(new(path, "csharp", "scanned", document.Evidence.Count, "ASP.NET HTTP and RPC parameter bindings"), document.Evidence);
+            results[i] = new(new(path, "csharp", "scanned", document.Evidence.Count, "ASP.NET HTTP and RPC parameter bindings and project-aware deserialization"), document.Evidence, document.Paths);
             documents[i] = null;
         });
         return results;
+
+        CsharpDocument? Parse(int i, SourceText snapshot)
+        {
+            SyntaxTree tree;
+            try { tree = new SyntaxTree(Language.Csharp, snapshot.Bytes); }
+            catch (InvalidDataException e)
+            {
+                results[i] = new(new(files[i].Relative, "csharp", "unreadable", 0, e.Message), [], []);
+                return null;
+            }
+            if (ParseErrors.HasUnsupported(tree))
+            {
+                results[i] = new(new(files[i].Relative, "csharp", "parse_failed", 0), [], []);
+                return null;
+            }
+            var document = new CsharpDocument(files[i], snapshot, tree);
+            document.Index();
+            return document;
+        }
     }
 }

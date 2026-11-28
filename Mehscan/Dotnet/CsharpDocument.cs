@@ -73,10 +73,14 @@ internal sealed partial class CsharpDocument(SourceFile file, SourceText source,
         if (type >= 0) captures.Add("type", Capture(type));
         regions ??= new(source.Bytes);
         string id = EvidenceId.For(file.Relative, rule, tree[name].Start, tree[name].End);
-        Evidence.Add(new(id, rule, "source", rpc ? "rpc_request_data" : "http_request_data", captured.Location, symbol,
+        var item = new DotnetEvidence(id, rule, "source", rpc ? "rpc_request_data" : "http_request_data", captured.Location, symbol,
             captures, ["CWE-20"], rpc ? ["rpc", "remote", "attacker-controlled", binding, "parameter-binding"] :
                 ["http", "request", "attacker-controlled", "aspnet-core", "model-binding", binding],
             "medium", new("ast", rpc ? "mehscan csharp-rpc-parameter-summary 1" : "mehscan csharp-aspnet-parameter-summary 1", 1),
-            new(false, Reachable, regions.At(tree[parameter].Start, tree[parameter].End))));
+            new(false, Reachable, regions.At(tree[parameter].Start, tree[parameter].End)));
+        Evidence.Add(item);
+        int scope = FlowScope(parameter);
+        if (!inputParameters.TryGetValue(scope, out var parameters)) inputParameters.Add(scope, parameters = []);
+        parameters.Add(item);
     }
 }

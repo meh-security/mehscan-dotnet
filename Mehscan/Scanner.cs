@@ -22,7 +22,7 @@ internal static class Scanner
 
     public static MatchReport Run(Repository repo, bool includeTests, int jobs, ChangeRequest? request)
     {
-        var (selected, scope) = Select(repo, includeTests, request);
+        var (selected, scope) = Select(repo.Discover(includeTests: includeTests), includeTests, request);
         var files = Scan<RuleMatch>(selected.Where(f => f.Language.HasValue).ToArray(), scope, jobs, false, (file, source, tree, hits, lines, output) =>
         {
             foreach (var hit in hits) output.Add(new(hit.Rule.Definition.Id, hit.Location, hit.Captures(source)));
@@ -32,10 +32,11 @@ internal static class Scanner
 
     public static EvidenceReport Evidence(Repository repo, bool includeTests, int jobs, ChangeRequest? request)
     {
-        var (selected, scope) = Select(repo, includeTests, request);
+        var discovered = repo.Discover(includeTests: includeTests);
+        var (selected, scope) = Select(discovered, includeTests, request);
         var native = Scan<CallEvidence>(selected.Where(f => f.Language.HasValue && f.Language is not (Language.Ruby or Language.Csharp)).ToArray(), scope, jobs, true, NativeEvidence.Collect);
         var ruby = RubyScanner.Scan(selected.Where(f => f.Language == Language.Ruby).ToArray(), scope, jobs);
-        var csharp = CsharpScanner.Scan(selected.Where(f => f.Language == Language.Csharp).ToArray(), scope, jobs);
+        var csharp = CsharpScanner.Scan(selected.Where(f => f.Language == Language.Csharp).ToArray(), discovered, scope, jobs);
         var templates = TemplateScanner.Scan(selected.Where(f => !f.Language.HasValue).ToArray(), scope, jobs);
         var files = native.Select(f => (
                 Coverage: new EvidenceCoverage(f.Path, f.Language, f.Status, f.Matches.Count, f.Detail),
@@ -54,12 +55,12 @@ internal static class Scanner
         if (templates.Any(f => f.Coverage.Language == "razor")) rules.AddRange(Razor.RuleIds);
         if (templates.Any(f => f.Coverage.Language == "webforms")) rules.AddRange(WebForms.RuleIds);
         return new("mehscan.source-evidence/v1", ".", [.. rules], coverage, evidence, scope,
-            ruby.SelectMany(f => f.Paths).Concat(templates.SelectMany(f => f.Paths)).OrderBy(p => p.Id, StringComparer.Ordinal).ToArray());
+            ruby.SelectMany(f => f.Paths).Concat(csharp.SelectMany(f => f.Paths)).Concat(templates.SelectMany(f => f.Paths)).OrderBy(p => p.Id, StringComparer.Ordinal).ToArray());
     }
 
-    private static (SourceFile[], ImpactScope?) Select(Repository repo, bool includeTests, ChangeRequest? request)
+    private static (SourceFile[], ImpactScope?) Select(List<SourceFile> discovered, bool includeTests, ChangeRequest? request)
     {
-        var files = repo.Discover(includeTests: includeTests).Where(f => f.Language.HasValue ||
+        var files = discovered.Where(f => f.Language.HasValue ||
             TemplateScanner.Supports(f.Relative) && (includeTests || !Repository.IsNonproduction(f.Relative))).ToArray();
         var scope = request?.Plan(files);
         if (scope is { FullScan: false })

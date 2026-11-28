@@ -79,7 +79,9 @@ The evidence scan identifies HTTP input parameters on controller actions and min
 
 For `.cshtml` and `.razor`, the built-in markup scan locates `Html.Raw` and directly rendered Blazor `MarkupString` expressions. It distinguishes HTML text, attribute, URL and JavaScript contexts and links recognized encoding controls to their output. For `.aspx` and `.ascx`, it records request-validation settings, inline output, encoding and direct request-to-output paths. Template locations preserve the reference format's UTF-8 byte columns. These passes read the checked-in files directly.
 
-C# evidence currently covers HTTP and RPC parameter rules. The other C# semantic and data-flow passes are tracked in the migration plan. A report's `implemented_rules` lists what ran for the selected languages.
+C# evidence also covers deserialization. It resolves five legacy formatter types through imports, aliases, constructors and visible receiver declarations. The nearest discovered `.csproj` supplies the target frameworks, SDK, desktop flags, formatter compatibility package and opt-in setting. The same call can be reported as an active sink, a sink with unknown runtime applicability or a non-executing configuration observation. Typed System.Text.Json reads and request-selected XML serializer types have separate records.
+
+For a recognized HTTP or RPC input that reaches a serializer payload, `security_paths` records the parameter and each supported local alias or projection. A branch-dependent path carries an explicit uncertainty reason. Changed-line scans retain the source and sink for a returned path. Each report lists its implemented rules. Further C# operation and data-flow passes are tracked in the migration plan.
 
 ## Ruby evidence and direct Rails paths
 

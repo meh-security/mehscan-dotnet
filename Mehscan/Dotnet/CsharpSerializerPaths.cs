@@ -1,0 +1,101 @@
+using System.Globalization;
+using System.Text;
+
+namespace Mehscan;
+
+internal sealed partial class CsharpDocument
+{
+    public readonly List<DirectPath> Paths = [];
+    private readonly Dictionary<int, List<DotnetEvidence>> inputParameters = [];
+
+    private int FlowScope(int node) => tree.Ancestors(node).FirstOrDefault(i => Callable(Kind(i)) || Kind(i) == "anonymous_method_expression");
+    private static bool Usable(DotnetEvidence e) => e.Context.Availability.State != "excluded" && e.Context.Reachability.State != "unreachable";
+    private bool InControlFlow(int node, int scope)
+    {
+        foreach (int ancestor in tree.Ancestors(node).TakeWhile(i => i != scope))
+        {
+            string k = Kind(ancestor);
+            if (k.Contains("if_") || k.Contains("for_") || k.Contains("while_") || k is "conditional_expression" or
+                "do_statement" or "switch_statement" or "switch_expression" or "try_statement" or "catch_clause") return true;
+        }
+        return false;
+    }
+
+    private void LinkSerializerParameters(int target, DotnetEvidence sink)
+    {
+        int scope = FlowScope(target);
+        if (!inputParameters.TryGetValue(scope, out var sources)) return;
+        bool conditional = InControlFlow(target, scope);
+        foreach (var input in sources)
+        {
+            if (!Usable(input) || input.Location.End.ByteOffset > tree[target].Start) continue;
+            string name = input.Captures["parameter"].Text;
+            if (!Identifier(name)) continue;
+            var tracked = new Dictionary<string, PathStep[]>(StringComparer.Ordinal) { [name] = [] };
+            for (int n = scope + 1; n < target; n++)
+            {
+                if (tree[n].Start < input.Location.End.ByteOffset || tree[n].End > tree[target].Start ||
+                    Kind(n) is not ("variable_declarator" or "assignment_expression") || FlowScope(n) != scope ||
+                    !conditional && InControlFlow(n, scope)) continue;
+                bool declaration = Kind(n) == "variable_declarator";
+                int left = tree.Field(n, declaration ? "name" : "left");
+                int right = declaration ? Initializer(n) : tree.Field(n, "right");
+                if (right < 0 || right == left || left < 0) continue;
+                string local = Text(left).Trim();
+                if (!Identifier(local)) continue;
+                PathStep[]? previous = null;
+                if (Kind(right) is "identifier" or "member_access_expression" or "element_access_expression" or "conditional_access_expression")
+                {
+                    bool projection = true;
+                    for (int child = right; child < tree[right].Next; child++)
+                        if (Kind(child) is "invocation_expression" or "object_creation_expression" or "binary_expression" or
+                            "conditional_expression" or "lambda_expression" or "assignment_expression") { projection = false; break; }
+                    if (projection) previous = IdentifierNodes(right).Select(Text).Distinct().Order(StringComparer.Ordinal)
+                        .Select(key => tracked.GetValueOrDefault(key)).OfType<PathStep[]>().MinBy(steps => steps.Length);
+                }
+                tracked.Remove(local);
+                if (previous is { Length: < 4 }) tracked[local] = [.. previous, Alias(n, local)];
+            }
+
+            int best = -1;
+            PathStep[]? path = null;
+            foreach (int n in IdentifierNodes(target))
+                if (tracked.TryGetValue(Text(n), out var followed) && (path == null || followed.Length < path.Length))
+                    (best, path) = (n, followed);
+            if (path != null) AddSerializerPath(input, sink, [.. path, Alias(best, "ASP.NET-bound parameter " + name)], conditional);
+        }
+    }
+
+    private IEnumerable<int> IdentifierNodes(int node)
+    {
+        for (int n = node; n < tree[node].Next; n++)
+            if (Kind(n) == "identifier" && Identifier(Text(n)) &&
+                !(Kind(tree[n].Parent) is "member_access_expression" or "conditional_access_expression" && tree.FieldName(n) == "name"))
+                yield return n;
+    }
+
+    private PathStep Alias(int n, string symbol) => new("alias", source.Locate(tree[n].Start, tree[n].End), null, symbol);
+
+    private void AddSerializerPath(DotnetEvidence input, DotnetEvidence sink, PathStep[] aliases, bool conditional = false)
+    {
+        string state = conditional ? "Unknown" : aliases.Length == 0 ? "Direct" : "Propagated";
+        PathStep[] steps = [new("source", input.Location, input.Id), .. aliases, new("sink", sink.Location, sink.Id)];
+        var key = new StringBuilder().Append(input.Id).Append('\0').Append(sink.Id).Append('\0').Append(state);
+        foreach (var step in steps)
+        {
+            string kind = step.Kind switch { "alias" => "Alias", "source" => "Source", _ => "Sink" };
+            key.Append(CultureInfo.InvariantCulture, $"\0{kind}\0{step.Location.Start.ByteOffset}\0{step.Location.End.ByteOffset}");
+        }
+        List<string> reasons = [];
+        if (input.Confidence != "high") reasons.Add("source_observation_not_high_confidence");
+        string? binding = input.RuleId switch
+        {
+            Controller or Minimal => "aspnet_parameter_binding_is_syntactic", Grpc => "grpc_parameter_binding_is_syntactic",
+            Hub => "signalr_parameter_binding_is_syntactic", Wcf => "wcf_contract_implementation_binding_is_syntactic", _ => null
+        };
+        if (binding != null) reasons.Add(binding);
+        if (conditional) reasons.Add("control_flow_context_not_modeled");
+        Paths.Add(new(EvidenceId.Hash("path-", key.ToString()), input.Id, sink.Id, sink.Capability, ["CWE-502"],
+            state.ToLowerInvariant(), steps, reasons.Count > 0 ? [.. reasons] : null, new("mehscan bounded-local-flow 1", 4)));
+    }
+}

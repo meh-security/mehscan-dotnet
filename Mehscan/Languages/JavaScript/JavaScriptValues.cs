@@ -40,6 +40,24 @@ internal sealed partial class JavaScriptDocument
         return b;
     }
 
+    // A single conditional assignment gives possible provenance. It may not run on every branch.
+    private int InitialOrSoleAssignment(int use)
+    {
+        if (ValueBinding(use) is {} initialized) return RuntimeOperand(initialized.Value);
+        string name = Text(use);
+        if (Lookup(name, use) is not { Value: < 0 } binding || Kind(binding.Declaration) != "variable_declarator" ||
+            !writes.TryGetValue(name, out var sites)) return -1;
+        int assigned = -1;
+        foreach (int write in sites)
+        {
+            if (write <= binding.Declaration || Lookup(name, write) != binding) continue;
+            if (assigned >= 0 || Kind(write) != "assignment_expression" || Scope(write) != Scope(use) || write >= use)
+                return -1;
+            assigned = write;
+        }
+        return RuntimeOperand(Field(assigned, "right"));
+    }
+
     private LiteralFact Literal(int n, int depth = 0)
     {
         if (n < 0 || depth >= 16) return Unknown;

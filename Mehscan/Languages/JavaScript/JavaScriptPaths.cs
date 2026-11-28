@@ -80,7 +80,8 @@ internal sealed partial class JavaScriptDocument
                         Scope(operand) != Scope(sourceBinding.Declaration);
                     string? uncertainty = nodePath ? "node_path_transform_is_syntactic" : closure ? "node_lexical_closure_capture_is_syntactic" :
                         input.Tags.Contains(RxJsJoinTag) ? "angular_rxjs_fork_join_slot_is_syntactic" :
-                        input.Tags.Contains(RxJsLoopTag) ? "angular_rxjs_loop_alias_is_syntactic" : null;
+                        input.Tags.Contains(RxJsLoopTag) ? "angular_rxjs_loop_alias_is_syntactic" :
+                        input.Tags.Contains(ModelAssignmentTag) ? "stored_model_assignment_is_syntactic" : null;
                     var path = MakePath(input, sink, aliases, control, relation.Cwes, guarded, uncertainty, boundValues,
                         nodePath ? NodePathDepth : 4);
                     if (found.Add(path.Id)) Paths.Add(path);

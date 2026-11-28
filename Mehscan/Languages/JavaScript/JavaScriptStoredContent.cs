@@ -2,6 +2,8 @@ namespace Mehscan;
 
 internal sealed partial class JavaScriptDocument
 {
+    private const string ModelAssignmentTag = "model-lookup-assignment";
+
     internal IEnumerable<(string Path, string Module, string Export, JavaScriptTransform Format)> FixedFormats()
     {
         if (!moduleNames.Contains("crypto")) yield break;
@@ -50,16 +52,18 @@ internal sealed partial class JavaScriptDocument
         {
             if (Kind(n) != "member_expression" || Text(Field(n, "property")) != "username") continue;
             int receiver = Field(n, "object");
-            if (Kind(receiver) != "identifier" || ValueBinding(receiver) is not {} binding || Scope(binding.Declaration) != Scope(n)) continue;
-            int lookup = binding.Value;
-            while (Kind(lookup) is "await_expression" or "parenthesized_expression") lookup = Children(lookup).FirstOrDefault(-1);
+            if (Kind(receiver) != "identifier" || Lookup(Text(receiver), receiver) is not {} binding || Scope(binding.Declaration) != Scope(n)) continue;
+            int lookup = InitialOrSoleAssignment(receiver);
+            while (Kind(lookup) == "await_expression") lookup = RuntimeOperand(Children(lookup).FirstOrDefault(-1));
             if (Kind(lookup) != "call_expression") continue;
             string observed = Member(Callee(lookup));
-            var resolved = Resolve(observed, lookup);
-            if (resolved.Name is not ("../models/user.UserModel.findByPk" or "../models/user.UserModel.findOne")) continue;
+            string? target = RuntimeModuleTarget(Callee(lookup));
+            if (target is not ("../models/user.UserModel.findByPk" or "../models/user.UserModel.findOne")) continue;
+            string[] tags = ["stored-data", "user-content", "attacker-controlled", "model-lookup"];
+            if (binding.Value < 0) tags = [.. tags, ModelAssignmentTag];
             Procedural(n, "stored-user-content", "source", "stored_user_content", new() { ["field"] = Field(n, "property") },
-                ["CWE-20"], ["stored-data", "user-content", "attacker-controlled", "model-lookup"], "medium", "ast-grep 0.45.1 + stored-model-source",
-                new(resolved.Name, observed, resolved.Method!, "high"));
+                ["CWE-20"], tags, "medium", "ast-grep 0.45.1 + stored-model-source",
+                new(target, observed, Resolve(observed, lookup).Method!, "high"));
         }
         var reads = calls.Where(n => Resolve(Member(Callee(n)), n) is { Name: "fs.readFileSync", Method: "fully_qualified" } &&
             Enclosing(n) == "getSubsFromFile" && ValidSite(n));

@@ -16,7 +16,7 @@ internal sealed partial class JavaScriptDocument
             int record = Field(data, "object");
             if (Kind(left) != "subscript_expression" || Kind(right) != "subscript_expression" || Kind(index) != "identifier" || Text(index) != Text(selectedIndex) ||
                 Text(Field(data, "property")) != "data" || Kind(record) != "identifier") continue;
-            int loaderValue = ResponseRecordValue(record);
+            int loaderValue = InitialOrSoleAssignment(record);
             if (Kind(loaderValue) != "call_expression") continue;
             string loader = Member(Callee(loaderValue));
             if (!loader.Contains("authenticatedUsers.") || loader.Split('.')[^1] is not ("from" or "get")) continue;
@@ -52,25 +52,6 @@ internal sealed partial class JavaScriptDocument
                 new("assignment", Location(transfer), null, "selected field added to response object"),
                 new("alias", Location(response), null, "response object reaches Express JSON output")], ["CWE-200"], "dynamic_response_field_exposure_is_syntactic", true);
         }
-    }
-
-    private int ResponseRecordValue(int record)
-    {
-        if (ValueBinding(record) is {} initialized) return RuntimeOperand(initialized.Value);
-        string name = Text(record);
-        if (Lookup(name, record) is not { Value: < 0 } binding || Kind(binding.Declaration) != "variable_declarator" ||
-            !writes.TryGetValue(name, out var sites)) return -1;
-        // A single conditional assignment gives possible provenance. The response path
-        // remains syntactic because the assignment need not run on every branch.
-        int assigned = -1;
-        foreach (int write in sites)
-        {
-            if (write <= binding.Declaration || Lookup(name, write) != binding) continue;
-            if (assigned >= 0 || Kind(write) != "assignment_expression" || Scope(write) != Scope(record) || write >= record)
-                return -1;
-            assigned = write;
-        }
-        return RuntimeOperand(Field(assigned, "right"));
     }
 
     private void CollectDuplicateKeys()

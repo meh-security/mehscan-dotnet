@@ -15,7 +15,7 @@ internal sealed partial class CsharpDocument
             foreach (var (target, sink) in requestTargets)
             {
                 int scope = FlowScope(target);
-                var pathProtections = PathProtections(target, sink);
+                var pathProtections = sink.Capability == "redirect" ? RedirectProtections(target) : PathProtections(target, sink);
                 foreach (var (node, input) in byScope[scope])
                 {
                     string[]? cwes = input.Capability switch
@@ -39,10 +39,10 @@ internal sealed partial class CsharpDocument
                         AddInputPath(input, sink, [], protections: protections, cwes: cwes);
                         continue;
                     }
-                    bool archive = input.Capability == "archive_entry_path";
-                    if (conditional && !archive || tree[node].End > tree[target].Start) continue;
+                    bool lexical = input.Capability == "archive_entry_path" || sink.Capability == "redirect";
+                    if (conditional && !lexical || tree[node].End > tree[target].Start) continue;
                     if (!assignments.TryGetValue(scope, out var writes)) assignments.Add(scope, writes = LocalWrites(scope));
-                    if (RequestTransfers(node, target, writes, archive && conditional) is {} steps) AddInputPath(input, sink, steps, conditional, protections, cwes: cwes);
+                    if (RequestTransfers(node, target, writes, lexical && conditional) is {} steps) AddInputPath(input, sink, steps, conditional, protections, cwes: cwes);
                 }
             }
         }

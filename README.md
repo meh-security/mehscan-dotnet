@@ -101,6 +101,8 @@ ASP.NET Core scans record minimal API registrations, endpoint guards, middleware
 
 Directory Services and XPath scans track filter, distinguished-name and expression operands. They distinguish LDAP filter encoding from distinguished-name encoding and record which encoder protects a query. Process scans also report arguments added individually through `ProcessStartInfo.ArgumentList`.
 
+Redirect analysis follows destinations through controller helpers and HTTP response APIs. Paths record local URL generation, matching `Url.IsLocalUrl` guards, and null checks that leave the destination unconstrained.
+
 EF model analysis also follows a request-selected key into a resource lookup, records owner or tenant comparisons in the query, and distinguishes whole-model writes from explicit field mapping. It checks reflected response-field names against sensitive properties declared on the model. An adjacent repeat lookup with the same receiver and stable scalar key links back to the original review.
 
 For a recognized HTTP or RPC input that reaches a supported output, file operation or serializer payload, `security_paths` records the parameter and each supported local alias or projection. A branch-dependent path carries an explicit uncertainty reason. Each report lists its implemented rules. Further C# operation and data-flow passes are tracked in the migration plan.

@@ -29,7 +29,7 @@ internal sealed partial class CsharpDocument
         int scope = FlowScope(target);
         if (!inputParameters.TryGetValue(scope, out var sources)) return;
         bool conditional = InControlFlow(target, scope);
-        var pathProtections = PathProtections(target, sink);
+        var pathProtections = sink.Capability == "redirect" ? RedirectProtections(target) : PathProtections(target, sink);
         foreach (var input in sources)
         {
             if (sink.Capability == "file_upload" && input.Capability != "http_request_data") continue;
@@ -37,6 +37,8 @@ internal sealed partial class CsharpDocument
             string name = input.Captures!["parameter"].Text;
             if (!Identifier(name)) continue;
             var protections = EncoderProtections(target, sink, input, name, conditional);
+            if (sink.Capability == "redirect" && pathProtections != null && !conditional && redirectControls.Any(c =>
+                pathProtections.Contains(c.Item) && IdentifierNodes(c.Value).Any(n => Text(n) == name))) protections = pathProtections;
             if (!conditional && protections != null)
             {
                 AddInputPath(input, sink, [], false, protections);
@@ -74,7 +76,9 @@ internal sealed partial class CsharpDocument
                 if (tracked.TryGetValue(Text(n), out var followed) && (path == null || followed.Length < path.Length))
                     (best, path) = (n, followed);
             protections ??= pathProtections;
-            if (path != null) AddInputPath(input, sink, [.. path, Alias(best, "ASP.NET-bound parameter " + name)], conditional, protections);
+            if (path == null) continue;
+            if (sink.Capability == "redirect" && RedirectPresence(target, scope) is {} presence) path = [.. path, presence];
+            AddInputPath(input, sink, [.. path, Alias(best, "ASP.NET-bound parameter " + name)], conditional, protections);
         }
     }
 
@@ -97,7 +101,7 @@ internal sealed partial class CsharpDocument
         var key = new StringBuilder().Append(input.Id).Append('\0').Append(sink.Id).Append('\0').Append(state);
         foreach (var step in steps)
         {
-            string kind = step.Kind switch { "alias" => "Alias", "source" => "Source", "protection" => "Protection", "assignment" => "Assignment", _ => "Sink" };
+            string kind = step.Kind switch { "ineffective_protection" => "IneffectiveProtection", "alias" => "Alias", "source" => "Source", "protection" => "Protection", "assignment" => "Assignment", _ => "Sink" };
             key.Append(CultureInfo.InvariantCulture, $"\0{kind}\0{step.Location.Start.ByteOffset}\0{step.Location.End.ByteOffset}");
         }
         List<string> reasons = [];
@@ -109,7 +113,7 @@ internal sealed partial class CsharpDocument
         };
         if (binding != null) reasons.Add(binding);
         if (reason != null) reasons.Add(reason);
-        if (conditional) reasons.Add(protections == null ? "control_flow_context_not_modeled" : "value_transform_protection_is_syntactic");
+        if (conditional) reasons.Add(protections == null ? "control_flow_context_not_modeled" : sink.Capability == "redirect" ? "redirect_validation_guard_is_syntactic" : "value_transform_protection_is_syntactic");
         Paths.Add(new(EvidenceId.Hash("path-", key.ToString()), input.Id, sink.Id, sink.Capability, cwes ?? (sink.RuleId switch { XmlSink => ["CWE-502"], ScriptInclude => ["CWE-79"], _ => sink.CweCandidates! }),
             state.ToLowerInvariant(), steps, reasons.Count > 0 ? [.. reasons] : null, new("mehscan bounded-local-flow 1", 4), protections?.Select(e => e.Id).ToArray()));
     }

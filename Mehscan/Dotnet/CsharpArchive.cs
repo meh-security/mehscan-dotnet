@@ -109,16 +109,17 @@ internal sealed partial class CsharpDocument
             sink.Captures?.GetValueOrDefault("path") is not {} path || path.Location.Start.ByteOffset != tree[target].Start) return null;
         var matches = pathChecks.Where(check => (sink.EnclosingSymbol == null || check.Item.EnclosingSymbol == null ||
             sink.EnclosingSymbol == check.Item.EnclosingSymbol) && Compact(check.Item.Captures!["path"].Text) == Compact(path.Text) &&
-            GuardsPath(check.Site, target)).OrderBy(check => tree[check.Site].Start).ThenBy(check => check.Item.RuleId, StringComparer.Ordinal)
+            GuardCovers(check.Site, target)).OrderBy(check => tree[check.Site].Start).ThenBy(check => check.Item.RuleId, StringComparer.Ordinal)
             .Select(check => check.Item).ToArray();
         return matches.Length == 0 ? null : matches;
     }
 
-    private bool GuardsPath(int check, int target)
+    private bool GuardCovers(int check, int target, bool redirect = false)
     {
         int guard = tree.Ancestors(check).FirstOrDefault(n => Kind(n) == "if_statement" && ContainsNode(tree.Field(n, "condition"), check), -1);
         if (guard < 0) return false;
         int branch = tree.Field(guard, "consequence");
+        if (redirect && ContainsNode(branch, target)) return true;
         if (!Compact(Text(tree.Field(guard, "condition"))).TrimStart('(').StartsWith('!')) return ContainsNode(branch, target);
         int block = tree[guard].Parent;
         if (tree[guard].End >= tree[target].Start || Kind(block) != "block" || !ContainsNode(block, target) || !Exits(branch)) return false;

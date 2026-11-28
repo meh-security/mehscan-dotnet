@@ -58,7 +58,7 @@ internal static partial class ScanBenchmark
         bool passed = fixtures.Concat(additional).All(r => (bool)r!["passed"]!);
         var report = new JsonObject { ["manifest_version"] = 1, ["passed"] = passed, ["optional_corpora_included"] = optional, ["cases"] = fixtures,
             ["optional_corpora"] = additional, ["known_unsupported"] = unsupported };
-        if (format == "json") Program.WriteResult(report, OutputContext.Default.JsonObject, null);
+        if (format == "json") JsonOutput.WriteResult(report, OutputContext.Default.JsonObject, null);
         else
         {
             Console.WriteLine("benchmark manifest: v1");

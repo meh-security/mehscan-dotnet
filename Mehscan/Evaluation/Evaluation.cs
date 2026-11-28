@@ -46,7 +46,7 @@ internal static partial class Evaluation
         using var responses = responsePath == null ? null : JsonDocument.Parse(File.ReadAllBytes(responsePath),
             new JsonDocumentOptions { AllowDuplicateProperties = false });
         var report = review ? Verdicts(root, data, responses?.RootElement) : Matched(root, data, responses?.RootElement);
-        Program.WriteResult(report, OutputContext.Default.JsonObject, null);
+        JsonOutput.WriteResult(report, OutputContext.Default.JsonObject, null);
     }
 
     private static void Require(bool valid, string detail)

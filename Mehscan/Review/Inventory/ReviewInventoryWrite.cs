@@ -39,8 +39,8 @@ internal static partial class ReviewBundles
         Directory.CreateDirectory(staging);
         try
         {
-            Program.WriteResult(summary, OutputContext.Default.JsonObject, Path.Combine(staging, "inventory.json"));
-            Program.WriteResult(overview, OutputContext.Default.JsonObject, Path.Combine(staging, "overview.json"));
+            JsonOutput.WriteResult(summary, OutputContext.Default.JsonObject, Path.Combine(staging, "inventory.json"));
+            JsonOutput.WriteResult(overview, OutputContext.Default.JsonObject, Path.Combine(staging, "overview.json"));
             File.WriteAllText(Path.Combine(staging, "scan-cache.json"), WireJson(inventory));
             if (allowExisting && Directory.Exists(directory))
             {

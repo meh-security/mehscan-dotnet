@@ -1,110 +1,12 @@
 using System.Text.Json.Nodes;
 using AstGrep;
 using System.Text.Json;
-using System.Text.Json.Serialization;
+using static Mehscan.JsonOutput;
 
 namespace Mehscan;
 
-internal static class Program
+internal static partial class Program
 {
-    const string Help = """
-        mehscan (.NET 11 port)
-
-        mehscan report (--run DIR [--source-root ROOT] | --project-run FILE) [--responses DIR] [--reviewer NAME] [--allow-partial true|false]
-                       [--include-dismissed true|false] [--format json|sarif|markdown|json-sarif] [--output FILE]
-        mehscan report --close-receipt FILE [--format json|sarif|markdown|json-sarif] [--output FILE]
-                       [--scope-label TEXT] [--project NAME] [--revision REF] [--sarif-category CATEGORY] [--sarif-run-id ID]
-
-        mehscan evaluate prepare|review-prepare [ROOT] [--manifest PATH]
-        mehscan evaluate score|review-score [ROOT] [--manifest PATH] --responses PATH
-        mehscan benchmark [ROOT] [--manifest PATH] [--include-optional] [--format text|json]
-        mehscan scan [ROOT] [--format text|matches|matches-text|evidence|json|candidates|sarif-candidates] [--include-tests] [--jobs N] [--timings]
-                     [--changed-from REV | --files-from FILE] [--diff-mode full|impact|files]
-                     [--target REV] [--merge-base]
-        mehscan state claim --store DIR --stream NAME --inventory DIR --source-root ROOT --attempt-id ID --expected-generation N --operation-key KEY [--retry true]
-        mehscan state record --store DIR --stream NAME --inventory DIR --source-root ROOT --run DIR --generation N --owner TOKEN --operation-key KEY
-                             [--supersessions FILE] [--reviewer NAME] [--allow-partial true] [--memory-store FILE | --memory-mode temporary]
-        mehscan state end --store DIR --stream NAME (--repository-key KEY | --inventory DIR --source-root ROOT) --generation N --owner TOKEN --operation-key KEY --status finished|incomplete|cancelled
-                          [--memory-store FILE | --memory-mode temporary]
-        mehscan state status|history --store DIR --stream NAME (--repository-key KEY | --inventory DIR)
-        mehscan state claim --project-run FILE --attempt-id ID --expected-generation N --operation-key KEY
-        mehscan state claim --close-receipt FILE [--policy comprehensive] --attempt-id ID --operation-key KEY
-        mehscan state record --project-run FILE --run DIR --claim CLAIM_FILE --operation-key KEY
-        mehscan state end --project-run ADMITTED_FILE --claim CLAIM_FILE --status finished|incomplete|cancelled --operation-key KEY
-        mehscan state plan (--project-run FILE --claim FILE | --store DIR --stream NAME --inventory DIR --source-root ROOT --generation N --owner TOKEN)
-                           --input DRAFT --operation-key KEY [--expected-plan-id ID] [--skill-root DIR] [--provider-contract FILE]
-        mehscan state work --project-run FILE --claim CLAIM [--review-ids ID,ID] [--resume-only true] [--assignment ID]
-        mehscan state allocate --project-run FILE --claim CLAIM --work-package FILE --worker LABEL --operation-key KEY [--reserve-calls N]
-        mehscan state release --project-run FILE --claim CLAIM --assignment ID --operation-key KEY
-        mehscan state pending|pending-batch|fact --project-run FILE --claim CLAIM --input FILE --operation-key KEY
-        mehscan state plan-template (--inventory DIR --source-root ROOT | --project-run FILE) [--policy value|comprehensive] [--selection all|policy]
-                                    [--skill-root DIR] [--provider-contract FILE] [--review-orchestration FILE]
-        mehscan state runtime-template --skill-root DIR [--policy value|comprehensive] [--provider-contract FILE] [--review-orchestration FILE]
-                                       [--research-rounds N] [--research-queries N] [--research-bytes N] [--timeout SECONDS]
-        mehscan memory import-legacy --store FILE --legacy FILE --origin NAME [--legacy-objects FILE]
-        mehscan memory legacy-history --store FILE --origin NAME [--assessment ID]
-        mehscan memory shared-facts --source-root ROOT --inventory DIR [--store FILE] [--input PAGE]
-        mehscan memory knowledge-put --source-root ROOT --inventory DIR --input FILE [--store FILE]
-        mehscan memory knowledge-list --source-root ROOT --inventory DIR [--item ID] [--history true] [--store FILE]
-        mehscan memory knowledge-withdraw --source-root ROOT --inventory DIR --item ID --author NAME --expected-revision ID [--store FILE]
-        mehscan memory location --source-root ROOT --inventory DIR
-        mehscan memory compare --source-root ROOT --inventory DIR --stream STREAM --batch ID [--store FILE]
-        mehscan memory prepare --source-root ROOT --inventory DIR --state-store STATE --stream NAME --generation N --owner TOKEN --skill-root DIR
-        mehscan memory reuse --source-root ROOT --inventory DIR --state-store STATE --stream NAME --owner TOKEN --work-package FILE --skill-root DIR --batch ID --operation-key KEY
-        mehscan memory export (--close-receipt FILE | --source-root ROOT --inventory DIR --stream STREAM --batch ID [--store FILE])
-        mehscan memory retain --source-root ROOT --inventory DIR --state-store DIR --stream STREAM --generation N [--store FILE]
-        mehscan memory assessments --source-root ROOT --inventory DIR --stream STREAM [--store FILE]
-        mehscan memory sync stage --replica FILE --remote URL --publisher-label LABEL --close-receipt FILE [--resolution FILE]
-        mehscan memory sync stage --replica FILE --remote URL --publisher-label LABEL --source-root ROOT --repository-key KEY --inventory DIR --stream NAME --batch ID [--store FILE] [--resolution FILE]
-        mehscan memory sync init|pull|push|status|checkpoint --replica FILE --remote URL --repository-key KEY --source-root ROOT
-        mehscan memory sync context --replica FILE --remote URL --repository-key KEY --source-root ROOT --inventory DIR --stream NAME
-        mehscan memory snapshot --source-root ROOT --inventory DIR [--store FILE] [--base SNAPSHOT]
-        mehscan project prepare ROOT --config FILE --output NEW_DIR [--stream NAME] [--base SNAPSHOT [--base-inventory FINGERPRINT]] [--pull true|false] [--artifact LABEL] [--memory-mode persistent|temporary]
-        mehscan project bind --source-root ROOT --inventory DIR --stream NAME [--store DIR] [--memory-store FILE | --memory-mode temporary]
-        mehscan project resolve --project-run FILE
-        mehscan investigate funnel [ROOT]
-        mehscan investigate evidence [ROOT] [--kind KIND] [--capability NAME] [--language LANG] [--path FILE] [--limit N]
-        mehscan investigate units [ROOT] [--kind KIND] [--capability NAME] [--language LANG] [--path FILE] [--limit N] [--context-lines N]
-        mehscan investigate enclosing [ROOT] --evidence-id ID
-        mehscan investigate structural [ROOT] --language LANG --pattern PATTERN [--path FILE] [--limit N]
-        mehscan investigate outline [ROOT] --path FILE
-        mehscan investigate native-call-sites [ROOT] --callee NAME [--path FILE] [--limit N]
-        mehscan investigate enclosing-at [ROOT] --path FILE --line N
-        mehscan investigate symbol [ROOT] --name NAME [--path FILE | --path-prefix DIR] [--limit N]
-        mehscan investigate references [ROOT] --symbol NAME [--path FILE | --path-prefix DIR] [--limit N] [--summary true|false]
-        mehscan investigate rust-advisories [ROOT] --database DIR [--include-informational true|false] [--output FILE]
-        mehscan investigate provenance [ROOT] [--inventory DIR] [--path-prefix PATH] [--limit N]
-        mehscan investigate paths [ROOT] --name TEXT [--limit N]
-        mehscan investigate imports [ROOT] --name NAME [--limit N]
-        mehscan investigate source [ROOT] --path FILE --start-line N --end-line N
-
-        mehscan investigate source-review-admit [ROOT] --inventory DIR --input FILE --output NEW_DIR [--source-plan FILE]
-        mehscan investigate source-review-check [ROOT] --inventory DIR --input FILE [--source-plan FILE]
-        mehscan investigate source-review-plan --close-receipt FILE [--include-supporting-source true|false]
-        mehscan investigate source-review-plan [ROOT] --inventory DIR [--review-ids ID,ID] [--include-supporting-source true|false]
-        mehscan investigate review-facts [ROOT] --inventory DIR (--notes INPUT --output FILE | --facts FILE) [--contract KEY]
-        mehscan investigate review-inventory [ROOT] --output DIR [--changed-from REF | --files-from FILE] [--diff-mode files|impact|full]
-        mehscan investigate review-inventory [ROOT] --continue-from DIR --marker-page N --output DIR
-        mehscan investigate review-bundles [ROOT] --output DIR [--max-bytes N] [--max-reviews N] [--max-total-reviews N]
-        mehscan investigate review-jobs|review-tasks [ROOT] [--context-lines N] [--limit N] [--offset N]
-                         [--include-review-material true|false] [--repository-key KEY] [--source-repository-key KEY]
-        mehscan investigate review-ledger --inventory DIR --history RUN_ROOT[,RUN_ROOT] --output FILE
-        mehscan investigate review-inventory-list --inventory DIR [--ledger FILE] [--selection all|value|deferred|comprehensive|excluded]
-                         [--capability NAME] [--cwe CWE] [--path-prefix PATH] [--contract KEY] [--operand-kind KIND]
-                         [--group-by contract|implementation] [--offset N] [--limit N]
-        mehscan investigate review-card --bundle FILE --review-id ID
-        mehscan investigate review-sweep --bundle FILE
-        mehscan investigate review-bundle-list --bundle FILE
-        mehscan investigate review-bundle-finalize --bundle FILE --draft FILE --journal-dir DIR --source-root ROOT --output FILE
-        mehscan investigate review-bundle-summary --run DIR [--responses DIR] [--source-root ROOT] [--allow-partial true|false]
-        mehscan investigate review-bundle-triage --bundle FILE --responses FILE [--source-root ROOT] [--summary true|false]
-        mehscan investigate review-response-schema --bundle FILE [--output FILE]
-        mehscan investigate review-bundle-diff --before DIR --after DIR
-
-        Source queries accept --journal FILE.
-        scan --format evidence emits C#, Razor, Web Forms, Java, JavaScript, TypeScript, TSX, Ruby and C/C++ observations, bounded paths and per-file coverage.
-        """;
-
     static int Main(string[] args)
     {
         try
@@ -146,73 +48,7 @@ internal static class Program
         }
         string? root = null;
         var options = new Dictionary<string, string>(StringComparer.Ordinal);
-        string[] allowed = command switch
-        {
-            "scan" => ["--timings", "--format", "--include-tests", "--jobs", "--changed-from", "--files-from", "--diff-mode", "--target", "--merge-base"],
-            "source" => ["--path", "--start-line", "--end-line"],
-            "source-review-admit" => ["--inventory", "--input", "--source-plan", "--output"],
-            "source-review-check" => ["--inventory", "--input", "--source-plan"],
-            "source-review-plan" => ["--close-receipt", "--inventory", "--review-ids", "--include-supporting-source"],
-            "review-facts" => ["--inventory", "--notes", "--facts", "--output", "--contract"],
-            "review-inventory" => ["--changed-from", "--files-from", "--diff-mode", "--target", "--merge-base", "--continue-from", "--marker-page", "--output", "--repository-key", "--source-repository-key", "--include-review-material", "--timings"],
-            "state-work" => ["--project-run", "--claim", "--store", "--stream", "--inventory", "--source-root", "--generation", "--owner", "--review-ids", "--resume-only", "--assignment", "--read-completed-assignment", "--skill-root", "--provider-contract", "--memory-mode", "--memory-store"],
-            "state-allocate" => ["--project-run", "--claim", "--store", "--stream", "--inventory", "--source-root", "--generation", "--owner", "--work-package", "--worker", "--reserve-calls", "--operation-key", "--skill-root", "--provider-contract", "--memory-mode", "--memory-store"],
-            "state-release" => ["--project-run", "--claim","--store", "--stream", "--repository-key", "--generation", "--owner", "--operation-key", "--assignment"],
-            "state-pending" or "state-pending-batch" or "state-fact" => ["--project-run", "--claim", "--store", "--stream", "--inventory", "--source-root", "--generation", "--owner", "--input", "--operation-key"],
-            "state-plan" => ["--work-package","--project-run", "--claim", "--store", "--stream", "--inventory", "--source-root", "--generation", "--owner", "--input", "--expected-plan-id", "--operation-key", "--skill-root", "--provider-contract", "--memory-mode", "--memory-store"],
-            "state-claim" => ["--close-receipt", "--policy","--project-run", "--store", "--stream", "--inventory", "--source-root", "--attempt-id", "--expected-generation", "--operation-key", "--coordination-key", "--retry"],
-            "state-record" => ["--work-package", "--assignment", "--skill-root", "--provider-contract", "--review-execution","--project-run", "--claim", "--store", "--stream", "--inventory", "--source-root", "--run", "--generation", "--owner", "--operation-key", "--allow-partial", "--reviewer", "--supersessions", "--memory-mode", "--memory-store"],
-            "state-end" => ["--project-run", "--claim", "--store", "--stream", "--repository-key", "--generation", "--owner", "--operation-key", "--status", "--memory-mode", "--memory-store", "--inventory", "--source-root"],
-            "state-status" or "state-history" => ["--project-run", "--store", "--stream", "--inventory", "--repository-key"],
-            "state-runtime-template" => ReviewBundles.RuntimeOptions,
-            "state-plan-template" => [.. ReviewBundles.RuntimeOptions, "--inventory", "--source-root", "--project-run", "--selection"],
-            "memory-knowledge-put" => ["--source-root", "--inventory", "--input", "--store"],
-            "memory-knowledge-list" => ["--source-root", "--inventory", "--item", "--history", "--store"],
-            "memory-knowledge-withdraw" => ["--source-root", "--inventory", "--item", "--author", "--expected-revision", "--store"],
-            "memory-import-legacy" => ["--store", "--legacy", "--origin", "--legacy-objects"],
-            "memory-legacy-history" => ["--store", "--origin", "--assessment"],
-            "memory-shared-facts" => ["--source-root", "--inventory", "--store", "--input"],
-            "memory-prepare" => ["--source-root","--inventory","--state-store","--stream","--generation","--owner","--skill-root","--provider-contract","--review-ids","--store","--memory-mode"],
-            "memory-reuse" => ["--source-root","--inventory","--state-store","--stream","--owner","--work-package","--skill-root","--provider-contract","--batch","--operation-key","--store"],
-            "memory-export" => ["--close-receipt", "--source-root", "--inventory", "--stream", "--batch", "--store"],
-            "memory-retain" => ["--source-root", "--inventory", "--stream", "--state-store", "--store", "--generation"],
-            "memory-location" => ["--source-root", "--inventory"],
-            "memory-compare" => ["--source-root", "--inventory", "--stream", "--store", "--batch"],
-            "memory-assessments" => ["--source-root", "--inventory", "--stream", "--store"],
-            "memory-sync-stage" => ["--replica", "--remote", "--publisher-label", "--source-root", "--repository-key", "--inventory", "--stream", "--batch", "--store", "--close-receipt", "--resolution"],
-            "memory-sync-status" or "memory-sync-push" or "memory-sync-init" or "memory-sync-pull" or "memory-sync-checkpoint" => ["--replica", "--remote", "--repository-key", "--source-root"],
-            "memory-sync-context" => ["--replica", "--remote", "--repository-key", "--source-root", "--inventory", "--stream"],
-            "memory-snapshot" => ["--source-root", "--inventory", "--store", "--base"],
-            "project-prepare" => ["--config", "--output", "--stream", "--base", "--artifact", "--pull", "--base-inventory", "--memory-mode"],
-            "project-bind" => ["--source-root", "--inventory", "--stream", "--store", "--memory-store", "--memory-mode"],
-            "project-resolve" => ["--project-run"],
-            "review-bundles" => ["--context-lines", "--max-bytes", "--max-reviews", "--max-total-reviews", "--output", "--inventory", "--review-ids", "--ledger", "--timings", "--include-review-material", "--repository-key", "--source-repository-key", "--scope-label", "--project", "--revision"],
-            "review-jobs" or "review-tasks" => ["--context-lines", "--limit", "--offset", "--include-review-material", "--repository-key", "--source-repository-key"],
-            "review-ledger" => ["--inventory", "--history", "--output"],
-            "review-inventory-list" => ["--inventory", "--ledger", "--selection", "--capability", "--cwe", "--path-prefix",
-                "--contract", "--operand-kind", "--group-by", "--offset", "--limit"],
-            "review-bundle-summary" => ["--run", "--responses", "--source-root", "--allow-partial"],
-            "review-bundle-finalize" => ["--bundle", "--draft", "--journal-dir", "--source-root", "--output"],
-            "review-bundle-triage" => ["--bundle", "--responses", "--source-root", "--summary"],
-            "review-card" => ["--bundle", "--review-id"],
-            "review-bundle-list" or "review-sweep" => ["--bundle"],
-            "review-response-schema" => ["--bundle", "--output"],
-            "review-bundle-diff" => ["--before", "--after"],
-            "native-call-sites" => ["--callee", "--path", "--limit"],
-            "rust-advisories" => ["--database", "--include-informational", "--output"],
-            "provenance" => ["--inventory", "--path-prefix", "--limit"],
-            "outline" => ["--path"],
-            "enclosing" => ["--evidence-id"],
-            "funnel" => [],
-            "evidence" => ["--kind", "--capability", "--language", "--path", "--limit"],
-            "units" => ["--kind", "--capability", "--language", "--path", "--limit", "--context-lines"],
-            "enclosing-at" => ["--path", "--line"],
-            "imports" or "paths" => ["--name", "--limit"],
-            "references" => ["--symbol", "--path", "--path-prefix", "--limit", "--summary"],
-            "symbol" => ["--name", "--limit", "--path", "--path-prefix"],
-            "structural" => ["--path", "--pattern", "--limit", "--language"],
-            _ => throw new ArgumentException("Unknown command. Run mehscan --help for supported commands")
-        };
+        string[] allowed = AllowedOptions(command);
         bool supportsJournal = !scan && !project && command is not ("rust-advisories" or "funnel" or "source-review-plan" or "source-review-check" or "source-review-admit") && !command.StartsWith("review-", StringComparison.Ordinal);
         for (int i = scan ? 1 : sync ? 3 : 2; i < args.Length; i++)
         {
@@ -573,19 +409,6 @@ internal static class Program
                 Required("--pattern"), Number("--limit", 200)), OutputContext.Default.QueryListSourceMatch);
     }
 
-    internal static void WriteResult<T>(T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> info, string? path)
-    {
-        if (path == null) Write(value, info);
-        else File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(value, info));
-    }
-
-    private static void Write<T>(T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> info)
-    {
-        using var stdout = Console.OpenStandardOutput();
-        JsonSerializer.Serialize(stdout, value, info);
-        stdout.WriteByte((byte)'\n');
-    }
-
     private static Language ParseLanguage(string value) => value.ToLowerInvariant() switch
     {
         "c" => Language.C, "cpp" or "c++" => Language.Cpp, "cs" or "c#" or "csharp" => Language.Csharp,
@@ -596,23 +419,3 @@ internal static class Program
         _ => throw new ArgumentException($"Unsupported language '{value}'")
     };
 }
-
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower,
-    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, WriteIndented = true)]
-[JsonSerializable(typeof(Query<List<SourceMatch>>))]
-[JsonSerializable(typeof(Query<SourceMatch>))]
-[JsonSerializable(typeof(MatchReport))]
-[JsonSerializable(typeof(ProvenanceReport))]
-[JsonSerializable(typeof(AdvisoryReport))]
-[JsonSerializable(typeof(BundleList))]
-[JsonSerializable(typeof(BundleDiff))]
-[JsonSerializable(typeof(System.Text.Json.Nodes.JsonObject))]
-[JsonSerializable(typeof(Query<NativeCallResults>))]
-[JsonSerializable(typeof(EvidenceReport))]
-[JsonSerializable(typeof(CompilationCommand[]))]
-[JsonSerializable(typeof(Query<List<string>>))]
-[JsonSerializable(typeof(Query<List<ReferenceGroup>>))]
-[JsonSerializable(typeof(Query<FileOutline>))]
-[JsonSerializable(typeof(Query<Enclosing>))]
-[JsonSerializable(typeof(Query<List<Symbol>>))]
-internal partial class OutputContext : JsonSerializerContext;

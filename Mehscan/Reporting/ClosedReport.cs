@@ -77,7 +77,7 @@ internal static partial class ClosedReport
             _ => report
         };
         ReviewBundles.MakePortable(value);
-        Program.WriteResult(value, OutputContext.Default.JsonObject, output);
+        JsonOutput.WriteResult(value, OutputContext.Default.JsonObject, output);
     }
 
     internal static (string Run, string Digest, ulong Generation) ReadCloseBinding(string path)

@@ -36,11 +36,25 @@ For .NET, the v0.19.0 matched-source manifest accepts C# files. The verdict sele
 
 Run the xUnit suites with `dotnet test --solution Mehscan.slnx -c Release`. [Test projects and coverage](tests/README.md)
 
+## Source layout
+
+`Mehscan` builds the CLI and scanner in one executable project. `AstGrep` supplies structural matching and the managed parser.
+
+| Folder in `Mehscan` | Responsibility |
+| --- | --- |
+| [Cli](Mehscan/Cli) | Command dispatch, options and help |
+| [Workspace](Mehscan/Workspace) | Repository discovery, source ranges, ignore rules and changed-file scopes |
+| [Scanning](Mehscan/Scanning) and [Languages](Mehscan/Languages) | Scan orchestration, evidence, path candidates and language adapters |
+| [Queries](Mehscan/Queries) | Structural, symbol, text and evidence queries |
+| [Review](Mehscan/Review) | Inventories, jobs, bundles, planning, state, memory and publication |
+| [Reporting](Mehscan/Reporting) and [Contracts](Mehscan/Contracts) | Output formats, JSON serialization and persisted schemas |
+| [Evaluation](Mehscan/Evaluation) | Scan benchmarks and offline review evaluation |
+
 ## Adding a language
 
 The scanner discovers files and plans the changed-file scope once. It groups selected files by language, calls each registered evidence pass once per batch, then combines coverage, evidence, paths and diagnostics in report order. A pass owns its parser choice, rule compilation, project indexes and worker loops. [Scan entry point](Mehscan/Scanning/Scanner.cs) · [Pass registry](Mehscan/Scanning/LanguageScan.cs)
 
-1. Put the analyzer under `Mehscan/Languages/<family>/`. Register its grammar IDs and any embedded-template extensions in the pass registry. For a new source extension, also map it to its grammar in repository discovery. [File recognition](Mehscan/Repository.cs)
+1. Put the analyzer under `Mehscan/Languages/<family>/`. Register its grammar IDs and any embedded-template extensions in the pass registry. For a new source extension, also map it to its grammar in repository discovery. [File recognition](Mehscan/Workspace/Repository.cs)
 2. Implement `LanguageEvidence Scan(SourceFile[] files, ScanContext context)`. Return one coverage row per selected file, including unreadable files and parse failures. The result carries the active rule IDs and optional diagnostics. A typed `FileEvidence<T>` keeps the analyzer’s evidence and path lists available for project-wide linking. A new evidence record also needs registration on the serialized `EvidenceItem` base type. [Result contract](Mehscan/Scanning/LanguageEvidence.cs) · [Wire types](Mehscan/Scanning/EvidenceReport.cs)
 3. Use `context.Workers` for file-level parallelism. For cross-file rules, build the project index before collecting results. On an impact scan, `context.Discovered` supplies surrounding files for resolution and the input batch defines which files to report. The Ruby pass shows a small two-stage implementation. [Scan context](Mehscan/Scanning/ScanContext.cs) · [Ruby scanner](Mehscan/Languages/Ruby/RubyScanner.cs)
 4. If review packets need language-specific source context, keep the implementation under the family’s `Review/` directory and connect it through the review dispatcher. Embedded-language readers live under `Templates/`. [Review dispatch](Mehscan/Review/Context/LanguageReviewContext.cs) · [JavaScript review context](Mehscan/Languages/JavaScript/Review/JavaScriptReviewContext.cs)

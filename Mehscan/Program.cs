@@ -38,6 +38,8 @@ internal static class Program
         mehscan investigate source-review-plan --close-receipt FILE [--include-supporting-source true|false]
         mehscan investigate source-review-plan [ROOT] --inventory DIR [--review-ids ID,ID] [--include-supporting-source true|false]
         mehscan investigate review-facts [ROOT] --inventory DIR (--notes INPUT --output FILE | --facts FILE) [--contract KEY]
+        mehscan investigate review-inventory [ROOT] --continue-from DIR --marker-page N --output DIR
+        mehscan investigate review-ledger --inventory DIR --history RUN_ROOT[,RUN_ROOT] --output FILE
         mehscan investigate review-inventory-list --inventory DIR [--ledger FILE] [--selection all|value|deferred|comprehensive|excluded]
                          [--capability NAME] [--cwe CWE] [--path-prefix PATH] [--contract KEY] [--operand-kind KIND]
                          [--group-by contract|implementation] [--offset N] [--limit N]
@@ -94,6 +96,8 @@ internal static class Program
             "source-review-check" => ["--inventory", "--input", "--source-plan"],
             "source-review-plan" => ["--close-receipt", "--inventory", "--review-ids", "--include-supporting-source"],
             "review-facts" => ["--inventory", "--notes", "--facts", "--output", "--contract"],
+            "review-inventory" => ["--continue-from", "--marker-page", "--output", "--repository-key", "--source-repository-key", "--include-review-material", "--timings"],
+            "review-ledger" => ["--inventory", "--history", "--output"],
             "review-inventory-list" => ["--inventory", "--ledger", "--selection", "--capability", "--cwe", "--path-prefix",
                 "--contract", "--operand-kind", "--group-by", "--offset", "--limit"],
             "review-bundle-summary" => ["--run", "--responses", "--source-root", "--allow-partial"],
@@ -171,6 +175,22 @@ internal static class Program
         {
             Write(ReviewBundles.ReviewFacts(Required("--inventory"), root, options.GetValueOrDefault("--notes"), options.GetValueOrDefault("--facts"),
                 options.GetValueOrDefault("--output"), options.GetValueOrDefault("--contract")), OutputContext.Default.JsonObject);
+            return;
+        }
+        if (command == "review-inventory")
+        {
+            var started = System.Diagnostics.Stopwatch.StartNew();
+            bool? material = options.ContainsKey("--include-review-material") ? ReviewFlag("--include-review-material") : null;
+            var result = ReviewBundles.ContinueMarkers(root, Required("--continue-from"), Number("--marker-page"), Required("--output"), material,
+                options.GetValueOrDefault("--repository-key"), options.GetValueOrDefault("--source-repository-key"));
+            if (ReviewFlag("--timings"))
+                Console.Error.WriteLine(JsonSerializer.Serialize(ReviewBundles.InventoryTimings(started.ElapsedMilliseconds), OutputContext.Default.JsonObject));
+            Write(result, OutputContext.Default.JsonObject);
+            return;
+        }
+        if (command == "review-ledger")
+        {
+            Write(ReviewBundles.BuildLedger(Required("--inventory"), Required("--history"), Required("--output")), OutputContext.Default.JsonObject);
             return;
         }
         if (command == "review-inventory-list")

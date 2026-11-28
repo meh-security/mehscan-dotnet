@@ -10,9 +10,12 @@ internal static partial class ReviewBundles
 {
     private static string Digest(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
-    private static JsonObject ReadInventoryCache(string directory, string root, out string inputFingerprint)
+    private static JsonObject ReadInventoryCache(string directory, string root, out string inputFingerprint) =>
+        ValidateInventoryCache(Read(Path.Combine(directory, "scan-cache.json")), root, out inputFingerprint);
+
+    private static JsonObject ValidateInventoryCache(JsonElement document, string root, out string inputFingerprint)
     {
-        var cache = FindingContract.ReadInventory(Read(Path.Combine(directory, "scan-cache.json")));
+        var cache = FindingContract.ReadInventory(document);
         root = BoundRoot(root);
         Require(Str(cache["schema_version"]) == "38", "Unsupported review inventory version");
         var scan = cache["scan"]!.AsObject();

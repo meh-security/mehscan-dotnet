@@ -54,6 +54,10 @@ Use `investigate source-review-plan ROOT --inventory DIR` to prepare byte-bounde
 
 Use `investigate review-facts ROOT --inventory DIR --notes notes.json --output facts.json` to attach reviewer notes to an inventory. Each note supplies a contract, a statement, source line citations and remaining checks. Reopen it with `--facts facts.json` to verify the citations against the current source. An optional `--contract` selects one set of notes.
 
+For a large ASP.NET review, `investigate review-inventory ROOT --continue-from DIR --marker-page N --output NEXT_DIR` opens the next page of mutation-handler questions. The inventory overview records how many markers were recognized, admitted and deferred.
+
+Use `investigate review-ledger --inventory DIR --history RUN_ROOT[,RUN_ROOT] --output ledger.json` to consolidate completed decisions from earlier runs. Each history root supplies its inventory overview and bound review requests. Conflicting decisions stay open.
+
 Inventory queries support filters for capability, CWE, path prefix, operand kind and contract. Group by `contract` to find shared evidence questions or by `implementation` to plan source reads. A ledger must match both inventory fingerprints and the entry count. The value queue omits completed entries and reopens deferred questions when their dependencies or related observations warrant another look.
 
 The response schema binds the fingerprint, result count, review IDs and selected anchors to the request. The diff checks each manifest against its request files, compares historical review payloads, and reports whether content, bundle membership, layout or the shared review contract changed. Use `investigate review-bundle-triage` to bind answers to their request, `review-bundle-finalize` to validate responses, and `review-bundle-summary` to inspect the verdicts and outstanding work in a run.

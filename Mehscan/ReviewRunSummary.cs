@@ -30,7 +30,7 @@ internal static partial class ReviewBundles
         ReadRun(directory, responses, root, partial, null, out _);
 
     private static JsonObject ReadRun(string directory, string? responses, string? root, bool partial,
-        Action<BoundRequest, JsonObject>? consume, out JsonObject manifest)
+        Action<BoundRequest, JsonObject>? consume, out JsonObject manifest, JsonElement? historyRequests = null)
     {
         manifest = FindingContract.ReadReview(Read(Path.Combine(directory, "manifest.json")), "PathReviewBundleManifest");
         JsonElement? binding = manifest["impact_scope"] is JsonObject scope ? ValidateRunBinding(directory, scope, root) : null;
@@ -53,7 +53,7 @@ internal static partial class ReviewBundles
         {
             string name = Str(entry["filename"])!;
             byte[] bytes = File.ReadAllBytes(FilenameIn(Path.Combine(directory, "requests"), name));
-            if (binding is {} map) CheckRequestBytes(map, name, bytes);
+            if ((historyRequests ?? binding) is {} map) CheckRequestBytes(map, name, bytes);
             var bundle = ParseBundle(bytes);
             Require(JsonNode.DeepEquals(manifest["impact_scope"], bundle["impact_scope"]) &&
                 JsonNode.DeepEquals(bundle["review_ids"], entry["review_ids"]) && (ulong)bundle["review_ids"]!.AsArray().Count == (ulong)entry["review_count"]! &&

@@ -5,15 +5,15 @@ namespace Mehscan;
 
 internal static partial class ReviewBundles
 {
-    private static void WriteNewInventory(string directory, string root, JsonObject inventory, string fingerprint)
+    private static void WriteNewInventory(string directory, string root, JsonObject inventory, string fingerprint, bool allowExisting = false)
     {
         directory = Path.GetFullPath(directory);
-        if (Path.Exists(directory)) throw new IOException("Inventory output must be a new directory");
-        Reporting.ProjectReceipt.Outside(root, directory);
+        if (Path.Exists(directory) && !(allowExisting && Directory.Exists(directory))) throw new IOException("Inventory output must be a new directory");
+        if (!allowExisting) Reporting.ProjectReceipt.Outside(root, directory);
         string parent = Path.GetDirectoryName(directory) ?? throw new IOException("Inventory requires an output directory");
         Directory.CreateDirectory(parent);
         parent = ChangedPaths.Resolve(parent);
-        Reporting.ProjectReceipt.Outside(root, Path.Combine(parent, Path.GetFileName(directory)));
+        if (!allowExisting) Reporting.ProjectReceipt.Outside(root, Path.Combine(parent, Path.GetFileName(directory)));
         var totals = inventory["scan"]!["coverage"]!["totals"];
         var summary = Pick(inventory, "schema_version", "source_fingerprint", "include_review_material", "identity_catalog", "entries", "admission_audit", "marker_admission");
         var entries = Objects(inventory["entries"]).ToArray();
@@ -42,7 +42,29 @@ internal static partial class ReviewBundles
             Program.WriteResult(summary, OutputContext.Default.JsonObject, Path.Combine(staging, "inventory.json"));
             Program.WriteResult(overview, OutputContext.Default.JsonObject, Path.Combine(staging, "overview.json"));
             File.WriteAllText(Path.Combine(staging, "scan-cache.json"), WireJson(inventory));
-            Directory.Move(staging, directory);
+            if (allowExisting && Directory.Exists(directory))
+            {
+                var installed = new List<(string Destination, string? Backup)>();
+                try
+                {
+                    foreach (string name in new[] { "scan-cache.json", "inventory.json", "overview.json" })
+                    {
+                        string file = Path.Combine(staging, name), destination = Path.Combine(directory, name);
+                        string? backup = File.Exists(destination) ? file + ".bak" : null;
+                        if (backup == null) File.Move(file, destination);
+                        else File.Replace(file, destination, backup);
+                        installed.Add((destination, backup));
+                    }
+                }
+                catch
+                {
+                    foreach (var (destination, backup) in installed.AsEnumerable().Reverse())
+                        if (backup == null) File.Delete(destination);
+                        else File.Move(backup, destination, true);
+                    throw;
+                }
+            }
+            else Directory.Move(staging, directory);
         }
         finally { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
 

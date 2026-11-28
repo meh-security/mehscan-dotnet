@@ -27,23 +27,26 @@ internal static class RuleCatalog
         }, StringComparer.Ordinal));
 
     // The relation catalog describes which source capabilities are eligible for each sink.
-    internal static readonly Lazy<Dictionary<string, HashSet<string>>> RelationSources = new(() =>
+    internal sealed record Relation(string Sink, string[] Sources, string[] Inputs, string[] Cwes, string? Protection);
+    internal static readonly Lazy<ILookup<string, Relation>> Relations = new(() =>
     {
         using var stream = typeof(RuleCatalog).Assembly.GetManifestResourceStream("security-paths.yml")!;
         using var reader = new StreamReader(stream);
         var yaml = new YamlStream();
         yaml.Load(reader);
-        var result = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        foreach (YamlMappingNode relation in (YamlSequenceNode)yaml.Documents.Single().RootNode)
+        var relations = ((YamlSequenceNode)yaml.Documents.Single().RootNode).Cast<YamlMappingNode>().Select(row =>
         {
-            string sink = relation["sink"]["capability"].ToString();
-            var source = (YamlMappingNode)relation["source"];
-            if (!result.TryGetValue(sink, out var capabilities)) result.Add(sink, capabilities = new(StringComparer.Ordinal));
-            if (source.Children.TryGetValue("capability", out var single)) capabilities.Add(single.ToString());
-            capabilities.UnionWith(Values(source, "capabilities"));
-        }
-        return result;
+            var source = (YamlMappingNode)row["source"];
+            var sink = (YamlMappingNode)row["sink"];
+            var sources = source.Children.TryGetValue("capability", out var single) ? [single.ToString()] : Values(source, "capabilities");
+            string? protection = row.Children.TryGetValue("protection", out var guard) ? guard["capability"].ToString() : null;
+            return new Relation(sink["capability"].ToString(), sources, Values(sink, "input_roles"), Values(row, "cwe_candidates"), protection);
+        });
+        return relations.ToLookup(relation => relation.Sink, StringComparer.Ordinal);
     });
+
+    internal static readonly Lazy<Dictionary<string, HashSet<string>>> RelationSources = new(() =>
+        Relations.Value.ToDictionary(g => g.Key, g => g.SelectMany(r => r.Sources).ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal));
 
     private static IEnumerable<YamlMappingNode> ReadRules(Func<string, bool>? acceptCatalog)
     {

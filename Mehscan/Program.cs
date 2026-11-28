@@ -102,7 +102,7 @@ internal static class Program
         mehscan investigate review-bundle-diff --before DIR --after DIR
 
         Source queries accept --journal FILE.
-        scan --format evidence emits C#, Razor, Web Forms, Ruby and C/C++ observations, bounded paths and per-file coverage.
+        scan --format evidence emits C#, Razor, Web Forms, JavaScript, TypeScript, TSX, Ruby and C/C++ observations, bounded paths and per-file coverage.
         """;
 
     static int Main(string[] args)

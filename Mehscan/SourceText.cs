@@ -21,10 +21,19 @@ internal sealed class SourceText
         SearchValues.Create(Enumerable.Range(0x80, 64).Select(b => (byte)b).ToArray());
 
     public SourceText(SourceFile file, bool scanInput = false, ScanProfile? profile = null)
+        : this(file.Relative, Read(file, scanInput, profile), profile) { }
+
+    private static byte[] Read(SourceFile file, bool scanInput, ScanProfile? profile)
     {
-        path = file.Relative;
+        using var read = profile?.Measure("source_read");
+        return ReadBytes(file, scanInput);
+    }
+
+    internal SourceText(string relative, byte[] data, ScanProfile? profile = null)
+    {
+        path = relative;
         Profile = profile;
-        using (profile?.Measure("source_read")) Bytes = ReadBytes(file, scanInput);
+        Bytes = data;
         ReadOnlySpan<byte> bytes = Bytes;
         for (int from = 0; from < bytes.Length;)
         {

@@ -48,13 +48,15 @@ internal static class Scanner
         var (selected, scope) = Select(discovered, includeTests, request);
         profile?.SelectWorkers(jobs, selected);
         var analysisScope = deferLocationFilter && scope?.ResultPolicy == "changed_locations" ? null : scope;
-        var native = Scan<CallEvidence>(selected.Where(f => f.Language.HasValue && f.Language is not (Language.Ruby or Language.Csharp)).ToArray(), analysisScope, jobs, true, NativeEvidence.Collect, profile);
+        var native = Scan<CallEvidence>(selected.Where(f => f.Language.HasValue && !JavaScriptAnalysis.Supports(f.Language) && f.Language is not (Language.Ruby or Language.Csharp)).ToArray(), analysisScope, jobs, true, NativeEvidence.Collect, profile);
+        var scripts = JavaScriptAnalysis.Scan(selected.Where(f => JavaScriptAnalysis.Supports(f.Language) || EjsScripts.Supports(f.Relative)).ToArray(), discovered, analysisScope, includeTests, jobs, profile, out var scriptRules);
         var ruby = RubyScanner.Scan(selected.Where(f => f.Language == Language.Ruby).ToArray(), analysisScope, jobs);
         var csharp = CsharpScanner.Scan(selected.Where(f => f.Language == Language.Csharp).ToArray(), discovered, analysisScope, jobs, profile);
-        var templates = TemplateScanner.Scan(selected.Where(f => !f.Language.HasValue).ToArray(), analysisScope, jobs, profile);
+        var templates = TemplateScanner.Scan(selected.Where(f => !f.Language.HasValue && TemplateScanner.Supports(f.Relative)).ToArray(), analysisScope, jobs, profile);
         var files = native.Select(f => (
                 Coverage: new EvidenceCoverage(f.Path, f.Language, f.Status, f.Matches.Count, f.Detail),
                 Evidence: (IEnumerable<EvidenceItem>)f.Matches))
+            .Concat(scripts.Select(f => (f.Coverage, Evidence: (IEnumerable<EvidenceItem>)f.Evidence)))
             .Concat(ruby.Select(f => (f.Coverage, Evidence: (IEnumerable<EvidenceItem>)f.Evidence)))
             .Concat(csharp.Select(f => (f.Coverage, Evidence: (IEnumerable<EvidenceItem>)f.Evidence)))
             .Concat(templates.Select(f => (f.Coverage, Evidence: (IEnumerable<EvidenceItem>)f.Evidence)))
@@ -62,21 +64,21 @@ internal static class Scanner
         var coverage = files.Select(f => f.Coverage).ToArray();
         profile?.Count("files", coverage.Count(c => c.Status != "unreadable"));
         var evidence = files.SelectMany(f => f.Evidence).ToArray();
-        if (ruby.Length == 0 && csharp.Length == 0 && templates.Length == 0)
+        if (scripts.Length == 0 && ruby.Length == 0 && csharp.Length == 0 && templates.Length == 0)
             return new("mehscan.native-call-evidence/v1", ".", NativeEvidence.RuleIds, coverage, evidence, scope);
-        List<string> rules = [.. NativeEvidence.RuleIds];
+        List<string> rules = [.. NativeEvidence.RuleIds, .. scriptRules];
         if (csharp.Length > 0) rules.AddRange(CsharpScanner.RuleIds);
         if (ruby.Length > 0) rules.AddRange(RubyOperations.RuleIds);
         if (templates.Any(f => f.Coverage.Language == "razor")) rules.AddRange(Razor.RuleIds);
         if (templates.Any(f => f.Coverage.Language == "webforms")) rules.AddRange(WebForms.RuleIds);
         return new("mehscan.source-evidence/v1", ".", [.. rules], coverage, evidence, scope,
-            ruby.SelectMany(f => f.Paths).Concat(csharp.SelectMany(f => f.Paths)).Concat(templates.SelectMany(f => f.Paths)).OrderBy(p => p.Id, StringComparer.Ordinal).ToArray());
+            scripts.SelectMany(f => f.Paths).Concat(ruby.SelectMany(f => f.Paths)).Concat(csharp.SelectMany(f => f.Paths)).Concat(templates.SelectMany(f => f.Paths)).OrderBy(p => p.Id, StringComparer.Ordinal).ToArray());
     }
 
     private static (SourceFile[], ImpactScope?) Select(List<SourceFile> discovered, bool includeTests, ChangeRequest? request)
     {
         var files = discovered.Where(f => f.Language.HasValue ||
-            TemplateScanner.Supports(f.Relative) && (includeTests || !Repository.IsNonproduction(f.Relative))).ToArray();
+            (TemplateScanner.Supports(f.Relative) || EjsScripts.Supports(f.Relative)) && (includeTests || !Repository.IsNonproduction(f.Relative))).ToArray();
         var scope = request?.Plan(files);
         if (scope is { FullScan: false })
         {

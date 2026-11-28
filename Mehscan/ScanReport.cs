@@ -97,10 +97,13 @@ internal static class ScanReport
             bool outside = included != null && !included.Contains(path);
             var entry = entries.GetValueOrDefault(path);
             string? language = file.Language?.ToString().ToLowerInvariant();
+            if (entry?.Status == "ignored") language = null;
+            if (entry != null && EjsScripts.Supports(path) && entry.Status != "ignored") language = entry.Language;
             string? reason = null, omit = null;
             string status = "ignored";
             var phase = discovered;
             if (file.IsLink) reason = "symbolic link is not followed";
+            else if (entry?.Status == "ignored") reason = entry.Detail;
             else if (entry != null && language == null)
             {
                 status = entry.Status == "scanned" ? "scanned" : "secret_skipped";

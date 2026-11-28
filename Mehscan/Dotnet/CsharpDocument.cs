@@ -7,7 +7,7 @@ internal sealed partial class CsharpDocument(SourceFile file, SourceText source,
 {
     public SourceFile File => file;
     public readonly List<DotnetEvidence> Evidence = [];
-    private readonly List<int> methods = [], invocations = [], contracts = [];
+    private readonly List<int> methods = [], invocations = [], creations = [], contracts = [];
     private readonly HashSet<string> declaredTypes = new(StringComparer.Ordinal);
     private readonly HashSet<string> usings = new(StringComparer.Ordinal);
     private Dictionary<string, List<int>>? receiverDeclarations;
@@ -21,6 +21,7 @@ internal sealed partial class CsharpDocument(SourceFile file, SourceText source,
             switch (Kind(n))
             {
                 case "method_declaration": methods.Add(n); break;
+                case "object_creation_expression": creations.Add(n); break;
                 case "invocation_expression": invocations.Add(n); break;
                 case "record_declaration": case "class_declaration": case "struct_declaration":
                     declaredTypes.Add(Name(n));

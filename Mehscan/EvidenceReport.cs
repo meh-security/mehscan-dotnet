@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 
 namespace Mehscan;
 
+internal sealed record OperandFact(string Role, string Kind, Location Location, string Value, string[] RemainingChecks);
 internal sealed record EvidenceCoverage(string Path, string Language, string Status, int EvidenceCount, string? Detail = null);
 internal sealed record EvidenceReport(string SchemaVersion, string Root, string[] ImplementedRules, EvidenceCoverage[] Coverage,
     EvidenceItem[] Evidence, ImpactScope? ImpactScope, DirectPath[]? SecurityPaths = null);

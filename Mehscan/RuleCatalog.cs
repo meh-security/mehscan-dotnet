@@ -4,7 +4,8 @@ using YamlDotNet.RepresentationModel;
 
 namespace Mehscan;
 
-internal sealed record RuleDefinition(string Id, string Kind, string Capability, string Confidence, int Version, string[] Cwe, string[] Tags);
+internal sealed record RuleSymbol(string Canonical, Dictionary<string, int> Captures);
+internal sealed record RuleDefinition(string Id, string Kind, string Capability, string Confidence, int Version, string[] Cwe, string[] Tags, RuleSymbol[] Symbols);
 internal sealed record RulePattern(RuleDefinition Definition, Pattern Pattern, Dictionary<string, string> Captures);
 
 internal static class RuleCatalog
@@ -12,7 +13,7 @@ internal static class RuleCatalog
     private static string[] Values(YamlMappingNode rule, string name) =>
         rule.Children.TryGetValue(name, out var list) ? ((YamlSequenceNode)list).Select(node => node.ToString()).ToArray() : [];
 
-    public static Dictionary<Language, List<RulePattern>> Compile(HashSet<Language> requested, Func<string, bool>? acceptCatalog = null, Func<string, bool>? acceptRule = null)
+    public static Dictionary<Language, List<RulePattern>> Compile(HashSet<Language> requested, Func<string, bool>? acceptCatalog = null, Func<string, bool>? acceptRule = null, bool includeSymbols = false)
     {
         var rules = requested.ToDictionary(language => language, _ => new List<RulePattern>());
         if (requested.Count == 0) return rules;
@@ -35,7 +36,10 @@ internal static class RuleCatalog
                 var definition = new RuleDefinition(id, rule["kind"].ToString(), rule["capability"].ToString(),
                     rule.Children.TryGetValue("confidence", out var confidence) ? confidence.ToString() : "high",
                     int.Parse(rule["version"].ToString(), System.Globalization.CultureInfo.InvariantCulture),
-                    Values(rule, "cwe"), Values(rule, "tags"));
+                    Values(rule, "cwe"), Values(rule, "tags"), includeSymbols && rule.Children.TryGetValue("symbols", out var symbols)
+                        ? ((YamlSequenceNode)symbols).Cast<YamlMappingNode>().Select(sym => new RuleSymbol(sym["canonical"].ToString(),
+                            ((YamlMappingNode)sym["captures"]).ToDictionary(p => p.Key.ToString(),
+                                p => int.Parse(p.Value.ToString(), System.Globalization.CultureInfo.InvariantCulture)))).ToArray() : []);
                 foreach (YamlMappingNode spec in (YamlSequenceNode)match["any"])
                 {
                     string? selector = spec.Children.TryGetValue("selector", out var kind) ? kind.ToString() : null;

@@ -168,8 +168,8 @@ internal sealed partial class CsharpDocument
         if (QuotedValue(Text(download)) is { Length: > 0 }) return;
         var item = OutputObservation(node, content, HtmlFile, "sink", "html_output", "content", "CWE-79",
             ["http", "response", "html", "file-response", "disposition-review", "aspnet-core"]);
-        item.Captures.Add("content_type", Capture(mime));
-        if (download >= 0) item.Captures.Add("download_name", Capture(download));
+        item.Captures!.Add("content_type", Capture(mime));
+        if (download >= 0) item.Captures!.Add("download_name", Capture(download));
     }
 
     private bool ShadowsFileType(string name)

@@ -83,7 +83,11 @@ C# evidence also covers deserialization. It resolves five legacy formatter types
 
 The response-output rules cover raw header values, content-disposition filenames, same-value newline rejection, inline HTML file results and trusted markup. Logger calls distinguish rendered messages, static structured templates and potentially sensitive arguments. Response-body evidence distinguishes writes to a framework console or typed string buffer. HTML encoding observations and their source ranges are available for review. As in v0.19.0, a path marked `protected` can associate an encoder with the same input elsewhere in the method. Inspect its recorded steps before relying on that label.
 
-For a recognized HTTP or RPC input that reaches a supported output or serializer payload, `security_paths` records the parameter and each supported local alias or projection. A branch-dependent path carries an explicit uncertainty reason. Changed-line scans retain the source and sink for a returned path. Each report lists its implemented rules. Further C# operation and data-flow passes are tracked in the migration plan.
+Classic ASP.NET code-behind scans recognize Web Forms request collections, upload streams, uploaded filenames, script includes and MVC request-validation attributes. A bounded cookie rule links an identity extracted from a decoded cookie to a token issuer when the method uses that identity. It records the link as syntactic evidence.
+
+Filesystem observations distinguish a filename that selects a destination from uploaded bytes written there. The scanner resolves System.IO imports and aliases, honors source and destination argument names on copy and move calls, and records the access mode for `File.Open` and `FileStream`. If the mode depends on a runtime value, the evidence records the outstanding check. A changed-line scan retains the observations used by any returned path.
+
+For a recognized HTTP or RPC input that reaches a supported output, file operation or serializer payload, `security_paths` records the parameter and each supported local alias or projection. A branch-dependent path carries an explicit uncertainty reason. Each report lists its implemented rules. Further C# operation and data-flow passes are tracked in the migration plan.
 
 ## Ruby evidence and direct Rails paths
 

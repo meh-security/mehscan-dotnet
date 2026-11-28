@@ -2,8 +2,7 @@ using System.Globalization;
 
 namespace Mehscan;
 
-internal sealed record RubyOperandFact(string Role, string Kind, Location Location, string Value, string[] RemainingChecks);
-internal sealed record RubyContext(bool Comment, Reachability Reachability, Availability Availability, RubyOperandFact[]? OperandFacts = null);
+internal sealed record RubyContext(bool Comment, Reachability Reachability, Availability Availability, OperandFact[]? OperandFacts = null);
 internal sealed record RubyEvidence(string Id, string RuleId, string Kind, string Capability, Location Location,
     string? EnclosingSymbol, Dictionary<string, SourceMatch> Captures, string[]? CweCandidates, string[] Tags,
     string Confidence, EvidenceProvenance Provenance, RubyContext Context) : EvidenceItem;

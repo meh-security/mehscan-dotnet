@@ -9,7 +9,7 @@ internal sealed partial class CsharpDocument
         public readonly Dictionary<string, List<int>> Types = new(StringComparer.Ordinal);
         public readonly Dictionary<int, string> Qualified = [];
         public readonly Dictionary<string, List<int>> Identifiers = new(StringComparer.Ordinal);
-        public readonly Dictionary<(int Type, string Name, bool Command), bool> FieldTypes = [];
+        public readonly Dictionary<(int Type, string Name, ReceiverType Expected), bool> FieldTypes = [];
     }
 
     private DatabaseBindings? databaseBindings;
@@ -50,15 +50,23 @@ internal sealed partial class CsharpDocument
 
     private bool DbTypeNode(int n) => Kind(n) is "class_declaration" or "struct_declaration" or "record_declaration";
     private int DbOwner(int n) => tree.Ancestors(n).FirstOrDefault(DbTypeNode, -1);
-    private static bool DbType(string type, bool command)
+    private enum ReceiverType { Command, Connection, HttpClient, WebClient, HttpRequestMessage }
+
+    private static bool DbType(string type, bool command) => MatchesReceiverType(type, command ? ReceiverType.Command : ReceiverType.Connection);
+    private static bool MatchesReceiverType(string type, ReceiverType expected) => Terminal(type.Trim().TrimEnd('?')) switch
     {
-        string name = Terminal(type.Trim().TrimEnd('?'));
-        return command ? name is "SqlCommand" or "DbCommand" or "IDbCommand" or "NpgsqlCommand" or "MySqlCommand" or "SqliteCommand"
-            or "SQLiteCommand" or "OracleCommand" or "OleDbCommand" or "OdbcCommand" or "SqlBatchCommand" or "NpgsqlBatchCommand" or "MySqlBatchCommand" :
-            name is "IDbConnection" or "DbConnection" or "SqlConnection" or "NpgsqlConnection" or "MySqlConnection" or "MySqlConnector" or
-            "SQLiteConnection" or "SqliteConnection" or "OracleConnection";
-    }
-    private bool DatabaseReceiver(int site, string name, bool command, int depth = 0)
+        "SqlCommand" or "DbCommand" or "IDbCommand" or "NpgsqlCommand" or "MySqlCommand" or "SqliteCommand" or "SQLiteCommand" or
+            "OracleCommand" or "OleDbCommand" or "OdbcCommand" or "SqlBatchCommand" or "NpgsqlBatchCommand" or "MySqlBatchCommand" => expected == ReceiverType.Command,
+        "IDbConnection" or "DbConnection" or "SqlConnection" or "NpgsqlConnection" or "MySqlConnection" or "MySqlConnector" or
+            "SQLiteConnection" or "SqliteConnection" or "OracleConnection" => expected == ReceiverType.Connection,
+        "HttpClient" => expected == ReceiverType.HttpClient,
+        "WebClient" => expected == ReceiverType.WebClient,
+        "HttpRequestMessage" => expected == ReceiverType.HttpRequestMessage,
+        _ => false
+    };
+
+    private bool DatabaseReceiver(int site, string name, bool command) => TypedReceiver(site, name, command ? ReceiverType.Command : ReceiverType.Connection);
+    private bool TypedReceiver(int site, string name, ReceiverType expected, int depth = 0)
     {
         var index = DatabaseIndex();
         if (index.Events.TryGetValue((FlowScope(site), name), out var events))
@@ -69,26 +77,26 @@ internal sealed partial class CsharpDocument
             {
                 int n = events[k];
                 if (tree[n].Start >= tree[site].Start) continue;
-                if (Kind(n) == "parameter") return DbType(Text(tree.Field(n, "type")), command);
+                if (Kind(n) == "parameter") return MatchesReceiverType(Text(tree.Field(n, "type")), expected);
                 bool decl = Kind(n) == "variable_declarator";
                 if (decl && !DatabaseLocalVisible(n, site)) continue;
                 string type = decl ? Text(tree.Field(tree[n].Parent, "type")).Trim() : "";
-                if (DbType(type, command)) return true;
+                if (MatchesReceiverType(type, expected)) return true;
                 int value = decl ? Initializer(n) : tree.Field(n, "right");
                 if (value < 0) return false;
                 for (int i = value; i < tree[value].Next; i++)
-                    if (Kind(i) == "object_creation_expression") return DbType(Text(tree.Field(i, "type")), command);
+                    if (Kind(i) == "object_creation_expression") return MatchesReceiverType(Text(tree.Field(i, "type")), expected);
                 string alias = Text(value).Trim();
-                return depth < 4 && type == "var" && alias != name && Identifier(alias) && DatabaseReceiver(n, alias, command, depth + 1);
+                return depth < 4 && type == "var" && alias != name && Identifier(alias) && TypedReceiver(n, alias, expected, depth + 1);
             }
         }
         int owner = DbOwner(site);
         if (owner < 0) return false;
-        if (Children(Children(owner, "parameter_list").FirstOrDefault(-1), "parameter").Any(p => Name(p) == name && DbType(Text(tree.Field(p, "type")), command))) return true;
-        if (!index.FieldTypes.TryGetValue((owner, name, command), out bool bound))
+        if (Children(Children(owner, "parameter_list").FirstOrDefault(-1), "parameter").Any(p => Name(p) == name && MatchesReceiverType(Text(tree.Field(p, "type")), expected))) return true;
+        if (!index.FieldTypes.TryGetValue((owner, name, expected), out bool bound))
         {
             bound = FieldType();
-            index.FieldTypes.Add((owner, name, command), bound);
+            index.FieldTypes.Add((owner, name, expected), bound);
         }
         return bound;
 
@@ -113,7 +121,7 @@ internal sealed partial class CsharpDocument
             int field = members[0];
             if (Kind(field) is not ("field_declaration" or "property_declaration")) return false;
             if (outer && !Modifier(field, "static") || inherited && !Children(field, "modifier").Any(m => Text(m) is "protected" or "public" or "internal")) return false;
-            return DbType(Text(tree.Field(Kind(field) == "property_declaration" ? field : Children(field, "variable_declaration").FirstOrDefault(-1), "type")), command);
+            return MatchesReceiverType(Text(tree.Field(Kind(field) == "property_declaration" ? field : Children(field, "variable_declaration").FirstOrDefault(-1), "type")), expected);
         }
         IEnumerable<int> LocalBases(int type)
         {

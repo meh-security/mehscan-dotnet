@@ -54,7 +54,7 @@ internal sealed partial class CsharpDocument
         redirectControls.Sort((a, b) => a.Site != b.Site ? a.Site.CompareTo(b.Site) : string.CompareOrdinal(a.Item.RuleId, b.Item.RuleId));
         foreach (var (site, value, rule) in sinks)
         {
-            string[] tags = ReviewLanguageOperand(Text(value).Trim(), Literal(value)) ? [.. rule.Tags, "review-origin:decision-critical", "review-language:csharp"] : rule.Tags;
+            string[] tags = HttpTags([.. rule.Tags], value, Literal(value), redirect: true);
             AddObservation(site, value, rule.Id, rule.Kind, rule.Capability, "location", rule.Cwe, tags, "ast-grep 0.45.1", rule.Confidence, version: rule.Version);
         }
     }

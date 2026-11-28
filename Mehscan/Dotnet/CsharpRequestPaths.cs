@@ -21,7 +21,7 @@ internal sealed partial class CsharpDocument
                     string[]? cwes = input.Capability switch
                     {
                         "external_input" when sink.Capability is "database_query" or "process_execution" or "dynamic_code_execution" or
-                            "deserialization" or "xpath_query" or "filesystem_read" or "filesystem_write" => sink.CweCandidates,
+                            "deserialization" or "outbound_network_request" or "xpath_query" or "filesystem_read" or "filesystem_write" => sink.CweCandidates,
                         "http_request_data" => sink.Capability is "html_output" ? ["CWE-79"] : sink.CweCandidates,
                         "uploaded_file_content" when sink.Capability is "file_upload" or "deserialization" => sink.CweCandidates,
                         "archive_entry_path" when sink.Capability == "filesystem_write" && sink.Captures?.GetValueOrDefault("path")?.Location.Start.ByteOffset == tree[target].Start => ["CWE-22"],
@@ -39,7 +39,7 @@ internal sealed partial class CsharpDocument
                         AddInputPath(input, sink, [], protections: protections, cwes: cwes);
                         continue;
                     }
-                    bool lexical = input.Capability == "archive_entry_path" || sink.Capability == "redirect";
+                    bool lexical = input.Capability == "archive_entry_path" || sink.Capability is "redirect" or "outbound_network_request";
                     if (conditional && !lexical || tree[node].End > tree[target].Start) continue;
                     if (!assignments.TryGetValue(scope, out var writes)) assignments.Add(scope, writes = LocalWrites(scope));
                     if (RequestTransfers(node, target, writes, lexical && conditional) is {} steps) AddInputPath(input, sink, steps, conditional, protections, cwes: cwes);

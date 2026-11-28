@@ -107,6 +107,8 @@ Outbound HTTP analysis covers typed `HttpClient` and `WebClient` methods, `HttpR
 
 C# scans follow controller-bound inputs through a uniquely resolved service method and an optional repository call. Paths retain each call site and the receiving parameter, including when a changed line is in a different file from the sink.
 
+The C# scanner also follows MongoDB filter construction, Json.NET type-name settings, XML resolver state and PowerShell script invocation. ASP.NET Identity, token generators, key derivation, encryption and JWT signing produce configuration and control evidence.
+
 EF model analysis also follows a request-selected key into a resource lookup, records owner or tenant comparisons in the query, and distinguishes whole-model writes from explicit field mapping. It checks reflected response-field names against sensitive properties declared on the model. An adjacent repeat lookup with the same receiver and stable scalar key links back to the original review.
 
 For a recognized HTTP or RPC input that reaches a supported output, file operation or serializer payload, `security_paths` records the parameter and each supported local alias or projection. A branch-dependent path carries an explicit uncertainty reason. Each report lists its implemented rules. Further C# operation and data-flow passes are tracked in the migration plan.

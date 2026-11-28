@@ -23,18 +23,23 @@ internal static partial class ReviewBundles
         foreach (string suffix in new[] { "", ".lock", "-info", "-wal", "-shm", "-journal" }) CheckStore(input.Root, replica + suffix);
         using var guard = AcquireStoreLock(replica + ".lock");
         BindReplica(input.Root, replica, remote, key, bootstrap: false);
+        var state = StageBoundPublication(input, replica, remote, key, id, label, assessments, dependencies, resolution);
+        if (state == PublicationStage.Published) RefreshBoundReplica(input.Root, replica, remote, key, initialize: false);
+        return new() { ["status"] = "staged", ["publication"] = id, ["assessments"] = assessments.Length, ["reused"] = state != PublicationStage.Added };
+    }
+
+    private enum PublicationStage { Added, Local, Published }
+
+    private static PublicationStage StageBoundPublication(PublicationInput input, string replica, string remote, string key,
+        string id, string label, JsonObject[] assessments, JsonObject[] dependencies, JsonObject? resolution)
+    {
         Require(File.Exists(replica + "-info"), "Missing replica metadata");
         var metadata = Read(replica + "-info");
         Require(Text(metadata, "version") == "v1" && Text(metadata, "remote_pull_protocol") == "pages" &&
             (!metadata.TryGetProperty("partial_bootstrap_server_revision", out var partial) || partial.ValueKind == JsonValueKind.Null),
             "Staging requires a full Turso page replica");
-        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = replica, Mode = SqliteOpenMode.ReadWrite, Pooling = false }.ToString());
-        db.Open();
-        // Turso needs the original WAL boundary to rebase pending changes on its next pull.
-        const int noCheckpointOnClose = 1006;
-        Require(SQLitePCL.raw.sqlite3_db_config(db.Handle!, noCheckpointOnClose, 1, out _) == 0, "Could not preserve replica WAL on close");
+        using var db = OpenPageReplica(replica);
         using var cmd = db.CreateCommand();
-        Execute(cmd, "PRAGMA trusted_schema=OFF; PRAGMA wal_autocheckpoint=0; PRAGMA foreign_keys=ON");
         Bind(cmd, "PRAGMA journal_mode");
         Require((string?)cmd.ExecuteScalar() == "wal", "Expected a Turso WAL replica");
         var schema = PublicationSchema(cmd, key);
@@ -42,8 +47,6 @@ internal static partial class ReviewBundles
         Bind(cmd, "SELECT version FROM turso_cdc_version WHERE table_name='turso_cdc'");
         Require((string?)cmd.ExecuteScalar() == "v2", "Unsupported Turso change capture version");
         string? bodyText = resolution == null ? null : WireJson(resolution);
-        bool upstreamReused = false;
-        JsonObject Receipt(bool reused) => new() { ["status"] = "staged", ["publication"] = id, ["assessments"] = assessments.Length, ["reused"] = reused };
         if (resolution != null)
         {
             Require(schema.Contains("review_resolutions"), "Shared resolutions require initialization on the upstream followed by pull");
@@ -51,17 +54,18 @@ internal static partial class ReviewBundles
             if (cmd.ExecuteScalar() is string existing)
             {
                 Require(existing == bodyText, "Staged resolution content differs");
-                return Receipt(true);
+                return PublicationStage.Local;
             }
             using var session = new TursoSession(remote);
             var (current, _, initialized) = ReadPublishedContext(session, key, input.Snapshot, input.Stream, null, null);
             Require(initialized && current["resolution_enabled"]!.GetValue<bool>(), "Upstream shared resolution schema is unavailable");
             var published = Objects(current["publications"]).FirstOrDefault(p => Str(p["id"]) == id);
-            if (published != null)
+            var raw = session.Query([new("SELECT body FROM review_resolutions WHERE publication_id=?1", id)])[0];
+            if (raw.GetArrayLength() != 0)
             {
-                Require(JsonNode.DeepEquals(published["resolution"], resolution) &&
+                Require(published != null && Equals(TursoSession.Value(raw[0][0]), bodyText) && JsonNode.DeepEquals(published["resolution"], resolution) &&
                     !current["review_state"]!["unapplied_resolutions"]!.AsArray().Any(n => Str(n) == id), "Upstream resolution is incomplete or differs");
-                upstreamReused = true;
+                return PublicationStage.Published;
             }
             else
             {
@@ -85,7 +89,7 @@ internal static partial class ReviewBundles
         }
         changes.Finish();
         tx.Commit();
-        return Receipt(!added || upstreamReused);
+        return added ? PublicationStage.Added : PublicationStage.Local;
     }
 
     private static PublicationInput LoadPublication(Dictionary<string, string> options)

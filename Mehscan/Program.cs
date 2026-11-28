@@ -56,7 +56,7 @@ internal static class Program
         mehscan memory assessments --source-root ROOT --inventory DIR --stream STREAM [--store FILE]
         mehscan memory sync stage --replica FILE --remote URL --publisher-label LABEL --close-receipt FILE [--resolution FILE]
         mehscan memory sync stage --replica FILE --remote URL --publisher-label LABEL --source-root ROOT --repository-key KEY --inventory DIR --stream NAME --batch ID [--store FILE] [--resolution FILE]
-        mehscan memory sync status|push --replica FILE --remote URL --repository-key KEY --source-root ROOT
+        mehscan memory sync init|pull|push|status|checkpoint --replica FILE --remote URL --repository-key KEY --source-root ROOT
         mehscan memory sync context --replica FILE --remote URL --repository-key KEY --source-root ROOT --inventory DIR --stream NAME
         mehscan memory snapshot --source-root ROOT --inventory DIR [--store FILE] [--base SNAPSHOT]
         mehscan project prepare ROOT --config FILE --output NEW_DIR [--stream NAME] [--base SNAPSHOT [--base-inventory FINGERPRINT]] [--pull true|false] [--artifact LABEL] [--memory-mode persistent|temporary]
@@ -180,7 +180,7 @@ internal static class Program
             "memory-compare" => ["--source-root", "--inventory", "--stream", "--store", "--batch"],
             "memory-assessments" => ["--source-root", "--inventory", "--stream", "--store"],
             "memory-sync-stage" => ["--replica", "--remote", "--publisher-label", "--source-root", "--repository-key", "--inventory", "--stream", "--batch", "--store", "--close-receipt", "--resolution"],
-            "memory-sync-status" or "memory-sync-push" => ["--replica", "--remote", "--repository-key", "--source-root"],
+            "memory-sync-status" or "memory-sync-push" or "memory-sync-init" or "memory-sync-pull" or "memory-sync-checkpoint" => ["--replica", "--remote", "--repository-key", "--source-root"],
             "memory-sync-context" => ["--replica", "--remote", "--repository-key", "--source-root", "--inventory", "--stream"],
             "memory-snapshot" => ["--source-root", "--inventory", "--store", "--base"],
             "project-prepare" => ["--config", "--output", "--stream", "--base", "--artifact", "--pull", "--base-inventory", "--memory-mode"],
@@ -322,6 +322,17 @@ internal static class Program
             if (command == "memory-sync-stage")
             {
                 Write(ReviewBundles.StagePublication(Required("--replica"), Required("--remote"), Required("--publisher-label"), options), OutputContext.Default.JsonObject);
+                return;
+            }
+            if (command == "memory-sync-checkpoint")
+            {
+                Write(ReviewBundles.CheckpointReplica(Required("--source-root"), Required("--replica"), Required("--remote"), Required("--repository-key")), OutputContext.Default.JsonObject);
+                return;
+            }
+            if (command is "memory-sync-init" or "memory-sync-pull")
+            {
+                Write(ReviewBundles.RefreshReplica(Required("--source-root"), Required("--replica"), Required("--remote"), Required("--repository-key"),
+                    command == "memory-sync-init"), OutputContext.Default.JsonObject);
                 return;
             }
             if (command == "memory-sync-push")

@@ -68,7 +68,11 @@ internal static partial class ReviewBundles
         string binding = replica + ".binding";
         CheckStore(root, binding);
         string expected = Digest(WireJson(new JsonArray("mehscan-upstream/v1", remote, key)));
-        if (File.Exists(binding)) Require(File.ReadAllText(binding) == expected, "replica is bound to a different upstream or repository");
+        if (File.Exists(binding))
+        {
+            string marker = File.ReadAllText(binding);
+            if (marker != expected) RecoverReplicaRefresh(root, replica, expected, marker);
+        }
         else
         {
             Require(bootstrap && !File.Exists(replica), "use memory sync init or pull with a new dedicated replica file");

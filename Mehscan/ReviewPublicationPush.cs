@@ -103,17 +103,23 @@ internal static partial class ReviewBundles
     private static void AddPublicationRow(SqliteCommand cmd, List<TursoSession.Statement> steps, PublicationChange change)
     {
         var table = change.Table;
-        Bind(cmd, $"SELECT {table.Columns} FROM {table.Name} WHERE rowid=$p0");
-        cmd.Parameters.AddWithValue("$p0", change.RowId);
-        using var row = cmd.ExecuteReader();
-        Require(row.Read(), "A staged publication row is missing");
-        var args = new object?[row.FieldCount];
-        for (int i = 0; i < args.Length; i++) args[i] = row.IsDBNull(i) ? null : row.GetValue(i);
+        var args = PublicationValues(cmd, change);
         var columns = table.Columns.Split(',');
         string parameters = string.Join(',', columns.Select((_, i) => "?" + (i + 1)));
         steps.Add(new($"INSERT INTO {table.Name} ({table.Columns}) VALUES ({parameters}) ON CONFLICT DO NOTHING", args));
         string same = string.Join(" AND ", columns.Select((column, i) => column + " IS ?" + (i + 1)));
         steps.Add(CheckPublication($"EXISTS(SELECT 1 FROM {table.Name} WHERE {same})", args));
+    }
+
+    private static object?[] PublicationValues(SqliteCommand cmd, PublicationChange change)
+    {
+        Bind(cmd, $"SELECT {change.Table.Columns} FROM {change.Table.Name} WHERE rowid=$p0");
+        cmd.Parameters.AddWithValue("$p0", change.RowId);
+        using var row = cmd.ExecuteReader();
+        Require(row.Read(), "A staged publication row is missing");
+        var args = new object?[row.FieldCount];
+        for (int i = 0; i < args.Length; i++) args[i] = row.IsDBNull(i) ? null : row.GetValue(i);
+        return args;
     }
 
     private static int ConfirmPublications(SqliteCommand cmd, HashSet<string> local, TursoSession session, string key)

@@ -1,9 +1,42 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Mehscan;
 
 internal static partial class ReviewBundles
 {
+    private static JsonObject ReadWorkPackage(string path)
+    {
+        var file = Read(path);
+        ContractFields(file, "package_id", "payload");
+        var input = Typed(file, "payload", JsonValueKind.Object);
+        ContractFields(input, "schema_version", "generation", "snapshot_id", "plan_id", "inventory_input_fingerprint", "repository", "assessment_context", "impact_scope",
+            "review_ids", "policy", "runtime", "planned_review_ids", "deferred_review_ids", "excluded_review_ids", "expected_parents", "parent_decisions", "pending_questions",
+            "evidence_updates", "change_pass", "knowledge");
+        var payload = JsonObject.Create(input)!;
+        foreach (string field in new[] { "schema_version", "snapshot_id", "plan_id", "inventory_input_fingerprint", "policy" }) Text(input, field);
+        Number(input, "generation");
+        foreach (string field in new[] { "repository", "assessment_context", "expected_parents" }) Typed(input, field, JsonValueKind.Object);
+        foreach (string field in new[] { "review_ids", "planned_review_ids" }) Strings(input, field);
+        foreach (string field in new[] { "parent_decisions", "pending_questions", "evidence_updates", "change_pass" })
+            Require(Array(input, field).All(e => e.ValueKind == JsonValueKind.Object), $"Invalid work package {field}");
+        foreach (var fact in Array(input, "evidence_updates")) Text(fact, "fact_id");
+        payload["deferred_review_ids"] = PlanMap(input, "deferred_review_ids");
+        if (PlanMap(input, "excluded_review_ids", optional: true).Count == 0) payload.Remove("excluded_review_ids");
+        if (!payload.ContainsKey("impact_scope")) payload["impact_scope"] = null;
+        Require(payload["impact_scope"] == null || payload["impact_scope"] is JsonObject, "Invalid work impact scope");
+        if (payload["runtime"] == null) payload.Remove("runtime");
+        else payload["runtime"] = PlanRuntime(Typed(input, "runtime", JsonValueKind.Object), Text(input, "policy"));
+        if (input.TryGetProperty("knowledge", out var knowledge))
+        {
+            ContractFields(knowledge, "items", "by_review", "omitted_source_links", "sharing");
+            var items = Typed(knowledge, "items", JsonValueKind.Array);
+            var reviews = Typed(knowledge, "by_review", JsonValueKind.Object);
+            if (items.GetArrayLength() == 0 && !reviews.EnumerateObject().Any() && payload["knowledge"]!["sharing"] == null) payload.Remove("knowledge");
+        }
+        return new() { ["package_id"] = Text(file, "package_id"), ["payload"] = payload };
+    }
+
     private sealed partial class LocalReviewState
     {
         private static void CheckSharing(StreamState stream, JsonNode? sharing) =>

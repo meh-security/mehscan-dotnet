@@ -79,9 +79,7 @@ internal static partial class ReviewBundles
         if (options.TryGetValue("--work-package", out var workPath))
         {
             if (command == "state-allocate") ProjectReceipt.Outside(root!, Path.GetFullPath(workPath));
-            var work = Read(workPath);
-            ContractFields(work, "package_id", "payload");
-            package = new() { ["package_id"] = Text(work, "package_id"), ["payload"] = JsonObject.Create(Typed(work, "payload", JsonValueKind.Object)) };
+            package = ReadWorkPackage(workPath);
             if (command is "state-allocate" or "state-record") ValidateLiveRuntime(package["payload"]!["runtime"], root!, options);
         }
         JsonObject Owned(string kind) => new() { ["kind"] = kind, ["key"] = key, ["generation"] = Count("--generation"), ["owner"] = Need("--owner") };
@@ -176,14 +174,14 @@ internal static partial class ReviewBundles
                 provenance["work_package_id"] = Copy(package["package_id"]);
                 if (payload["runtime"] is {} runtime)
                 {
-                    provenance["runtime"] = PlanRuntime(JsonSerializer.SerializeToElement(runtime.AsObject(), OutputContext.Default.JsonObject), Str(payload["policy"])!);
+                    provenance["runtime"] = Copy(runtime);
                     if (runtime["orchestration"] != null)
                         provenance["review_execution"] = ReviewExecution(Need("--review-execution"), package, records, stage?.Run ?? Need("--run"), root!);
                 }
                 provenance["evidence_update_ids"] = JsonStrings(Objects(payload["evidence_updates"]).Select(f => Str(f["fact_id"])!));
             }
             Require(!options.ContainsKey("--review-execution") || provenance["review_execution"] != null, "Execution receipt requires a tiered runtime");
-            stage?.Seal(project!, Count("--generation"), report, package);
+            stage?.Seal(project!, Count("--generation"), report);
         }
         else
             action = new() { ["kind"] = "end", ["key"] = key, ["generation"] = Count("--generation"), ["owner"] = Need("--owner"), ["status"] = Need("--status") };
@@ -262,7 +260,7 @@ internal static partial class ReviewBundles
             }
             catch (Exception e) when (MemoryUnavailable(e)) { result["memory"] = new JsonObject { ["status"] = "pending", ["reason"] = e.Message }; }
         }
-        if (stage != null) result["project_run"] = stage.Publish(Num(result["sequence"])!.Value, project!);
+        if (stage != null) result["project_run"] = stage.Publish(Num(result["sequence"])!.Value, project!, action["work_package"]);
         if (command == "state-end" && admitted != null)
         {
             result["project_run"] = ChangedPaths.Resolve(Path.GetFullPath(projectPath!));

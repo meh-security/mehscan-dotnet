@@ -75,9 +75,8 @@ internal static partial class ReviewBundles
             return Convert.ToHexStringLower(SHA256.HashData(input));
         }
 
-        internal void Seal(JsonObject project, ulong generation, JsonObject report, JsonObject? work)
+        internal void Seal(JsonObject project, ulong generation, JsonObject report)
         {
-            if (work != null) File.WriteAllText(Path.Combine(directory, "work.json"), WireJson(work, pretty: true));
             string findings = Path.Combine(directory, "findings.json");
             File.WriteAllText(findings, WireJson(report, pretty: true));
             project["admitted_report"] = new JsonObject { ["generation"] = generation, ["findings_sha256"] = FileHash(findings) };
@@ -94,8 +93,9 @@ internal static partial class ReviewBundles
             Require(FileHash(path) == Str(project["admitted_report"]!["findings_sha256"]), "Findings differ from the admitted report");
         }
 
-        internal string Publish(ulong sequence, JsonObject project)
+        internal string Publish(ulong sequence, JsonObject project, JsonNode? work)
         {
+            if (work != null) File.WriteAllText(Path.Combine(directory, "work.json"), WireJson(work, pretty: true));
             string destination = Path.Combine(Path.GetDirectoryName(directory)!, sequence.ToString(CultureInfo.InvariantCulture));
             string path = Path.Combine(destination, "project-run.json");
             try { Directory.Move(directory, destination); moved = true; }

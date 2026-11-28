@@ -38,6 +38,7 @@ internal static class Program
                                     [--skill-root DIR] [--provider-contract FILE] [--review-orchestration FILE]
         mehscan state runtime-template --skill-root DIR [--policy value|comprehensive] [--provider-contract FILE] [--review-orchestration FILE]
                                        [--research-rounds N] [--research-queries N] [--research-bytes N] [--timeout SECONDS]
+        mehscan memory shared-facts --source-root ROOT --inventory DIR [--store FILE] [--input PAGE]
         mehscan memory knowledge-put --source-root ROOT --inventory DIR --input FILE [--store FILE]
         mehscan memory knowledge-list --source-root ROOT --inventory DIR [--item ID] [--history true] [--store FILE]
         mehscan memory knowledge-withdraw --source-root ROOT --inventory DIR --item ID --author NAME --expected-revision ID [--store FILE]
@@ -151,6 +152,7 @@ internal static class Program
             "memory-knowledge-put" => ["--source-root", "--inventory", "--input", "--store"],
             "memory-knowledge-list" => ["--source-root", "--inventory", "--item", "--history", "--store"],
             "memory-knowledge-withdraw" => ["--source-root", "--inventory", "--item", "--author", "--expected-revision", "--store"],
+            "memory-shared-facts" => ["--source-root", "--inventory", "--store", "--input"],
             "memory-prepare" => ["--source-root","--inventory","--state-store","--stream","--generation","--owner","--skill-root","--provider-contract","--review-ids","--store","--memory-mode"],
             "memory-reuse" => ["--source-root","--inventory","--state-store","--stream","--owner","--work-package","--skill-root","--provider-contract","--batch","--operation-key","--store"],
             "memory-export" => ["--close-receipt", "--source-root", "--inventory", "--stream", "--batch", "--store"],
@@ -276,6 +278,12 @@ internal static class Program
             Write(ReviewBundles.KnowledgeOperation(command, Required("--source-root"), Required("--inventory"), options.GetValueOrDefault("--store"),
                 command == "memory-knowledge-put" ? Required("--input") : null, command == "memory-knowledge-withdraw" ? Required("--item") : options.GetValueOrDefault("--item"),
                 options.GetValueOrDefault("--author"), command == "memory-knowledge-withdraw" ? Required("--expected-revision") : null, ReviewFlag("--history")), OutputContext.Default.JsonObject);
+            return;
+        }
+        if (command == "memory-shared-facts")
+        {
+            if (root != ".") throw new ArgumentException("Memory operations accept named options only");
+            Write(ReviewBundles.SharedFacts(Required("--source-root"), Required("--inventory"), options.GetValueOrDefault("--store"), options.GetValueOrDefault("--input")), OutputContext.Default.JsonObject);
             return;
         }
         if (command is "memory-prepare" or "memory-reuse")

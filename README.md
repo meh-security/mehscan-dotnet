@@ -113,6 +113,8 @@ mehscan report --close-receipt ../close.json --format sarif --output ../findings
 
 Retry an interrupted operation with its original key and arguments to recover its receipt. Use `state status` to see current decisions and outstanding subjects. Use `state history` to include prior attempts, superseded decisions and their provenance. The C# and v0.19.0 CLIs can take turns updating the same manual review stream.
 
+Use `mehscan memory shared-facts --source-root ROOT --inventory DIR --store FILE` to read the audience and import cursor for a local shared-fact cache. Add `--input PAGE` to apply a page of attributed revisions. Review work includes applicable revisions from the enrolled audience and checks them again at admission and close.
+
 A follow-up review can inherit the plan from a sealed close. Run `mehscan state claim --close-receipt FILE --attempt-id ID --operation-key KEY`. The claim checks the report, source snapshot and journal sequence. Add `--policy comprehensive` to extend a full-repository Value review. When the closed plan binds a runtime, use the same scanner build.
 
 Use `mehscan memory prepare` with the active generation, owner, source, inventory, state store, stream and skill root to get the remaining work package. Eligible settled decisions can carry forward from an earlier finished generation with the same source, plan, runtime and applicable knowledge. The receipt lists reused and remaining review IDs. Use `memory reuse` with an explicit batch and work package to select a retained batch yourself.

@@ -123,9 +123,7 @@ internal static partial class ReviewBundles
         {
             string path = Path.GetFullPath(Need("--work-package"));
             ProjectReceipt.Outside(root, path);
-            var raw = Read(path);
-            ContractFields(raw, "package_id", "payload");
-            var work = new JsonObject { ["package_id"] = Text(raw, "package_id"), ["payload"] = JsonObject.Create(Typed(raw, "payload", System.Text.Json.JsonValueKind.Object)) };
+            var work = ReadWorkPackage(path);
             var payload = work["payload"]!.AsObject();
             Require(Str(payload["inventory_input_fingerprint"]) == input && JsonNode.DeepEquals(payload["repository"], snapshot.Repository) && payload["runtime"] != null,
                 "Memory reuse requires a runtime-bound work package for this repository and inventory");

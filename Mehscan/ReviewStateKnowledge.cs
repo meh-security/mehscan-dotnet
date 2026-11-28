@@ -36,7 +36,13 @@ internal static partial class ReviewBundles
         if (!row.Read()) return null;
         string enrollment = row.GetString(0), db = row.GetString(1);
         var binding = new JsonObject { ["enrollment"] = enrollment, ["database_id"] = db };
-        if (repository == null) return binding;
+        if (repository != null) ValidateSharing(repository, binding);
+        return binding;
+    }
+
+    private static void ValidateSharing(JsonNode repository, JsonObject binding)
+    {
+        string enrollment = Str(binding["enrollment"])!, db = Str(binding["database_id"])!;
         string repo = Str(repository["repository_key"])!;
         const string prefix = "github.com/repositories/";
         string id = repo.StartsWith(prefix, StringComparison.Ordinal) ? repo[prefix.Length..] : "";
@@ -45,7 +51,6 @@ internal static partial class ReviewBundles
             (repository["source_repository_key"] == null || Str(repository["source_repository_key"]) == repo) &&
             audience.Length is > 0 and <= 63 && audience[0] != '-' && audience.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-') &&
             db.Length > 0 && System.Text.Encoding.UTF8.GetByteCount(db) <= 128 && !db.Any(c => char.IsControl(c) || char.IsWhiteSpace(c)), "Invalid sharing enrollment");
-        return binding;
     }
 
     private static JsonObject? LocalizeKnowledge(JsonObject item, string? prefix)

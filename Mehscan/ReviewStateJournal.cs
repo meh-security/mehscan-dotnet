@@ -72,6 +72,7 @@ internal static partial class ReviewBundles
         else
         {
             Require(JsonNode.DeepEquals(prior["command"], command), "Operation key belongs to a different command");
+            if (prior["command"]!["work_package"] is {} original) command["work_package"] = Copy(original);
             sequence = Num(prior["sequence"])!.Value;
             resultNode = prior["result"]!.AsObject();
         }

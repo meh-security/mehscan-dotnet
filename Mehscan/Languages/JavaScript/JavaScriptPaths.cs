@@ -78,7 +78,9 @@ internal sealed partial class JavaScriptDocument
                         boundValues = byNode[values].FirstOrDefault(p => p.Value.Capability == "sql_parameterization").Value;
                     bool closure = sink.RuleId.EndsWith("-mysql-query", StringComparison.Ordinal) && Kind(operand) == "identifier" && ValueBinding(operand) is {} sourceBinding &&
                         Scope(operand) != Scope(sourceBinding.Declaration);
-                    string? uncertainty = nodePath ? "node_path_transform_is_syntactic" : closure ? "node_lexical_closure_capture_is_syntactic" : null;
+                    string? uncertainty = nodePath ? "node_path_transform_is_syntactic" : closure ? "node_lexical_closure_capture_is_syntactic" :
+                        input.Tags.Contains(RxJsJoinTag) ? "angular_rxjs_fork_join_slot_is_syntactic" :
+                        input.Tags.Contains(RxJsLoopTag) ? "angular_rxjs_loop_alias_is_syntactic" : null;
                     var path = MakePath(input, sink, aliases, control, relation.Cwes, guarded, uncertainty, boundValues,
                         nodePath ? NodePathDepth : 4);
                     if (found.Add(path.Id)) Paths.Add(path);

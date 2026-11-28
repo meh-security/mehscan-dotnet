@@ -164,45 +164,4 @@ internal sealed partial class JavaScriptDocument
                 new("resource_operation", "query_structure", Location(Scope(call)), "local_callable_context", ["caller_authority", "branch_ordering", "operation_effects"])] } };
         }
     }
-
-    private void CollectRxJs()
-    {
-        if (!moduleNames.Any(m => m.StartsWith("@angular/", StringComparison.Ordinal))) return;
-        foreach (int call in calls)
-        {
-            int fn = Callee(call), service = Field(fn, "object");
-            if (Text(Field(fn, "property")) != "subscribe" || Kind(service) != "call_expression" || !Member(Callee(service)).StartsWith("this.", StringComparison.Ordinal)) continue;
-            int callback = Children(Field(call, "arguments")).FirstOrDefault(-1);
-            if (Kind(callback) == "object") callback = PropertyValue(callback, "next");
-            if (!Function(Kind(callback))) continue;
-            int input = Parameters(callback).FirstOrDefault(Field(callback, "parameter"));
-            if (Kind(input) != "identifier") continue;
-            Add(callback, Text(input), false);
-            foreach (int forward in BodyNodes(callback).Where(i => Kind(i) == "call_expression" && Member(Callee(i)).StartsWith("this.", StringComparison.Ordinal)))
-            {
-                var passed = Children(Field(forward, "arguments")).ToArray();
-                int slot = Array.FindIndex(passed, a => Kind(a) == "identifier" && Text(a) == Text(input));
-                if (slot < 0) continue;
-                int owner = tree.Ancestors(forward).FirstOrDefault(i => Kind(i) == "class_body", -1);
-                int method = Children(owner).FirstOrDefault(i => Kind(i) == "method_definition" && FunctionName(i) == Text(Field(Callee(forward), "property")), -1);
-                if (method >= 0 && slot < Parameters(method).Length) Add(method, Text(Parameters(method)[slot]), true);
-            }
-            void Add(int owner, string parameter, bool helper)
-            {
-                var uses = observations.Where(p => p.Value.RuleId == Label + "-angular-html-trust-bypass" && Scope(p.Key.Node) == owner)
-                    .SelectMany(p => operandsBySite[p.Key].Where(v => v.Key == "content").SelectMany(v => Subtree(v.Value))).Where(i => Kind(i) == "identifier" && Text(i) == parameter)
-                    .Distinct().Take(5).ToArray();
-                if (uses.Length > 4) return;
-                foreach (int i in uses)
-                {
-                    const string rule = "angular-rxjs-stored-source";
-                    Procedural(i, rule, "source", "stored_user_content", new() { ["value"] = i }, [], ["angular", "rxjs", "service-response",
-                        helper ? "callback-parameter-local-helper-use" : "callback-parameter-use", helper ? "maximum-depth-2" : "maximum-depth-1",
-                        "maximum-bindings-4", "maximum-uses-per-binding-4"], "medium", RxJsEngine, new("rxjs.Observable.subscribe.next", Compact(Text(fn)), "alias", "high"));
-                    var key = (Label + "-" + rule, i);
-                    observations[key] = observations[key] with { EnclosingSymbol = helper ? null : Enclosing(call) };
-                }
-            }
-        }
-    }
 }

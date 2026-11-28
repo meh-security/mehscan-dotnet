@@ -18,6 +18,7 @@ internal sealed partial class CsharpDocument(SourceFile file, SourceText source,
             (r.Start == r.End ? e.Location.Start.ByteOffset <= r.Start : e.Location.Start.ByteOffset < r.End)));
         var ids = Evidence.Select(e => e.Id).ToHashSet(StringComparer.Ordinal);
         requestValues.RemoveAll(v => !ids.Contains(v.Item.Id));
+        pathChecks.RemoveAll(v => !ids.Contains(v.Item.Id));
         requestTargets.RemoveAll(v => !ids.Contains(v.Sink.Id));
         Paths.RemoveAll(p => p.Steps.Any(s => s.EvidenceId != null && !ids.Contains(s.EvidenceId)));
     }

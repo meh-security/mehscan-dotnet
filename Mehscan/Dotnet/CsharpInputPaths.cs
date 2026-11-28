@@ -29,6 +29,7 @@ internal sealed partial class CsharpDocument
         int scope = FlowScope(target);
         if (!inputParameters.TryGetValue(scope, out var sources)) return;
         bool conditional = InControlFlow(target, scope);
+        var pathProtections = PathProtections(target, sink);
         foreach (var input in sources)
         {
             if (sink.Capability == "file_upload" && input.Capability != "http_request_data") continue;
@@ -72,6 +73,7 @@ internal sealed partial class CsharpDocument
             foreach (int n in IdentifierNodes(target))
                 if (tracked.TryGetValue(Text(n), out var followed) && (path == null || followed.Length < path.Length))
                     (best, path) = (n, followed);
+            protections ??= pathProtections;
             if (path != null) AddInputPath(input, sink, [.. path, Alias(best, "ASP.NET-bound parameter " + name)], conditional, protections);
         }
     }

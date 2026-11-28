@@ -15,6 +15,7 @@ internal sealed partial class CsharpDocument
             foreach (var (target, sink) in requestTargets)
             {
                 int scope = FlowScope(target);
+                var pathProtections = PathProtections(target, sink);
                 foreach (var (node, input) in byScope[scope])
                 {
                     string[]? cwes = input.Capability switch
@@ -23,6 +24,7 @@ internal sealed partial class CsharpDocument
                             "deserialization" or "filesystem_read" or "filesystem_write" => sink.CweCandidates,
                         "http_request_data" => sink.Capability is "html_output" ? ["CWE-79"] : sink.CweCandidates,
                         "uploaded_file_content" when sink.Capability is "file_upload" or "deserialization" => sink.CweCandidates,
+                        "archive_entry_path" when sink.Capability == "filesystem_write" && sink.Captures?.GetValueOrDefault("path")?.Location.Start.ByteOffset == tree[target].Start => ["CWE-22"],
                         "uploaded_file_path" when sink.Capability == "filesystem_write" && sink.Captures?.GetValueOrDefault("path")?.Location.Start.ByteOffset == tree[target].Start => ["CWE-434", "CWE-22"],
                         _ => null
                     };
@@ -31,15 +33,16 @@ internal sealed partial class CsharpDocument
                     bool direct = tree[target].Start <= tree[node].Start && tree[node].End <= tree[target].End;
                     var protections = sink.Capability == "html_output" ? encoders.Where(e => conditional ? EncoderAttached(e.Site, target) :
                         tree[e.Site].Start <= tree[node].Start && tree[node].End <= tree[e.Site].End).Select(e => e.Evidence).ToArray() : [];
-                    if (protections.Length == 0) protections = null;
-                    if (!conditional && (direct || protections != null) || conditional && direct && sink.Capability is "file_upload" or "process_execution")
+                    if (protections.Length == 0) protections = pathProtections;
+                    if (!conditional && (direct || protections != null && sink.Capability == "html_output") || conditional && direct && (input.Capability == "archive_entry_path" || sink.Capability is "file_upload" or "process_execution"))
                     {
                         AddInputPath(input, sink, [], protections: protections, cwes: cwes);
                         continue;
                     }
-                    if (conditional || tree[node].End > tree[target].Start) continue;
+                    bool archive = input.Capability == "archive_entry_path";
+                    if (conditional && !archive || tree[node].End > tree[target].Start) continue;
                     if (!assignments.TryGetValue(scope, out var writes)) assignments.Add(scope, writes = LocalWrites(scope));
-                    if (RequestTransfers(node, target, writes) is {} steps) AddInputPath(input, sink, steps, cwes: cwes);
+                    if (RequestTransfers(node, target, writes, archive && conditional) is {} steps) AddInputPath(input, sink, steps, conditional, protections, cwes: cwes);
                 }
             }
         }
@@ -82,9 +85,10 @@ internal sealed partial class CsharpDocument
         return writes;
     }
 
-    private PathStep[]? RequestTransfers(int node, int target, List<LocalWrite> writes)
+    private PathStep[]? RequestTransfers(int node, int target, List<LocalWrite> writes, bool lexical = false)
     {
-        var first = writes.Find(w => !w.Conditional && tree[w.Value].Start <= tree[node].Start && tree[node].End <= tree[w.Value].End &&
+        bool Applicable(LocalWrite w) => !w.Conditional || lexical && BranchContains(w.Node, target);
+        var first = writes.Find(w => Applicable(w) && tree[w.Value].Start <= tree[node].Start && tree[node].End <= tree[w.Value].End &&
             tree[w.Node].End <= tree[target].Start);
         if (first == null) return null;
         var tracked = new Dictionary<string, PathStep[]>(StringComparer.Ordinal)
@@ -94,11 +98,34 @@ internal sealed partial class CsharpDocument
         foreach (var w in writes)
         {
             if (tree[w.Node].Start < tree[first.Node].End || tree[w.Node].End > tree[target].Start) continue;
+            if (lexical && !Applicable(w)) continue;
             var previous = tracked.GetValueOrDefault(Text(w.Value).Trim());
             tracked.Remove(w.Name);
-            if (!w.Conditional && previous is { Length: <= 4 }) tracked[w.Name] = [.. previous, Alias(w.Node, w.Name)];
+            if (Applicable(w) && previous is { Length: <= 4 }) tracked[w.Name] = [.. previous, Alias(w.Node, w.Name)];
         }
         return IdentifierNodes(target).Select(Text).Distinct().Order(StringComparer.Ordinal)
             .Select(tracked.GetValueOrDefault).OfType<PathStep[]>().MinBy(p => p.Length);
+    }
+
+    private bool BranchContains(int from, int target)
+    {
+        var sourceFrames = Frames(from);
+        var targetFrames = Frames(target);
+        return sourceFrames != null && targetFrames != null && targetFrames.Take(sourceFrames.Count).SequenceEqual(sourceFrames);
+
+        List<int>? Frames(int node)
+        {
+            List<int> frames = [];
+            int scope = FlowScope(node), child = node;
+            foreach (int ancestor in tree.Ancestors(node).TakeWhile(n => n != scope))
+            {
+                string kind = Kind(ancestor);
+                if (kind.Contains("if_") || kind is "try_statement" or "catch_clause") frames.Add(child);
+                else if (kind.Contains("for_") || kind.Contains("while_") || kind is "conditional_expression" or "do_statement" or "switch_statement" or "switch_expression") return null;
+                child = ancestor;
+            }
+            frames.Reverse();
+            return frames;
+        }
     }
 }

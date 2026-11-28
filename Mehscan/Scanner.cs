@@ -92,7 +92,7 @@ internal static class Scanner
         var changed = scope?.ResultPolicy == "changed_locations"
             ? scope.ChangedFiles.ToDictionary(f => f.Path, StringComparer.Ordinal) : null;
         var languages = files.Select(f => f.Language!.Value).Where(l => !nativeEvidence || l is Language.C or Language.Cpp);
-        Dictionary<Language, List<RulePattern>> catalog;
+        Dictionary<Language, PatternSet<RulePattern>> catalog;
         using (profile?.Measure("rule_compilation")) catalog = RuleCatalog.Compile(languages.ToHashSet(), nativeEvidence ? NativeEvidence.SupportsCatalog : null,
             nativeEvidence ? NativeEvidence.SupportsRule : null);
         var reports = new FileMatches<T>[files.Length];
@@ -132,36 +132,26 @@ internal static class Scanner
     }
 
     // A matcher's capture bindings are valid until the iterator advances.
-    internal static IEnumerable<Hit> Matches(SyntaxTree tree, SourceText source, List<RulePattern> rules, bool showFile, ChangedRange[]? lines)
+    internal static IEnumerable<Hit> Matches(SyntaxTree tree, SourceText source, PatternSet<RulePattern> rules, bool showFile, ChangedRange[]? lines, Predicate<RulePattern>? include = null)
     {
         if (!showFile) yield break;
         using var timer = source.Profile?.Measure("declarative_rules");
-        var patterns = rules.Where(r => r.Pattern.CanOccurIn(source.Bytes))
-            .ToLookup(r => r.Pattern.RootKind ?? ushort.MaxValue, r => (Rule: r, Matcher: r.Pattern.ForTree(tree)));
+        var search = rules.ForTree(tree, include);
         if (source.Profile is { } profile)
         {
-            int executed = patterns.Sum(group => group.Count());
-            profile.Count("declarative_patterns_considered", rules.Count);
+            int executed = search.ActivePatternCount;
+            profile.Count("declarative_patterns_considered", search.ConsideredPatternCount);
             profile.Count("declarative_patterns_executed", executed);
-            profile.Count("declarative_patterns_skipped", rules.Count - executed);
+            profile.Count("declarative_patterns_skipped", search.ConsideredPatternCount - executed);
         }
-        if (patterns.Count == 0) yield break;
+        if (search.ActivePatternCount == 0) yield break;
         var seen = new HashSet<(string, int, int)>();
-        for (int n = 0; n < tree.Count; n++)
+        foreach (var (rule, index, matcher) in search.FindAll())
         {
-            var node = tree[n];
-            foreach (var item in patterns[node.Kind])
-                if (Match(item.Rule, item.Matcher, n) is {} hit) yield return hit;
-            if (node.Kind != ushort.MaxValue)
-                foreach (var item in patterns[ushort.MaxValue])
-                    if (Match(item.Rule, item.Matcher, n) is {} hit) yield return hit;
-        }
-        Hit? Match(RulePattern rule, Pattern.Matcher matcher, int n)
-        {
-            var node = tree[n];
-            if (!matcher.Matches(n) || !seen.Add((rule.Definition.Id, node.Start, node.End))) return null;
+            var node = tree[index];
+            if (!seen.Add((rule.Definition.Id, node.Start, node.End))) continue;
             var location = source.Locate(node.Start, node.End);
-            return lines == null || Overlaps(lines, location) ? new(rule, matcher, n, location) : null;
+            if (lines == null || Overlaps(lines, location)) yield return new(rule, matcher, index, location);
         }
     }
 

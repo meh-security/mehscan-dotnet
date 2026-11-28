@@ -13,10 +13,12 @@ public sealed partial class Pattern
     private static readonly SearchValues<char> VariableCharacters = SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789");
     private sealed record Element(ushort Kind, bool Named, byte[]? Literal, Element[] Children, int Dollars, int Slot);
     private readonly Element root;
+    private readonly ushort[] rootKinds;
     private readonly Dictionary<string, int> slots = new(StringComparer.Ordinal);
     private readonly Language language;
     private byte[] requiredText = [];
     public bool CanOccurIn(ReadOnlySpan<byte> source) => source.IndexOf(requiredText) >= 0;
+    internal Language Language => language;
     public ushort? RootKind { get; }
     public IReadOnlyDictionary<string, int> Variables => slots;
 
@@ -54,6 +56,7 @@ public sealed partial class Pattern
         }
         root = Compile(tree, index, prefix, Encoding.UTF8.GetBytes(prefix)[0]);
         RootKind = selector != null || root.Dollars == 0 && root.Kind != ushort.MaxValue ? root.Kind : null;
+        rootKinds = RootKind is { } kind ? [kind] : [];
         if (root.Dollars == 3) throw new ArgumentException("An ellipsis must appear inside a larger pattern");
     }
 
@@ -80,13 +83,17 @@ public sealed partial class Pattern
                 if (!slots.TryGetValue(key, out slot)) slots.Add(key, slot = slots.Count);
             }
         }
-        var children = new List<Element>();
-        if (dollars == 0)
+        Element[] children = [];
+        if (dollars == 0 && index + 1 < node.Next)
+        {
+            var elements = new List<Element>();
             for (int i = index + 1; i < node.Next; i = tree[i].Next)
-                if (!tree[i].Missing) children.Add(Compile(tree, i, prefix, firstByte));
+                if (!tree[i].Missing) elements.Add(Compile(tree, i, prefix, firstByte));
+            children = elements.ToArray();
+        }
         byte[]? literal = dollars == 0 && index + 1 == node.Next ? bytes.ToArray() : null;
         if (node.Named && literal != null && literal.Length > requiredText.Length) requiredText = literal;
-        return new(node.Kind, node.Named, literal, children.ToArray(), dollars, slot);
+        return new(node.Kind, node.Named, literal, children, dollars, slot);
     }
 
     public Matcher ForTree(SyntaxTree tree)
@@ -108,6 +115,15 @@ public sealed partial class Pattern
             this.tree = tree;
             this.pattern = pattern;
             bindings = new Binding[pattern.slots.Count];
+        }
+
+        /// <summary>Matching node indices in document order. Captures belong to the current match.</summary>
+        public IEnumerable<int> FindAll(Predicate<int>? include = null)
+        {
+            if (!pattern.CanOccurIn(tree.Source)) yield break;
+            var kinds = pattern.rootKinds;
+            for (int n = tree.NextCandidate(0, kinds); n < tree.Count; n = tree.NextCandidate(n + 1, kinds))
+                if ((include == null || include(n)) && Matches(n)) yield return n;
         }
 
         public bool Matches(int index)
@@ -142,12 +158,12 @@ public sealed partial class Pattern
 
         private bool Match(Element goal, int index)
         {
-            RuntimeHelpers.EnsureSufficientExecutionStack();
             var node = tree[index];
             if (goal.Dollars != 0)
                 return (goal.Dollars != 1 || node.Named) && Bind(goal.Slot, index, node.Next, false);
             if (goal.Kind != node.Kind && goal.Kind != ushort.MaxValue) return false;
             if (goal.Literal is {} literal) return !goal.Named || tree.Text(index).SequenceEqual(literal);
+            RuntimeHelpers.EnsureSufficientExecutionStack();
             return Children(goal.Children, index + 1, node.Next);
         }
 
@@ -278,6 +294,7 @@ public sealed partial class Pattern
 
         private void Rollback(int count)
         {
+            if (changed.Count == count) return;
             for (int i = changed.Count - 1; i >= count; i--)
             {
                 var (slot, previous) = changed[i];

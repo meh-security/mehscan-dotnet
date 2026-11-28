@@ -9,7 +9,7 @@ internal sealed partial class CsharpDocument
         ZipBoundary = "csharp-zip-entry-rooted-containment", CanonicalPath = "csharp-path-canonicalization", PathCheck = "csharp-path-containment-check";
     private const string ArchiveEngine = "mehscan bounded-csharp-archive 1";
     public static readonly string[] ArchiveRuleIds = [ZipName, ZipExtract, ZipBoundary, CanonicalPath, PathCheck];
-    private static readonly Lazy<List<RulePattern>> PathPatterns = new(() => RuleCatalog.Compile([Language.Csharp],
+    private static readonly Lazy<PatternSet<RulePattern>> PathPatterns = new(() => RuleCatalog.Compile([Language.Csharp],
         name => name.Replace('\\', '/') is "rules/cwe-22/path-canonicalization.yml" or "rules/cwe-22/path-containment.yml",
         id => id is CanonicalPath or PathCheck)[Language.Csharp]);
     private readonly List<(int Site, DotnetEvidence Item)> pathChecks = [];

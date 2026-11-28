@@ -1,6 +1,6 @@
 # Mehscan for .NET 11
 
-Mehscan's C# CLI runs structural queries, declarative rule scans, and evidence scans for C#, Razor, Blazor, Web Forms, Ruby, C and C++. Each scan supports Git changes or a file list. The ast-grep matcher is managed C#. C# parsing uses a managed tree-sitter runtime, generated C# grammar and C# external scanner. The other language modes use native tree-sitter. The migration plan tracks the remaining work through release cutover. [Migration plan](MIGRATION.md)
+Mehscan's C# CLI runs structural queries, declarative rule scans, and evidence scans for C#, Razor, Blazor, Web Forms, Ruby, C and C++. Each scan supports Git changes or a file list. The ast-grep matcher is managed C#. The AstGrep assembly owns C# parsing and matching. Its internal tree-sitter parser reads UTF-8 and produces the same node index that structural queries and rule sets search. The other language modes use native tree-sitter. The migration plan tracks the remaining work through release cutover. [Migration plan](MIGRATION.md)
 
 ## Build and run
 
@@ -296,5 +296,22 @@ The default `scan` output lists observations and file coverage. Use `--format ma
 `scan --format matches` emits one entry per selected source file. Each raw match contains the rule ID, repository-relative location, and declared captures. Files with syntax or read failures carry an explicit status. Ruby receives `no_declarative_rules` in raw matches mode because its detectors are procedural. Use `--format evidence` for Ruby operations and Rails paths. A broad pattern such as a two-argument C call can match ordinary application functions. The C# evidence pass checks the callee and arity before emitting buffer-write observations. Use `report --run` for triaged findings from a saved bundle run.
 
 C# scans walk the managed parse tree once and write visible nodes into an exactly sized, depth-first .NET array. Native language modes fill the same layout with a tree-sitter cursor. The managed matcher reads UTF-8 spans directly from the source and shares grammar symbol names across file workers. A scan shares compiled patterns between file workers, filters by required literal and syntax kind, and emits results in path order. Locations use byte offsets and one-based Unicode scalar columns. ASCII positions use byte distances directly. Non-ASCII files use indexed continuation-byte counts. Source-generated JSON serialization supports both JIT and Native AOT builds.
+
+Library callers can compile a pattern once and reuse it across documents. Capture ranges are UTF-8 byte offsets into the input. Read captures before advancing to the next match.
+
+```csharp
+using AstGrep;
+
+var pattern = new Pattern(Language.Csharp, "Console.WriteLine($VALUE)");
+var tree = new SyntaxTree(Language.Csharp, File.ReadAllBytes("Program.cs"));
+var matcher = pattern.ForTree(tree);
+foreach (int node in matcher.FindAll())
+{
+    if (matcher.Capture("VALUE") is { } value)
+        Console.WriteLine(System.Text.Encoding.UTF8.GetString(tree.Source[value.Start..value.End]));
+}
+```
+
+For a catalog, construct a `PatternSet<T>` with the rules and a function that selects each rule’s compiled pattern. Calling `set.ForTree(tree).FindAll()` returns each rule, node index and capture matcher in document order.
 
 The C# port includes the rule YAML, outline YAML, and grammar versions from the Rust repository. The original test suite lives in that repository.

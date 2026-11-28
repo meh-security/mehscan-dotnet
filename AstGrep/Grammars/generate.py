@@ -69,13 +69,24 @@ def write_grammar(name, source):
     initializer = source[start:end].split('=> new()\n', 1)[1]
     symbols = int(re.search(r'\bSymbolCount = (\d+)', initializer)[1])
     initializer = initializer.replace('ParseTable = ParseTableData', 'PackedParseTable = ParseTableData', 1)
+    # The packed blocks cover all states. Keep the original sparse tables only
+    # during generation. Query-only metadata is unused by the document parser.
+    small = data.pop('SmallParseTableData')[1][4:]
+    small_map = data.pop('SmallParseTableMapData')[1][4:]
+    unused = ('SmallParseTable', 'SmallParseTableMap', 'Name', 'Metadata', 'AliasMap',
+              'PrimaryStateIds', 'SupertypeCount', 'SupertypeSymbols', 'SupertypeMapSlices',
+              'SupertypeMapEntries', 'LargeStateCount', 'AliasCount', 'ProductionIdCount',
+              'ExternalScannerCreateIsSet', 'ExternalScannerDestroyIsSet', 'ExternalScannerScanIsSet',
+              'ExternalScannerSerializeIsSet', 'ExternalScannerDeserializeIsSet')
+    for prop in unused:
+        data.pop(prop + 'Data', None)
+        initializer = re.sub(r'^[ \t]*' + prop + r' = [^\n]+,\n', '', initializer, flags=re.M)
     resource = bytearray()
     def read(m):
         prop = m[1]
         typ, chunk = data.pop(prop)
         if prop == 'ParseTableData':
-            resource.extend(pack_parse_table(chunk[4:], symbols, data['SmallParseTableData'][1][4:],
-                                             data['SmallParseTableMapData'][1][4:]))
+            resource.extend(pack_parse_table(chunk[4:], symbols, small, small_map))
             return f'new ParseTableBlocks({(symbols + 15) // 16}, tables.ReadUInt16s(), tables.ReadUInt16s())'
         resource.extend(chunk)
         return 'tables.Read' + {'byte':'Bytes','ushort':'UInt16s','uint':'UInt32s'}[typ] + '()'

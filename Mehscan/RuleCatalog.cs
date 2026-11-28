@@ -59,10 +59,10 @@ internal static class RuleCatalog
         }
     }
 
-    public static Dictionary<Language, List<RulePattern>> Compile(HashSet<Language> requested, Func<string, bool>? acceptCatalog = null, Func<string, bool>? acceptRule = null, bool includeSymbols = false)
+    public static Dictionary<Language, PatternSet<RulePattern>> Compile(HashSet<Language> requested, Func<string, bool>? acceptCatalog = null, Func<string, bool>? acceptRule = null, bool includeSymbols = false)
     {
         var rules = requested.ToDictionary(language => language, _ => new List<RulePattern>());
-        if (requested.Count == 0) return rules;
+        if (requested.Count == 0) return [];
         foreach (var rule in ReadRules(acceptCatalog))
         {
             var language = Enum.Parse<Language>(rule["language"].ToString(), true);
@@ -99,6 +99,6 @@ internal static class RuleCatalog
                 catch (ArgumentException e) { throw new InvalidDataException($"{id} pattern '{src}': {e.Message}", e); }
             }
         }
-        return rules;
+        return rules.ToDictionary(pair => pair.Key, pair => new PatternSet<RulePattern>(pair.Value, r => r.Pattern));
     }
 }

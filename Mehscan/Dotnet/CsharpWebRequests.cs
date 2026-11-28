@@ -5,7 +5,7 @@ namespace Mehscan;
 internal sealed partial class CsharpDocument
 {
     private const string WebRequestFactory = "csharp-outbound-http", LegacyDispatch = "csharp-webrequest-dispatch";
-    private static readonly Lazy<List<RulePattern>> WebRequestPatterns = new(() => RuleCatalog.Compile([Language.Csharp],
+    private static readonly Lazy<PatternSet<RulePattern>> WebRequestPatterns = new(() => RuleCatalog.Compile([Language.Csharp],
         name => name.Replace('\\', '/') == "rules/cwe-918/outbound-request.yml", id => id == WebRequestFactory, includeSymbols: true)[Language.Csharp]);
 
     public void CollectWebRequests(ImportScope project)

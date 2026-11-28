@@ -14,10 +14,8 @@ internal static class CSharpSyntaxIndex
         internal ushort Field, Production;
     }
 
-    internal static SyntaxNode[] Build(Tree tree)
+    internal static SyntaxNode[] Build(Subtree child, TreeSitter.Language language)
     {
-        var language = tree.Language;
-        var child = tree.Root;
         var rows = GC.AllocateUninitializedArray<SyntaxNode>(checked(1 + (int)child.VisibleDescendantCount));
         Span<Frame> frames = stackalloc Frame[32];
         int depth = 0, count = 0, parent = -1;
@@ -75,7 +73,6 @@ internal static class CSharpSyntaxIndex
                 }
             }
         }
-        GC.KeepAlive(tree);
         if (count != rows.Length)
             throw new InvalidDataException("Tree-sitter index disagrees with its descendant count");
         return rows;

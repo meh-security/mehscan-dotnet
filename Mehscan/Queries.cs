@@ -48,14 +48,10 @@ internal static class Queries
                     continue;
                 }
             }
-            if (!pattern.CanOccurIn(source.Bytes)) continue;
             var matcher = pattern.ForTree(tree);
-            for (int n = 0; n < tree.Count; n++)
+            foreach (int n in matcher.FindAll(hasErrors ? n => Complete(tree, n) : null))
             {
                 var node = tree[n];
-                if (pattern.RootKind is {} kind && node.Kind != kind) continue;
-                if (hasErrors && !Complete(tree, n)) continue;
-                if (!matcher.Matches(n)) continue;
                 if (results.Count == limit) { truncated = true; break; }
                 results.Add(source.Match(node.Start, node.End));
             }

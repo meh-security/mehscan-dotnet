@@ -6,7 +6,7 @@ internal sealed partial class CsharpDocument
 {
     private const string MongoBuilder = "csharp-extended-nosql-json", MongoQuery = "csharp-extended-nosql-query";
     public static readonly string[] MongoRuleIds = [MongoBuilder, MongoQuery];
-    private static readonly Lazy<List<RulePattern>> MongoPatterns = new(() => RuleCatalog.Compile([Language.Csharp],
+    private static readonly Lazy<PatternSet<RulePattern>> MongoPatterns = new(() => RuleCatalog.Compile([Language.Csharp],
         name => name.Replace('\\', '/') == "rules/extended-database.yml", id => id is MongoBuilder or MongoQuery)[Language.Csharp]);
 
     public void CollectMongoQueries()

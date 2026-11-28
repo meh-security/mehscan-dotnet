@@ -29,6 +29,30 @@ public sealed class SyntaxTree
     private readonly Grammar? grammar;
     private readonly SyntaxNode[] nodes;
     private readonly byte[] source;
+    private ushort[]? nodeKinds;
+
+    // Root-kind searches read a compact column shared by all rule sets on this
+    // document. Build it only when a search can actually skip rows.
+    internal int NextCandidate(int start, ReadOnlySpan<ushort> kinds)
+    {
+        if (kinds.IsEmpty || start == nodes.Length) return start;
+        var column = Volatile.Read(ref nodeKinds);
+        if (column is null)
+        {
+            column = GC.AllocateUninitializedArray<ushort>(nodes.Length);
+            for (int i = 0; i < nodes.Length; i++) column[i] = nodes[i].Kind;
+            column = Interlocked.CompareExchange(ref nodeKinds, column, null) ?? column;
+        }
+        var tail = column.AsSpan(start);
+        int offset = kinds.Length switch
+        {
+            1 => tail.IndexOf(kinds[0]),
+            2 => tail.IndexOfAny(kinds[0], kinds[1]),
+            _ => tail.IndexOfAny(kinds[0], kinds[1], kinds[2])
+        };
+        return offset < 0 ? nodes.Length : start + offset;
+    }
+
     public Language Language { get; }
     public int Count => nodes.Length;
     public ReadOnlySpan<byte> Source => source;
@@ -99,17 +123,8 @@ public sealed class SyntaxTree
 
     private static SyntaxNode[] ParseCSharp(byte[] source)
     {
-        var parser = csharpParser;
-        if (parser is null)
-        {
-            parser = new TreeSitter.Parser();
-            if (!parser.SetLanguage(TreeSitter.Grammars.Mehscan.CSharpGrammar.Language))
-                throw new InvalidDataException("Incompatible C# grammar");
-        }
-        csharpParser = null;
-        using var tree = parser.ParseString(source) ?? throw new InvalidDataException("Could not parse C# source");
-        csharpParser = parser;
-        return CSharpSyntaxIndex.Build(tree);
+        var parser = csharpParser ??= new TreeSitter.Parser(TreeSitter.Grammars.Mehscan.CSharpGrammar.Language);
+        return parser.ParseRows(source);
     }
 
     // Symbol and field IDs are grammar-wide. Once populated, names can be shared

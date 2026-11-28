@@ -9,7 +9,7 @@ internal sealed partial class CsharpDocument
     public static readonly string[] CatalogOperationIds = [ScriptCall, ScriptRestriction, HashChoice, "csharp-file-upload-source",
         "csharp-uploaded-file-content", "csharp-uploaded-file-path", "csharp-uploaded-filename-validation"];
 
-    private static readonly Lazy<List<RulePattern>> OperationPatterns = new(() => RuleCatalog.Compile([Language.Csharp],
+    private static readonly Lazy<PatternSet<RulePattern>> OperationPatterns = new(() => RuleCatalog.Compile([Language.Csharp],
         name => name.Replace('\\', '/') is "rules/cwe-94/dynamic-code.yml" or "rules/cwe-94/dynamic-code-restriction.yml" or
             "rules/cwe-327/hash-algorithm.yml" or "rules/cwe-434/file-upload.yml" or "rules/cwe-434/uploaded-file-path.yml" or
             "rules/cwe-434/uploaded-file-content.yml" or "rules/cwe-434/uploaded-filename-validation.yml",
@@ -25,10 +25,10 @@ internal sealed partial class CsharpDocument
         bool uploads = bytes.IndexOf("Files"u8) >= 0 || bytes.IndexOf("GetFileName"u8) >= 0;
         bool hashing = bytes.IndexOf("Cryptography"u8) >= 0 || project.ImportsCryptography;
         if (!scripting && !uploads && !hashing) return;
-        var patterns = OperationPatterns.Value.Where(p => p.Definition.Id switch { ScriptCall or ScriptRestriction => scripting,
-            HashChoice => hashing, _ => uploads }).ToList();
+        bool Include(RulePattern p) => p.Definition.Id switch { ScriptCall or ScriptRestriction => scripting,
+            HashChoice => hashing, _ => uploads };
         Dictionary<(int Node, string Rule), Dictionary<string, int>> matched = [];
-        foreach (var hit in Scanner.Matches(tree, source, patterns, true, null))
+        foreach (var hit in Scanner.Matches(tree, source, OperationPatterns.Value, true, null, Include))
         {
             Dictionary<string, int> captures = new(StringComparer.Ordinal);
             foreach (var (role, variable) in hit.Rule.Captures)
@@ -37,7 +37,7 @@ internal sealed partial class CsharpDocument
             if (hit.Rule.Definition.Id is not (ScriptCall or HashChoice))
                 Emit(hit.Node, hit.Rule.Definition, captures, true, null);
         }
-        foreach (var rule in patterns.Select(p => p.Definition).DistinctBy(r => r.Id).Where(r => r.Symbols.Length != 0))
+        foreach (var rule in OperationPatterns.Value.Items.Where(Include).Select(p => p.Definition).DistinctBy(r => r.Id).Where(r => r.Symbols.Length != 0))
         {
             foreach (int site in rule.Id == HashChoice ? invocations.Concat(creations) : invocations)
             {

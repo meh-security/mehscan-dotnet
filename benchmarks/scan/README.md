@@ -2,6 +2,23 @@
 
 The Linux x64 tests compared Rust v0.19.0 with two .NET 11 builds, Native AOT and framework-dependent Release. Every workload and worker count produced equal parsed JSON across implementations, including coverage, evidence and security paths.
 
+## Integrated ast-grep parser and matcher
+
+The managed parser in commit `219b721` was the baseline. The integrated build reads complete UTF-8 documents directly into ast-grep's index. The matcher searches that index for both individual patterns and rule catalogs. Both Linux x64 binaries used .NET 11 Native AOT. Each result is the median of sixteen paired fresh-process scans with a warm file cache and alternating run order. Every pair of configurations produced equal JSON reports. [Raw samples](astgrep-integration.csv)
+
+| Scan | Input | Workers | Before | Integrated | Peak RSS before | Peak RSS integrated |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Evidence | Combined .NET fixtures | 1 | 240.2 ms | 228.1 ms | 70.3 MiB | 69.6 MiB |
+| Evidence | Combined .NET fixtures | 4 | 166.7 ms | 166.3 ms | 72.2 MiB | 71.3 MiB |
+| Evidence | eShop storefront | 1 | 103.6 ms | 99.2 ms | 52.0 MiB | 51.3 MiB |
+| Evidence | eShop storefront | 4 | 93.9 ms | 90.5 ms | 52.8 MiB | 51.9 MiB |
+| Evidence | Small Razor project | 1 | 76.5 ms | 75.5 ms | 46.2 MiB | 45.5 MiB |
+| Evidence | Small Razor project | 4 | 75.9 ms | 72.4 ms | 46.2 MiB | 45.5 MiB |
+| Evidence | Scanner and matcher source | 1 | 878.6 ms | 757.1 ms | 103.7 MiB | 100.1 MiB |
+| Evidence | Scanner and matcher source | 4 | 479.8 ms | 398.4 ms | 104.1 MiB | 100.1 MiB |
+| Matches | Combined .NET fixtures | 4 | 108.8 ms | 109.8 ms | 46.5 MiB | 45.8 MiB |
+| Matches | Scanner and matcher source | 4 | 327.3 ms | 301.4 ms | 58.7 MiB | 55.7 MiB |
+
 ## Managed parser optimizations
 
 The comparison used the managed parser at `31aded9` and the optimized managed parser. Both executables were .NET 11.0.100 Native AOT builds for Linux x64. Each cell reports the median of eight alternating, paired runs with fresh processes and a warm file cache. All eight workload and worker combinations produced identical JSON reports. [Raw samples](managed-parser-optimization.csv)

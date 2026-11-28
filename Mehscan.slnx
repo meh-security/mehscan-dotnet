@@ -1,5 +1,4 @@
 <Solution>
   <Project Path="AstGrep/AstGrep.csproj" />
   <Project Path="Mehscan/Mehscan.csproj" />
-  <Project Path="TreeSitter.Managed/TreeSitter.Managed.csproj" />
 </Solution>

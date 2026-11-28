@@ -6,11 +6,13 @@ internal sealed partial class CsharpDocument
         EfExecute = "csharp-ef-legacy-execute-sql-command", CoreNamespace = "Microsoft.EntityFrameworkCore", ClassicNamespace = "System.Data.Entity";
     public static readonly string[] EfSqlRuleIds = [EfFrom, EfQuery, EfExecute];
 
+    private const string EfEngine = "mehscan csharp-ef-model-policy 1";
     public sealed record ContextType(string Qualified, bool ShortBase, bool RequiresGlobal);
     public sealed class EfModel
     {
         public readonly Dictionary<string, ContextType?> Identities = new(StringComparer.Ordinal);
         public readonly Dictionary<string, Dictionary<string, string>> Contexts = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, SortedSet<string>> Sensitive = new(StringComparer.Ordinal);
         public readonly HashSet<(string Context, string Property)> CoreSets = [];
         public readonly HashSet<string> Overrides = new(StringComparer.Ordinal), Globals = new(StringComparer.Ordinal),
             Extensions = new(StringComparer.Ordinal), Types = new(StringComparer.Ordinal);
@@ -26,13 +28,15 @@ internal sealed partial class CsharpDocument
                 if (!Contexts.TryGetValue(name, out var sets)) Contexts.Add(name, properties);
                 else foreach (var pair in properties) sets[pair.Key] = pair.Value;
             }
+            foreach (var (name, fields) in other.Sensitive)
+            {
+                if (!Sensitive.TryGetValue(name, out var current)) Sensitive.Add(name, fields);
+                else current.UnionWith(fields);
+            }
             CoreSets.UnionWith(other.CoreSets); Overrides.UnionWith(other.Overrides); Globals.UnionWith(other.Globals);
             Extensions.UnionWith(other.Extensions); Types.UnionWith(other.Types);
         }
     }
-
-    public static bool MayUseEfSql(ReadOnlySpan<byte> source) => source.IndexOf("FromSql"u8) >= 0 ||
-        source.IndexOf("ExecuteSqlCommand"u8) >= 0 || source.IndexOf("SqlQuery"u8) >= 0;
 
     private readonly List<(int Scope, string Using)> efUsings = [];
     private bool Visible(int site, string ns, EfModel model, bool alias = false)
@@ -77,8 +81,8 @@ internal sealed partial class CsharpDocument
             bool core = baseType == CoreNamespace + ".DbContext" || canUseGlobal && Visible(owner, CoreNamespace, model);
             var identity = core || canUseGlobal ? new ContextType(QualifiedClass(owner), shortBase, !core) : null;
             model.Identity(name, identity);
-            if (!context) continue;
-            var sets = model.Contexts[name] = new(StringComparer.Ordinal);
+            var sets = context ? model.Contexts[name] = new(StringComparer.Ordinal) : null;
+            SortedSet<string>? sensitive = null;
             for (int n = owner + 1; n < tree[owner].Next; n++)
             {
                 if (Kind(n) == "class_declaration") { n = tree[n].Next - 1; continue; }
@@ -86,11 +90,17 @@ internal sealed partial class CsharpDocument
                 string property = Name(n);
                 if (property == "Database") model.Overrides.Add(name);
                 if (Kind(n) != "property_declaration") continue;
+                if (sets == null)
+                {
+                    if (SensitiveField(property)) (sensitive ??= new(StringComparer.Ordinal)).Add(property);
+                    continue;
+                }
                 string type = Compact(Text(tree.Field(n, "type")));
                 if (EntityType(type) is not {} entity) continue;
                 sets[property] = entity;
                 if (identity != null && !Visible(n, "DbSet", model, true) && CoreSet(type)) model.CoreSets.Add((name, property));
             }
+            if (sensitive != null) model.Sensitive[name] = sensitive;
         }
         return model;
     }
@@ -141,8 +151,7 @@ internal sealed partial class CsharpDocument
 
     public void CollectEfSql(EfModel model)
     {
-        if (model.Contexts.Count == 0) return;
-        foreach (int call in invocations)
+        foreach (int call in modelCalls)
         {
             int fn = tree.Field(call, "function");
             if (Kind(fn) != "member_access_expression") continue;
@@ -155,13 +164,11 @@ internal sealed partial class CsharpDocument
             if (method == "FromSql")
             {
                 if (args.Length != 1 || Name(fn) != "FromSql") continue;
+                if (ModelEntity(call, receiver, model) is not {} entity) continue;
                 string[] parts = receiver.Split('.');
                 string? bound = ModelVariable(call, parts[0]);
                 if (bound == null) continue;
                 string shortType = Terminal(bound.Trim().TrimEnd('?'));
-                string? entity = EntityType(Compact(bound));
-                if (entity == null && parts.Length > 1) entity = model.Contexts.GetValueOrDefault(shortType)?.GetValueOrDefault(parts[1]);
-                if (entity == null) continue;
                 bool coreSet = parts.Length > 1 && model.CoreSets.Contains((shortType, receiver[(parts[0].Length + 1)..])) &&
                     Owns(bound, call, method) || CoreSet(Compact(ModelVariable(call, receiver) ?? "")) && HasCoreImport(call) && !model.Extensions.Contains(method);
                 if (coreSet && !model.Types.Contains("DbSet") && !Visible(call, "DbSet", model, true) && BoundQuery(call, query, model)) continue;

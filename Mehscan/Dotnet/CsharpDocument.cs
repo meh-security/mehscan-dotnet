@@ -106,13 +106,13 @@ internal sealed partial class CsharpDocument(SourceFile file, SourceText source,
     }
 
     private DotnetEvidence AddObservation(int node, int operand, string rule, string kind, string capability, string role,
-        string[] cwes, string[] tags, string engine = LegacyEngine, string confidence = "high", string[]? related = null, int version = 1, bool includeLiteral = true)
+        string[] cwes, string[] tags, string engine = LegacyEngine, string confidence = "high", string[]? related = null, int version = 1, bool includeLiteral = true, ResourcePolicy? policy = null)
     {
         int owner = EnclosingMethod(node);
         var item = new DotnetEvidence(EvidenceId.For(file.Relative, rule, tree[node].Start, tree[node].End), rule, kind, capability,
             source.Locate(tree[node].Start, tree[node].End), owner < 0 ? null : Name(owner), new() { [role] = Capture(operand) },
             cwes, tags, confidence, new("ast", engine, version), new(false, Reach(node),
-                (regions ??= new(source.Bytes)).At(tree[node].Start, tree[node].End), includeLiteral ? new() { [role] = Literal(operand) } : null), related);
+                (regions ??= new(source.Bytes)).At(tree[node].Start, tree[node].End), includeLiteral ? new() { [role] = Literal(operand) } : null, ResourcePolicy: policy), related);
         Evidence.Add(item);
         if (kind == "source" && Usable(item)) requestValues.Add((node, item));
         if (kind == "sink" && rule != CookieIssue && Usable(item)) LinkInputParameters(operand, item);

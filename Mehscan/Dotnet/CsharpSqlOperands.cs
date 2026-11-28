@@ -76,7 +76,7 @@ internal sealed partial class CsharpDocument
             AddSharedQueryTags(call, expression, query, ef ? UnknownValue : literal, tags, extra);
         }
         var item = AddObservation(call, operand, rule, "sink", "database_query", "query", ["CWE-89"], [.. tags],
-            ef ? "mehscan csharp-ef-model-policy 1" : StandaloneEngine, ef ? "medium" : "high",
+            ef ? EfEngine : StandaloneEngine, ef ? "medium" : "high",
             version: rule is EfFrom or EfQuery ? 2 : 1, includeLiteral: !ef);
         foreach (var pair in extra) item.Captures!.Add(pair.Key, pair.Value);
     }

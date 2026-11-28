@@ -23,6 +23,8 @@ internal static partial class ReviewBundles
         private readonly ILookup<string, JsonObject> secrets;
         private readonly Lazy<List<(string Scope, JsonObject Fact)>> frameworks;
         private readonly Lazy<RazorStoredModel> storedModel;
+        private readonly Lazy<CsharpReviewNames> csharpNames;
+        private readonly Lazy<List<AuthMarker>> authorizations;
         private static readonly Lazy<JsonNode> Questions = new(() =>
         {
             using var file = typeof(ReviewBundles).Assembly.GetManifestResourceStream("review-questions.json")!;
@@ -34,7 +36,9 @@ internal static partial class ReviewBundles
             this.input = input;
             this.context = context;
             frameworks = new(Frameworks);
+            authorizations = new(AuthorizationIndex);
             storedModel = new(() => new(input));
+            csharpNames = new(() => new(input));
             secrets = input.Evidence.Values.Where(e => V(e, "kind") == "secret").ToLookup(EvidencePath);
             groups = input.Evidence.Values.ToLookup(e => (EvidencePath(e), GroupSymbol(e)));
         }
@@ -47,10 +51,10 @@ internal static partial class ReviewBundles
         private static bool ExternalControl(JsonNode e) => V(e, "capability") is "cookie_configuration" or "tls_configuration" or "http_header_output" or "http_request_handling";
         private static string[] Sorted(IEnumerable<string> values) => values.Distinct(StringComparer.Ordinal).Order(ChangedSnapshot.PathOrder).ToArray();
         private static JsonObject TypedReview(JsonObject value, string type) => FindingContract.ReadReview(JsonSerializer.SerializeToElement(value, OutputContext.Default.JsonObject), type);
-        private static JsonObject ExcerptTruncation(bool cut)
+        private static JsonObject ExcerptTruncation(bool cut, bool auxiliary)
         {
-            var result = new JsonObject { ["occurred"] = cut };
-            if (cut) result["roles"] = new JsonArray((JsonNode)"primary_source_sink_or_control_context");
+            var result = new JsonObject { ["occurred"] = cut || auxiliary };
+            if (cut || auxiliary) result["roles"] = new JsonArray((JsonNode)(cut ? "primary_source_sink_or_control_context" : "auxiliary_enrichment_context"));
             result["decision_critical"] = cut;
             return result;
         }
@@ -150,31 +154,44 @@ internal static partial class ReviewBundles
             foreach (var step in steps)
             {
                 string kind = V(step, "kind"), role = kind is "source" or "sink" or "protection" or "ineffective_protection" ? kind + "_context" : "intermediate_context";
-                string symbol = Str(step["symbol"]) ?? Str((step == steps[0] ? source : step == steps[^1] ? sink : null)?["enclosing_symbol"]) ?? DebugLabel(kind).ToLowerInvariant();
+                string symbol = Str(step["symbol"]) ?? Str((step == steps[0] ? c["source"] : step == steps[^1] ? c["sink"] : null)?["enclosing_symbol"]) ?? DebugLabel(kind).ToLowerInvariant();
                 facts.Add(SourceFact(role, symbol, step["location"]!, Start(step), End(step), Str(step["evidence_id"]), "mehscan bounded path-review source 1", ref cut));
             }
-            AddFrameworks(facts, steps.Select(EvidencePath).ToHashSet());
+            bool auxiliary = AddFrameworks(facts, steps.Select(EvidencePath).ToHashSet());
+            if (input.Files[EvidencePath(sink)].Language == AstGrep.Language.Csharp)
+            {
+                if (sinkRule == "csharp-request-controlled-role-assignment") auxiliary |= csharpNames.Value.PrivilegeAssignment(facts, c["sink"]!);
+                auxiliary |= csharpNames.Value.Enrich(facts, [source, sink], steps);
+                if (sinkRule == "csharp-request-controlled-role-assignment")
+                    facts.RemoveAll(f => V(f, "role") == "reference_use_context" || V(f, "role") == "helper_definition_context" && V(f, "symbol") != CaptureText(source, "type"));
+            }
+            auxiliary |= AddAuthorizations(facts, steps);
             var established = new List<string> { $"The deterministic engine admitted a bounded relationship from source rule {sourceRule} to sink rule {sinkRule}.",
-                $"The source is at {EvidencePath(source)}:{Start(source)} and the sink is at {EvidencePath(sink)}:{Start(sink)}.", $"The bounded path state is {DebugLabel(V(c, "state"))}." };
+                $"The source is at {EvidencePath(c["source"]!)}:{Start(c["source"]!)} and the sink is at {EvidencePath(c["sink"]!)}:{Start(c["sink"]!)}.", $"The bounded path state is {DebugLabel(V(c, "state"))}." };
             established.AddRange(claims.Select(claim => $"The bounded path records this rule-specific behavior: {claim}."));
             established.AddRange(ineffective.Select(x => $"The supplied context identifies {x} as ineffective; do not count it as an effective control for this path."));
             if (protections.Length == 0) established.Add("No effective protection evidence is linked to this exact bounded value relationship.");
+            if (V(c, "capability") == "redirect" && sourceRule == "csharp-aspnet-controller-parameter-source" && sinkRule == "csharp-controller-http-redirect" &&
+                CaptureText(sink, "location") is { } target && CaptureText(source, "parameter") is { } parameter && RedirectHelperControlsAuthority(target, parameter, facts))
+                established.Add("The supplied C# path context explicitly establishes the redirect impact: The request-selected helper argument is inserted into the authority of an absolute redirect URL on an executable helper branch, so fixed-host sibling branches do not constrain the fallback destination.");
             var questions = PathQuestions(c, source, sink, protections.Length);
             var missing = questions.Where(q => ExternalControl(c) && q.Contains("What exact control is effective at the authoritative") || q.StartsWith("Obtain the producer/write handler", StringComparison.Ordinal)).ToArray();
-            var result = MakeReview(id, EvidencePath(sink), basis, established, missing, facts, questions, cut, sink, null);
+            var result = MakeReview(id, EvidencePath(sink), basis, established, missing, facts, questions, cut, sink, null, auxiliary);
+            if (protections.Length > 0) result["decision_facts"]!["effective_controls"] = ScanReport.Strings(Objects(c["protections"]).Select(p =>
+                $"Linked protection rule {p["rule_id"]} at {EvidencePath(p)}:{Start(p)}; applicability still follows the supplied path semantics."));
             result["candidate"] = c;
             return Normalize(result, "PathReview");
         }
 
-        private JsonObject MakeReview(string id, string path, JsonObject basis, List<string> established, string[] missing, List<JsonObject> facts, string[] questions, bool cut, JsonObject anchor, string? lookup)
+        private JsonObject MakeReview(string id, string path, JsonObject basis, List<string> established, string[] missing, List<JsonObject> facts, string[] questions, bool cut, JsonObject anchor, string? lookup, bool auxiliary)
         {
             cut |= BoundEnrichment(facts, anchor);
             var decision = new JsonObject { ["established"] = ScanReport.Strings(established) };
             if (missing.Length > 0) decision["unresolved"] = ScanReport.Strings(missing);
-            var result = new JsonObject { ["id"] = id, ["review_basis"] = basis, ["decision_facts"] = decision, ["investigation"] = Investigation(anchor, missing, lookup, cut),
+            var result = new JsonObject { ["id"] = id, ["review_basis"] = basis, ["decision_facts"] = decision, ["investigation"] = Investigation(anchor, missing, lookup, cut, facts),
                 ["facts"] = MapObjects(facts.OrderBy(f => Str(f["role"]), StringComparer.Ordinal).ThenBy(EvidencePath, ChangedSnapshot.PathOrder)
                     .ThenBy(f => Num(f["location"]!["start"]!["byte_offset"])).ThenBy(f => Str(f["symbol"]), StringComparer.Ordinal).DistinctBy(f => (V(f, "role"), WireJson(f["location"]!), V(f, "symbol"), V(f, "excerpt")))),
-                ["open_questions"] = ScanReport.Strings(questions), ["truncation"] = ExcerptTruncation(cut) };
+                ["open_questions"] = ScanReport.Strings(questions), ["truncation"] = ExcerptTruncation(cut, auxiliary) };
             if (input.Files[path].Language is {} language) result["language"] = language.ToString().ToLowerInvariant();
             return result;
         }

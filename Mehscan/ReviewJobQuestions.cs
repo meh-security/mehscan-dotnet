@@ -8,6 +8,8 @@ internal static partial class ReviewBundles
     {
         private static string[] PathQuestions(JsonObject candidate, JsonObject source, JsonObject sink, int protections)
         {
+            if (Words(candidate, "cwe_candidates").Contains("CWE-943") && V(candidate, "capability") == "database_query")
+                return ["Does the supplied DAO implementation interpolate this request-derived value into MongoDB $where JavaScript, and is there an executable rejecting scalar/range validation before the predicate is constructed?"];
             if (V(sink, "rule_id") == "csharp-request-controlled-role-assignment")
                 return ["Does an exact server-owned caller role or policy guard protect this role assignment independently of the request-bound authorization and assignment booleans? Treat a hidden form field and bound model property as client-controlled, not as caller privilege proof."];
             if (V(sink, "rule_id") == "csharp-unverified-sso-cookie-token-issuance")
@@ -20,6 +22,11 @@ internal static partial class ReviewBundles
             {
                 string? question = reason switch
                 {
+                    "source_observation_not_high_confidence" when V(source, "capability") == "credential_material" =>
+                        "Do the supplied declarations establish that this exact credential or signing-key material is embedded in the application rather than obtained from an authoritative secret provider?",
+                    "source_observation_not_high_confidence" when V(source, "capability") is "uploaded_file_content" or "uploaded_file_path" or "file_upload" =>
+                        "Does the shown framework binding establish that this exact file content, filename, or upload path is controlled by the remote caller?",
+                    _ when reason.Contains("control_flow") => "Do the shown branch, exception, and early-return conditions allow the source-derived value to reach this sink on an executable path?",
                     _ when reason.Contains("parameter_binding") => "Does the shown framework binding map this exact request or RPC parameter to the handler value used by the sink?",
                     _ when reason.Contains("origin") || reason.Contains("stored_file") || reason.Contains("stored_model") => "Obtain the producer/write handler and persistence validator for this stored field; does their exact value transformation preserve attacker-controlled content into retrieval?",
                     _ when reason.Contains("protection") || reason.Contains("validation_guard") => "Does the shown validation or transformation reject unsafe values, and is it applied to the same value before this sink?",
@@ -40,7 +47,7 @@ internal static partial class ReviewBundles
             return Sorted(questions);
         }
 
-        private static JsonObject Investigation(JsonObject anchor, string[] unresolved, string? symbol, bool cut)
+        private static JsonObject Investigation(JsonObject anchor, string[] unresolved, string? symbol, bool cut, List<JsonObject> facts)
         {
             string[] missing = cut ? [.. unresolved, "Retrieve the decision-critical review context omitted by truncation."] : unresolved;
             if (missing.Length == 0) return new() { ["readiness"] = "assessment" };
@@ -52,8 +59,11 @@ internal static partial class ReviewBundles
             if (local.Length > 0)
             {
                 int margin = V(anchor, "capability") == "html_output" ? 64 : 80;
-                var requests = new List<JsonObject> { new() { ["operation"] = "source", ["arguments"] = new JsonObject { ["path"] = EvidencePath(anchor),
-                    ["start-line"] = Math.Max(1, Start(anchor) - margin).ToString(), ["end-line"] = (End(anchor) + margin).ToString() },
+                var location = facts.Where(f => symbol != null && Str(f["symbol"]) == symbol && Str(f["role"]) is "review_admission_helper_context" or "helper_definition_context" or "captured_definition_context")
+                    .OrderBy(f => Str(f["role"]), StringComparer.Ordinal).ThenBy(EvidencePath, ChangedSnapshot.PathOrder)
+                    .ThenBy(f => Num(f["location"]!["start"]!["byte_offset"])).FirstOrDefault() ?? anchor;
+                var requests = new List<JsonObject> { new() { ["operation"] = "source", ["arguments"] = new JsonObject { ["path"] = EvidencePath(location),
+                    ["start-line"] = Math.Max(1, Start(location) - margin).ToString(), ["end-line"] = (End(location) + margin).ToString() },
                     ["questions"] = ScanReport.Strings(local), ["purpose"] = "Inspect expanded source around the exact located helper or review anchor for the missing producer, control, branch, or consumer fact." } };
                 if (symbol != null) requests.Add(new() { ["operation"] = "references", ["arguments"] = new JsonObject { ["symbol"] = symbol, ["limit"] = "20" }, ["questions"] = ScanReport.Strings(local),
                     ["purpose"] = $"If the preceding source lookup does not resolve the question, find bounded repository references for the exact captured identifier `{symbol}` before inferring its origin or applicable controls." });

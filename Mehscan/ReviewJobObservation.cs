@@ -15,19 +15,17 @@ internal static partial class ReviewBundles
             bool cut = false;
             var facts = new List<JsonObject> { SourceFact("source_context", symbol, anchor["location"]!, items.Min(Start), items.Max(End), null,
                 "mehscan bounded observation-review source 1", ref cut) };
-            AddFrameworks(facts, [path]);
+            bool auxiliary = AddFrameworks(facts, [path]);
+            auxiliary |= input.Files[path].Language == AstGrep.Language.Csharp && csharpNames.Value.Enrich(facts, items, null);
             if (V(anchor, "rule_id") == "csharp-razor-html-raw-output" && anchor["captures"]?["html"] != null)
-                cut |= storedModel.Value.AddFacts(anchor, System.Text.Encoding.UTF8.GetString(sources[path].Bytes), facts);
-            if (items.Length > 100)
-            {
-                var retained = items.Where(e => e != anchor).Take(99).Append(anchor).ToHashSet();
-                items = items.Where(retained.Contains).ToArray();
-            }
+                auxiliary |= storedModel.Value.AddFacts(anchor, System.Text.Encoding.UTF8.GetString(sources[path].Bytes), facts);
+            auxiliary |= items.Length > 100;
+            items = [anchor, .. items.Where(e => e != anchor).Take(99)];
 
             input.Profile?.Finish("observation_pre_origin");
             var origin = DecisionOrigin(anchor, items);
             input.Profile?.Finish("observation_origin");
-            var invariant = OperationInvariant(anchor);
+            var invariant = items.Select(OperationInvariant).FirstOrDefault(v => v != null);
             string title = Str(invariant?["title"]) ?? Str(origin?.Policy["title"]) ??
                 $"Review non-path {string.Join("/", Sorted(Words(anchor, "cwe_candidates")))} observation for {Capability(anchor).ToLowerInvariant()}";
             string question = Str(invariant?["security_question"]) ?? Str(origin?.Policy["security_question"]) ??
@@ -46,25 +44,54 @@ internal static partial class ReviewBundles
             AddGuidance(basis, items);
             var established = items.Select(e => $"Observed {DebugLabel(V(e, "kind"))} rule {e["rule_id"]} for {Capability(e)} at {EvidencePath(e)}:{Start(e)}; this observation alone does not establish a source-to-sink relationship.").ToList();
             if (marker) established.Add($"The bounded classifier recorded `{CaptureText(anchor, "operation") ?? "unknown operation"}` as a candidate operation with a `{CaptureText(anchor, "effect") ?? "mutation"}` text hint for `{Words(anchor, "tags").FirstOrDefault(t => t.StartsWith("review-invariant:"))?[17..] ?? "security"}` review. Verify the registered boundary and executable effect; names, documentation and this marker do not establish a mutation or missing control.");
-            if (origin != null) established.Add(origin.Fact);
+            string rule = V(anchor, "rule_id");
+            string? knownOrigin = origin is { Constrained: false } ? RequestOrigin(facts, origin) : null;
+            if (origin != null) established.Add(knownOrigin ?? origin.Fact);
+            string excerpt = V(facts[0], "excerpt");
+            string? policy = rule switch
+            {
+                "csharp-identity-weak-lockout-policy" when excerpt.Contains("options.Lockout.AllowedForNewUsers = false") =>
+                    "The supplied C# application configuration explicitly establishes that account lockout is disabled for new users; no later application-owned override is supplied in the review facts.",
+                "csharp-identity-weak-password-policy" when excerpt.Contains("options.Password.RequiredLength = 2") && excerpt.Contains("options.Password.RequireDigit = false") &&
+                    excerpt.Contains("options.Password.RequireNonAlphanumeric = false") =>
+                    "The supplied C# application configuration explicitly establishes a two-character minimum password while disabling digit and symbol requirements; no executable stronger application-owned validator is supplied.",
+                "csharp-session-cookie-policy-risk" when excerpt.Contains("options.Cookie.HttpOnly = false") =>
+                    "The supplied C# application configuration explicitly establishes HttpOnly=false for the session cookie. Unknown Secure or SameSite defaults do not disprove this separate application-owned cookie weakness.",
+                _ => null
+            };
+            if (policy != null) established.Add(policy);
+            if (rule == "csharp-client-controlled-state-transition-review" && CaptureText(anchor, "request_field") is {} field &&
+                CaptureText(anchor, "next_state") is {} next && CaptureText(anchor, "state_resource") is {} resource)
+                established.Add($"The bounded ASP.NET Core classifier established that request field `{field}` supplies next-state expression `{next}` to the state-changing operation for resource `{resource}` at {path}:{Start(anchor)}. This establishes the exact operation relationship; it does not prove which current-to-next transitions policy allows.");
             var open = new List<string>(); var missing = new List<string>();
-            if (origin is { Constrained: false }) { open.Add(origin.Question); missing.Add(origin.Question); }
+            if (origin is { Constrained: false } && knownOrigin == null) { open.Add(origin.Question); missing.Add(origin.Question); }
             else if (kind == "sink") open.Add(items.Any(e => V(e, "kind") == "source") ?
                 "Does the supplied source influence the security-sensitive sink input? The deterministic engine did not admit a path." : "What is the exact origin of the security-sensitive sink input?");
             if (kind == "security_configuration")
             {
-                if (Tagged(anchor, "recommendation:fix-application"))
+                if (rule == "csharp-identity-weak-password-policy") open.Add("Does the executable password policy permit trivially short passwords, and is there any exact later application-owned validation that raises the effective minimum? Do not count a commented stronger regular expression.");
+                else if (rule == "csharp-session-cookie-policy-risk") open.Add("What HttpOnly, Secure, and SameSite values are effective for this exact session cookie under the pinned framework version and deployed configuration? TLS termination alone does not set the browser-facing Secure attribute, and generic response headers do not replace cookie attributes.");
+                else if (Tagged(anchor, "recommendation:fix-application"))
                 {
                     const string check = "Is there exact later application configuration that supersedes the explicitly weak application-owned setting? Do not assume a proxy or gateway overrides password, lockout, session-cookie, or HttpOnly semantics.";
-                    open.Add(check); missing.Add(check);
+                    open.Add(check); if (policy == null) missing.Add(check);
                 }
                 else open.Add("What is the effective runtime or deployed control value at the authoritative layer?");
             }
             if (kind == "sensitive_operation") open.Add("Does the observed sensitive operation establish a concrete weakness in this context?");
+            if (rule == "csharp-client-controlled-state-transition-review" && CaptureText(anchor, "transition_helper") is {} helper)
+            {
+                string check = $"What exact current-to-next transitions does helper `{helper}` allow for this resource, and how does it reject a disallowed edge before persistence?";
+                open.Add(check); missing.Add(check);
+            }
             if (open.Count == 0) open.Add("Does this bounded observation establish a concrete security issue?");
             string? lookup = missing.SelectMany(q => q.Split('`').Where((_, i) => i % 2 == 1)).FirstOrDefault(Identifier) ??
                 items.SelectMany(e => (e["captures"] as JsonObject ?? []).Select(p => V(p.Value!, "text").Trim().TrimStart('@', '$'))).FirstOrDefault(Identifier);
-            var result = MakeReview(id, path, basis, established, missing.ToArray(), facts, open.ToArray(), cut, items[0], lookup);
+            var result = MakeReview(id, path, basis, established, missing.ToArray(), facts, open.ToArray(), cut, items[0], lookup, auxiliary);
+            if (origin is { Constrained: true, Kind: "LdapFilter" or "LdapDistinguishedName" })
+                result["decision_facts"]!["effective_controls"] = ScanReport.Strings([origin.Kind == "LdapFilter"
+                    ? "A context-specific LDAP filter encoder applies to the exact dynamic operand before query construction."
+                    : "A context-specific LDAP distinguished-name encoder applies to the exact dynamic operand before use."]);
             result["title"] = title;
             result["anchor_evidence_ids"] = new JsonArray(Copy(anchor["id"]));
             result["evidence"] = MapObjects(items.Select(e => (JsonObject)e.DeepClone()));
@@ -72,6 +99,19 @@ internal static partial class ReviewBundles
             input.Profile?.Finish("observation_post_origin");
             if (input.Profile != null) input.Profile.Observations++;
             return review;
+        }
+
+        private static string? RequestOrigin(List<JsonObject> facts, Origin origin)
+        {
+            foreach (var fact in facts.OrderBy(f => V(f, "role"), StringComparer.Ordinal).ThenBy(EvidencePath, ChangedSnapshot.PathOrder)
+                .ThenBy(f => Num(f["location"]!["start"]!["byte_offset"])).ThenBy(f => V(f, "symbol"), StringComparer.Ordinal))
+            {
+                if (V(fact, "role") is not ("source_context" or "reference_use_context" or "exact_caller_context" or "upstream_caller_context" or "helper_definition_context")) continue;
+                string text = string.Concat(V(fact, "excerpt").Where(c => !char.IsWhiteSpace(c))).ToLowerInvariant();
+                if (text.Contains("[fromquery]") || text.Contains("[frombody]") || text.Contains("request.query[") || text.Contains("request.form["))
+                    return $"The supplied bounded exact caller chain establishes that request data extracted at {EvidencePath(fact)}:{Start(fact)} reaches dynamic operand `{origin.Operand}` at this {origin.Style} boundary. This is a lexical argument handoff tied to the reviewed callable, not arbitrary repository-wide dataflow.";
+            }
+            return null;
         }
 
         private static bool Identifier(string s) => s.Length > 0 && (char.IsAsciiLetter(s[0]) || s[0] == '_') &&

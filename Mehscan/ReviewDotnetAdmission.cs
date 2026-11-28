@@ -241,20 +241,57 @@ internal static partial class ReviewBundles
         static bool ContainsToken(string line, string name) => Regex.IsMatch(line,@"\b" + Regex.Escape(name) + @"\b",RegexOptions.CultureInvariant);
         static bool FixedQueryUse(string line,string name)
         {
-            string compact = string.Concat(line.Where(c => !char.IsWhiteSpace(c)));
-            int start = compact.IndexOf("string.Format(\"",StringComparison.Ordinal);
-            if (start < 0) start = compact.IndexOf("String.Format(\"",StringComparison.Ordinal);
-            if (start < 0) return false;
-            start += "string.Format(\"".Length;
-            int end = compact.IndexOf('"',start);
-            if (end < 0 || !compact.AsSpan(end+1).StartsWith(",") || !compact.EndsWith(");",StringComparison.Ordinal)) return false;
-            string literal = compact[start..end];
+            if (AbsoluteUrlFormat(line) is not { } format) return false;
+            var (literal, values) = format;
             int query = literal.IndexOf('?');
-            if (query < 0 || !(literal.StartsWith("https://",StringComparison.Ordinal) || literal.StartsWith("http://",StringComparison.Ordinal))) return false;
-            string[] values = compact[(end+2)..^2].Split(',');
+            if (query < 0) return false;
             if (values.Count(a => a==name)!=1 || !values.All(Identifier)) return false;
             string placeholder = "{" + System.Array.IndexOf(values,name);
             return !literal[..query].Contains(placeholder) && literal[(query+1)..].Contains(placeholder);
         }
+    }
+
+    private static (string Literal, string[] Values)? AbsoluteUrlFormat(string line)
+    {
+        string compact = string.Concat(line.Where(c => !char.IsWhiteSpace(c)));
+        const string call = "string.Format(\"";
+        int start = compact.IndexOf(call, StringComparison.Ordinal);
+        if (start < 0) start = compact.IndexOf("String.Format(\"", StringComparison.Ordinal);
+        if (start < 0) return null;
+        start += call.Length;
+        int end = compact.IndexOf('"', start);
+        if (end < 0 || !compact.AsSpan(end + 1).StartsWith(",") || !compact.EndsWith(");", StringComparison.Ordinal)) return null;
+        string literal = compact[start..end];
+        if (!literal.StartsWith("http://", StringComparison.Ordinal) && !literal.StartsWith("https://", StringComparison.Ordinal)) return null;
+        return (literal, compact[(end + 2)..^2].Split(','));
+    }
+
+    private static bool RedirectHelperControlsAuthority(string expression, string parameter, List<JsonObject> facts)
+    {
+        int open = expression.IndexOf('('), close = expression.LastIndexOf(')');
+        if (open < 1 || close <= open || expression.AsSpan(open + 1, close - open - 1).ContainsAny('(', ')')) return false;
+        var arguments = expression[(open + 1)..close].Split(',', StringSplitOptions.TrimEntries);
+        if (arguments.Count(a => a == parameter) != 1) return false;
+        int slot = System.Array.IndexOf(arguments, parameter);
+        string method = MarkerToken().Match(expression[..open].Trim()).Value;
+        if (method.Length == 0) return false;
+        foreach (var fact in facts.Where(f => Str(f["role"]) == "helper_definition_context" && Str(f["symbol"]) == method))
+        {
+            string definition = Str(fact["excerpt"])!;
+            int declaration = definition.IndexOf(method + "(", StringComparison.Ordinal);
+            if (declaration < 0) continue;
+            int start = declaration + method.Length + 1, end = definition.IndexOf(')', start);
+            if (end < 0 || definition[start..end].Split(',').ElementAtOrDefault(slot) is not { } argument) continue;
+            string local = MarkerToken().Match(argument.Trim()).Value;
+            if (local.Length == 0) continue;
+            foreach (string line in SourceLines(definition[(end + 1)..]))
+            {
+                if (line.TrimStart().StartsWith("//", StringComparison.Ordinal) || AbsoluteUrlFormat(line) is not { } format) continue;
+                string authority = format.Literal[(format.Literal.IndexOf("://", StringComparison.Ordinal) + 3)..].Split('/', '?', '#')[0];
+                foreach (var (index, value) in format.Values.Index())
+                    if (value.Equals(local, StringComparison.OrdinalIgnoreCase) && authority.Contains("{" + index + "}")) return true;
+            }
+        }
+        return false;
     }
 }

@@ -22,18 +22,18 @@ internal static partial class ReviewBundles
         {
             var eligible = input.Files.Values.Where(Repository.IsReviewText).ToArray();
             var scopes = eligible.Select(f => f.Relative).Where(Manifest).Select(DirectoryOf).Distinct().OrderByDescending(s => s.Length).ToArray();
-            var found = new SortedDictionary<string, JsonObject>(ChangedSnapshot.PathOrder);
+            var found = new Dictionary<(string Scope, string Framework), JsonObject>();
             foreach (var file in eligible.OrderBy(f => f.Relative, ChangedSnapshot.PathOrder))
             {
                 bool manifest = Manifest(file.Relative);
-                if (file.Language != Language.Csharp && !manifest || IsReviewMaterial(file.Relative) || Repository.IsNonproduction(file.Relative)) continue;
+                if (file.Language == null && !manifest || IsReviewMaterial(file.Relative) || Repository.IsNonproduction(file.Relative)) continue;
                 string scope = scopes.FirstOrDefault(s => InsideScope(s, file.Relative)) ?? DirectoryOf(file.Relative);
-                if (found.ContainsKey(scope)) continue;
+                if (!manifest && file.Language == Language.Csharp && found.ContainsKey((scope, "aspnet-core"))) continue;
                 SourceText source;
                 try
                 {
                     if (new FileInfo(file.FullPath).Length > 512 * 1024) continue;
-                    if (!sources.TryGetValue(file.Relative, out source!)) sources.Add(file.Relative, source = new(file));
+                    if (!sources.TryGetValue(file.Relative, out source!)) source = new(file);
                 }
                 catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { continue; }
                 int start = 0;
@@ -42,20 +42,19 @@ internal static partial class ReviewBundles
                     int length = source.Bytes.AsSpan(start).IndexOf((byte)'\n');
                     int end = length < 0 ? source.Bytes.Length : start + length + 1;
                     string line = Encoding.UTF8.GetString(source.Bytes.AsSpan(start, end - start)), trimmed = line.Trim();
-                    bool match = manifest ? line.Contains("Microsoft.NET.Sdk.Web", StringComparison.OrdinalIgnoreCase) || line.Contains("Microsoft.AspNetCore", StringComparison.OrdinalIgnoreCase)
-                        : !trimmed.StartsWith("//") && !trimmed.StartsWith("/*") && !trimmed.StartsWith('*') &&
-                            (trimmed.StartsWith("using Microsoft.AspNetCore.", StringComparison.Ordinal) || line.Contains("WebApplication.CreateBuilder(", StringComparison.Ordinal));
-                    if (match)
+                    foreach (string framework in FrameworkMarkers(file.Language, trimmed, manifest))
                     {
+                        if (found.ContainsKey((scope, framework))) continue;
                         var location = JsonSerializer.SerializeToNode(source.Locate(start, end), OutputContext.Default.Location)!;
-                        found[scope] = ContextFact("framework_context", "aspnet-core", location, line,
-                            "bounded exact framework import, entrypoint, or manifest declaration; runtime activation unproved 1");
-                        break;
+                        found.Add((scope, framework), ContextFact("framework_context", framework, location, line,
+                            "bounded exact framework import, entrypoint, or manifest declaration; runtime activation unproved 1"));
                     }
+                    if (!manifest && file.Language == Language.Csharp && found.ContainsKey((scope, "aspnet-core"))) break;
                     start = end;
                 }
             }
-            return found.Select(pair => (pair.Key, pair.Value)).ToList();
+            return found.OrderBy(p => p.Key.Scope, ChangedSnapshot.PathOrder).ThenBy(p => p.Key.Framework, StringComparer.Ordinal)
+                .Select(p => (p.Key.Scope, p.Value)).ToList();
         }
 
         private static JsonObject ContextFact(string role, string symbol, JsonNode location, string excerpt, string engine)
@@ -63,10 +62,15 @@ internal static partial class ReviewBundles
             return NeighborhoodFact(role, symbol, location, excerpt, "textual", engine);
         }
 
-        private void AddFrameworks(List<JsonObject> facts, HashSet<string> paths)
+        private bool AddFrameworks(List<JsonObject> facts, HashSet<string> paths)
         {
-            foreach (var (_, fact) in frameworks.Value.Where(f => paths.Any(p => InsideScope(f.Scope, p))).Take(8))
+            int count = 0;
+            foreach (var (_, fact) in frameworks.Value.Where(f => paths.Any(p => InsideScope(f.Scope, p))))
+            {
+                if (count++ == 8) return true;
                 facts.Add((JsonObject)fact.DeepClone());
+            }
+            return false;
         }
     }
 }

@@ -21,6 +21,10 @@ internal static partial class ReviewBundles
         {
             string path = EvidencePath(anchor);
             bool truncated = input.Files[path].Language == AstGrep.Language.Csharp && csharpNames.Value.Enrich(facts, items, null);
+            if (Tagged(anchor, CsharpDocument.SqlOperandResearchTag) && Objects(anchor["context"]?["operand_facts"]).FirstOrDefault(f =>
+                V(f, "role") == "query" && V(f, "kind") == "semantic_definition") is {} producer)
+                facts.Add(SourceFact("query_producer_context", GroupSymbol(anchor), producer["location"]!, Start(producer), End(producer),
+                    null, "mehscan csharp-query-summary 1", ref truncated, margin: 2));
             if (V(anchor, "rule_id") == "csharp-razor-html-raw-output" && anchor["captures"]?["html"] != null)
                 truncated |= storedModel.Value.AddFacts(anchor, System.Text.Encoding.UTF8.GetString(sources[path].Bytes), facts);
             return new(truncated, false);

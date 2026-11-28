@@ -52,28 +52,16 @@ internal sealed partial class CsharpDocument
                 or "ExecuteScalar" or "ExecuteScalarAsync" or "ExecuteReader" or "ExecuteReaderAsync" or "QueryMultiple" or "QueryMultipleAsync")) continue;
             string receiver = Text(tree.Field(fn, "expression")).Trim();
             if (!Identifier(receiver) || !DatabaseConnection(call, receiver)) continue;
-            int arg = Named(tree.Field(call, "arguments")).FirstOrDefault(-1);
-            int query = Kind(arg) == "argument" ? Named(arg).FirstOrDefault(-1) : arg;
+            var args = Children(tree.Field(call, "arguments"), "argument").ToArray();
+            int arg = args.FirstOrDefault(n => Name(n) is "sql" or "command", args.FirstOrDefault(-1));
+            if (Name(arg) is not ("" or "sql" or "command")) continue;
+            int query = SqlExpression(arg);
             if (query < 0) continue;
             Dictionary<string, SourceMatch> captures = [];
             List<OperandFact> facts = [];
-            int text = DefinitionText(query);
-            DapperDefinition(call, text >= 0 ? text : query, captures, facts);
-            AddSqlQuery(call, query, DapperQuery, ["database", "sql", "dapper", "typed-receiver"], captures: captures, facts: [.. facts]);
+            int text = DapperDefinition(call, query, captures, facts);
+            AddSqlQuery(call, query, DapperQuery, ["database", "sql", "dapper", "typed-receiver"], captures: captures, facts: [.. facts], sqlText: text);
         }
-    }
-
-    private int DefinitionText(int expression)
-    {
-        if (Kind(expression) != "object_creation_expression" || Terminal(Text(tree.Field(expression, "type")).Trim()) != "CommandDefinition") return -1;
-        int first = -1;
-        foreach (int arg in Named(tree.Field(expression, "arguments")))
-        {
-            int value = Named(arg).LastOrDefault(arg);
-            if (Name(arg) == "commandText") return value;
-            if (first < 0) first = value;
-        }
-        return first;
     }
 
     private void CollectCommandText()

@@ -38,17 +38,22 @@ internal sealed partial class CsharpDocument
         return value;
     }
 
-    private void DapperDefinition(int site, int query, Dictionary<string, SourceMatch> captures, List<OperandFact> facts)
+    private int DapperDefinition(int site, int query, Dictionary<string, SourceMatch> captures, List<OperandFact> facts)
     {
         int producer = Kind(query) == "identifier" ? DbLocalOrigin(site, query, Text(query), "query", captures, facts) : query;
-        if (producer < 0) return;
+        if (producer < 0) return -1;
+        if (Kind(query) == "identifier" && SqlStableLocalInitializer(query) != producer)
+        {
+            facts.Add(BoundaryFact("query", query, "command_definition_lifetime"));
+            return -1;
+        }
         string? reason = null;
         if (Kind(producer) != "object_creation_expression") reason = "command_definition_constructor";
         else if (declaredTypes.Contains("CommandDefinition") || usings.Any(u => u.StartsWith("usingCommandDefinition=", StringComparison.Ordinal) ||
             u.StartsWith("globalusingCommandDefinition=", StringComparison.Ordinal)) || Text(tree.Field(producer, "type")) is not ("CommandDefinition" or "Dapper.CommandDefinition"))
             reason = "command_definition_identity";
         else if (tree[producer].End - tree[producer].Start > 2048) reason = "oversized_operand_initializer";
-        if (reason != null) { facts.Add(BoundaryFact("query", producer, reason)); return; }
+        if (reason != null) { facts.Add(BoundaryFact("query", producer, reason)); return -1; }
         var slots = new Dictionary<string, int>(StringComparer.Ordinal);
         int args = tree.Field(producer, "arguments"), index = 0;
         bool invalid = args < 0;
@@ -61,8 +66,8 @@ internal sealed partial class CsharpDocument
                 value < 0 || !slots.TryAdd(slot, value)) { invalid = true; break; }
             index++;
         }
-        if (invalid) { facts.Add(BoundaryFact("query", producer, "command_definition_arguments")); return; }
-        if (!slots.TryGetValue("commandText", out int sql)) { facts.Add(BoundaryFact("query", producer, "command_text_slot")); return; }
+        if (invalid) { facts.Add(BoundaryFact("query", producer, "command_definition_arguments")); return -1; }
+        if (!slots.TryGetValue("commandText", out int sql)) { facts.Add(BoundaryFact("query", producer, "command_text_slot")); return -1; }
         captures["query_text"] = Capture(sql);
         if (slots.TryGetValue("parameters", out int parameters)) captures["query_values"] = Capture(parameters);
         if (slots.TryGetValue("commandType", out int mode)) captures["query_command_type"] = Capture(mode);
@@ -70,5 +75,6 @@ internal sealed partial class CsharpDocument
         facts.Add(new("query", "query_structure", source.Locate(tree[sql].Start, tree[sql].End),
             fixedText ? slots.ContainsKey("parameters") ? "fixed_text_with_values" : "fixed_text" : "nonliteral_text",
             ["driver_and_overload_contract", "effective_command_type", "parameter_behavior", "data_access_policy"]));
+        return sql;
     }
 }

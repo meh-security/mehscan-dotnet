@@ -9,6 +9,7 @@ internal sealed partial class CsharpDocument
         public readonly Dictionary<string, List<int>> Types = new(StringComparer.Ordinal);
         public readonly Dictionary<int, string> Qualified = [];
         public readonly Dictionary<string, List<int>> Identifiers = new(StringComparer.Ordinal);
+        public readonly HashSet<string> ImplicitParameters = new(StringComparer.Ordinal);
         public readonly Dictionary<(int Type, string Name, ReceiverType Expected), bool> FieldTypes = [];
     }
 
@@ -23,6 +24,7 @@ internal sealed partial class CsharpDocument
             switch (kind)
             {
                 case "identifier": Put(index.Identifiers, Text(n), n); break;
+                case "implicit_parameter": index.ImplicitParameters.Add(Text(n)); break;
                 case "struct_declaration" or "record_declaration" or "class_declaration":
                     string qualified = string.Join('.', tree.Ancestors(n).Where(i => DbTypeNode(i) || Kind(i) is "namespace_declaration" or "file_scoped_namespace_declaration")
                         .Reverse().Select(i => Compact(Name(i))).Append(Name(n)));

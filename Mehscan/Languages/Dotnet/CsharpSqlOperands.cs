@@ -39,20 +39,34 @@ internal sealed partial class CsharpDocument
     }
 
     private void AddSqlQuery(int call, int operand, string rule, List<string> tags, bool ef = false,
-        Dictionary<string, SourceMatch>? captures = null, OperandFact[]? facts = null)
+        Dictionary<string, SourceMatch>? captures = null, OperandFact[]? facts = null, int sqlText = -1)
     {
-        int expression = Kind(operand) == "argument" && tree.Field(operand, "name") < 0 ? Named(operand).LastOrDefault(operand) : operand;
-        var literal = Literal(operand);
-        string query = Text(operand).Trim();
         var extra = captures ?? new Dictionary<string, SourceMatch>(StringComparer.Ordinal);
+        if (sqlText >= 0)
+        {
+            tags.Add("query-envelope:dapper-command-definition");
+            extra.Add("query_envelope", Capture(operand));
+            operand = sqlText;
+            if (extra.ContainsKey("query_values")) tags.Add("query-bindings:separate");
+        }
+        int expression = SqlExpression(operand);
+        if (expression < 0) expression = operand;
+        int producer = SqlStableLocalInitializer(expression);
+        string query = Text(expression).Trim();
         bool includeLiteral = !ef && rule is not (CommandText or DapperQuery);
         int creation = tree.Ancestors(expression).FirstOrDefault(n => Kind(n) is "object_creation_expression" or "implicit_object_creation_expression", -1);
-        bool stored = tags.Contains(StoredProcedure) || creation >= 0 && IsStoredInitializer(creation);
-        if (stored && !tags.Contains(StoredProcedure)) tags.Add(StoredProcedure);
-        string role = stored || rule == DapperQuery && Compact(Text(call)).Contains("commandType:CommandType.StoredProcedure", StringComparison.OrdinalIgnoreCase)
-            ? StoredProcedure : "query-role:sql-text";
-        int normalized = DefinitionText(expression);
-        var comp = QueryComposition(expression);
+        bool stored = tags.Contains(StoredProcedure) || creation >= 0 && IsStoredInitializer(creation) || rule == DapperQuery &&
+            (Compact(Text(call)).Contains("commandType:CommandType.StoredProcedure", StringComparison.OrdinalIgnoreCase) ||
+             extra.TryGetValue("query_command_type", out var mode) && Compact(mode.Text).EndsWith("CommandType.StoredProcedure", StringComparison.Ordinal));
+        string role = stored ? StoredProcedure : "query-role:sql-text";
+        if (!tags.Contains(role)) tags.Add(role);
+        bool fixedText = !stored && !tags.Contains("command-text-append") && FixedSqlText(expression);
+        if (fixedText)
+        {
+            var capture = Capture(operand);
+            facts = [.. facts ?? [], new("query", "query_structure", capture.Location, capture.Text, [FixedSqlTextProof])];
+        }
+        var comp = fixedText ? null : QueryComposition(expression);
         if (comp != null)
         {
             tags.AddRange(["dynamic-query-composition", "review-origin:decision-critical", "query-composition:" + comp.Style]);
@@ -78,31 +92,37 @@ internal sealed partial class CsharpDocument
             extra.Add("dynamic_operand", dynamic);
             if (bound.Count == 1) extra.Add("dynamic_operand_type", dynamic with { Text = bound[0].Type });
         }
-        if (normalized >= 0)
+        if (!fixedText && comp == null)
         {
-            tags.Add("query-envelope:dapper-command-definition");
-            extra.Add("query_envelope", Capture(operand));
-            expression = normalized;
-            query = Text(normalized).Trim();
-        }
-        if (!tags.Contains(role)) tags.Add(role);
-        if (normalized >= 0)
-        {
-            string operation = Compact(Text(call));
-            if (operation.Contains("parameters:", StringComparison.OrdinalIgnoreCase) || operation.Contains("values:", StringComparison.OrdinalIgnoreCase))
-                tags.Add("query-bindings:separate");
-        }
-        if (comp == null)
-        {
+            var literal = Literal(expression);
             if (stored && DynamicOperand(query, includeLiteral ? literal : UnknownValue)) tags.Add("review-origin:decision-critical");
             AddSharedQueryTags(call, expression, query, includeLiteral ? literal : UnknownValue, tags, extra);
         }
+        if (!fixedText && !stored)
+        {
+            tags.Add(SqlOperandResearchTag);
+            if (!extra.ContainsKey("dynamic_operand"))
+            {
+                extra.Add("dynamic_operand", Capture(expression));
+                tags.AddRange(["dynamic-query-operand", "review-origin:decision-critical", "query-operand:nonliteral", "dynamic-origin:unknown"]);
+            }
+            int owner = FlowScope(call);
+            if (Callable(Kind(owner)))
+            {
+                List<OperandFact> context = [.. facts ?? [], new("resource_operation", "query_structure", Capture(owner).Location,
+                    "local_callable_context", ["query_api_and_execution"])];
+                if (producer >= 0)
+                    context.Add(new("query", "semantic_definition", Capture(producer).Location, "local_query_initializer", ["query_producer_and_per_site_execution"]));
+                facts = [.. context];
+            }
+        }
+        bool legacyFlow = !fixedText && rule == EfFrom && producer >= 0;
         var item = AddObservation(call, operand, rule, "sink", "database_query", "query", ["CWE-89"], [.. tags.Distinct(StringComparer.Ordinal)],
             rule switch { DatabaseQuery => "ast-grep 0.45.1", CommandText => "mehscan csharp-command-summary 1", DapperQuery => "mehscan csharp-call-summary 1", _ => ef ? EfEngine : StandaloneEngine },
             ef || rule == DapperQuery ? "medium" : "high",
-            version: rule is EfFrom or EfQuery ? 2 : 1, includeLiteral: includeLiteral, facts: facts);
+            version: rule is EfFrom or EfQuery ? 2 : 1, includeLiteral: includeLiteral, facts: facts, linkInput: !fixedText && !legacyFlow);
         foreach (var pair in extra) item.Captures!.Add(pair.Key, pair.Value);
-        if (normalized >= 0) item.Captures!["query"] = Capture(normalized);
+        if (legacyFlow && Usable(item)) LinkInputParameters(producer, item);
     }
 
     private void AddSharedQueryTags(int call, int expression, string query, LiteralFact literal, List<string> tags, Dictionary<string, SourceMatch> extra)

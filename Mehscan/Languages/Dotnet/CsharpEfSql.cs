@@ -172,9 +172,6 @@ internal sealed partial class CsharpDocument
                 bool coreSet = parts.Length > 1 && model.CoreSets.Contains((shortType, receiver[(parts[0].Length + 1)..])) &&
                     Owns(bound, call, method) || CoreSet(Compact(ModelVariable(call, receiver) ?? "")) && HasCoreImport(call) && !model.Extensions.Contains(method);
                 if (coreSet && !model.Types.Contains("DbSet") && !Visible(call, "DbSet", model, true) && BoundQuery(call, query, model)) continue;
-                if (Identifier(Text(query).Trim()) && FindAncestor(call, "method_declaration") is int owner && owner >= 0)
-                    query = ReceiverDeclarations(Text(query).Trim()).Where(n => Kind(n) == "variable_declarator" && owner <= n && n < call)
-                        .Select(Initializer).LastOrDefault(query);
                 AddSqlQuery(call, query, EfFrom, ["ef-core", "database", "sql", "legacy-from-sql", "single-string-overload", "model:" + entity], true);
             }
             else

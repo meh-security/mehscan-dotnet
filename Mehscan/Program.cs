@@ -23,6 +23,8 @@ internal static class Program
         mehscan state runtime-template --skill-root DIR [--policy value|comprehensive] [--provider-contract FILE] [--review-orchestration FILE]
                                        [--research-rounds N] [--research-queries N] [--research-bytes N] [--timeout SECONDS]
         mehscan memory location --source-root ROOT --inventory DIR
+        mehscan memory compare --source-root ROOT --inventory DIR --stream STREAM --batch ID [--store FILE]
+        mehscan memory assessments --source-root ROOT --inventory DIR --stream STREAM [--store FILE]
         mehscan memory snapshot --source-root ROOT --inventory DIR [--store FILE] [--base SNAPSHOT]
         mehscan project prepare ROOT --config FILE --output NEW_DIR [--stream NAME] [--base SNAPSHOT] [--artifact LABEL] [--memory-mode persistent|temporary]
         mehscan project bind --source-root ROOT --inventory DIR --stream NAME [--store DIR] [--memory-store FILE | --memory-mode temporary]
@@ -115,6 +117,8 @@ internal static class Program
             "state-runtime-template" => ReviewBundles.RuntimeOptions,
             "state-plan-template" => [.. ReviewBundles.RuntimeOptions, "--inventory", "--source-root", "--project-run", "--selection"],
             "memory-location" => ["--source-root", "--inventory"],
+            "memory-compare" => ["--source-root", "--inventory", "--stream", "--store", "--batch"],
+            "memory-assessments" => ["--source-root", "--inventory", "--stream", "--store"],
             "memory-snapshot" => ["--source-root", "--inventory", "--store", "--base"],
             "project-prepare" => ["--config", "--output", "--stream", "--base", "--artifact", "--pull", "--memory-mode"],
             "project-bind" => ["--source-root", "--inventory", "--stream", "--store", "--memory-store", "--memory-mode"],
@@ -221,11 +225,12 @@ internal static class Program
             Write(ReviewBundles.StateTemplate(command, options), OutputContext.Default.JsonObject);
             return;
         }
-        if (command is "memory-snapshot" or "memory-location")
+        if (command is "memory-snapshot" or "memory-location" or "memory-assessments" or "memory-compare")
         {
             if (root != ".") throw new ArgumentException("Memory operations accept named options only");
-            Write(ReviewBundles.MemorySnapshot(Required("--source-root"), Required("--inventory"), options.GetValueOrDefault("--store"),
-                options.GetValueOrDefault("--base"), command == "memory-location"), OutputContext.Default.JsonObject);
+            Write(ReviewBundles.MemoryOperation(command, Required("--source-root"), Required("--inventory"), options.GetValueOrDefault("--store"),
+                options.GetValueOrDefault("--base"), command is "memory-assessments" or "memory-compare" ? Required("--stream") : null,
+                command == "memory-compare" ? Required("--batch") : null), OutputContext.Default.JsonObject);
             return;
         }
         if (command == "project-prepare")

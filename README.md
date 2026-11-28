@@ -85,6 +85,8 @@ To bind a plan to a reviewer package, add `--skill-root DIR`. The runtime contra
 
 `mehscan memory location --source-root ROOT --inventory DIR` prints the local journal and database paths. `mehscan memory snapshot --source-root ROOT --inventory DIR` captures the source fingerprint and file hashes. Pass a previous snapshot ID with `--base ID` to list added, modified and removed files. Both the .NET and v0.19.0 CLIs can update the same local database.
 
+Use `memory assessments --source-root ROOT --inventory DIR --stream STREAM` to read the latest retained generation for that exact snapshot and stream. It includes each decision, open question and cited source range. To check a prior batch against a fresh inventory, use `memory compare --source-root ROOT --inventory DIR --stream STREAM --batch ID`. It reports changed files, source excerpts and sets of files referencing each tracked identifier. Both commands accept `--store FILE`.
+
 Use `investigate review-ledger --inventory DIR --history RUN_ROOT[,RUN_ROOT] --output ledger.json` to consolidate completed decisions from earlier runs. Each history root supplies its inventory overview and bound review requests. Conflicting decisions stay open.
 
 Inventory queries support filters for capability, CWE, path prefix, operand kind and contract. Group by `contract` to find shared evidence questions or by `implementation` to plan source reads. A ledger must match both inventory fingerprints and the entry count. The value queue omits completed entries and reopens deferred questions when their dependencies or related observations warrant another look.

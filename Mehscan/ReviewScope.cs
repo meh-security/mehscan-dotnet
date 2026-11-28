@@ -56,7 +56,7 @@ internal static partial class ReviewBundles
 
     private static string RepositoryFingerprint(string root) => RepositoryFingerprint(new Repository(root).Discover(), null);
 
-    private static string RepositoryFingerprint(IEnumerable<SourceFile> files, IncrementalHash? structural, JsonObject? hashes = null)
+    private static string RepositoryFingerprint(IEnumerable<SourceFile> files, IncrementalHash? structural, JsonObject? hashes = null, Dictionary<string, byte[]>? captured = null)
     {
         ulong hash = 0xcbf29ce484222325;
         foreach (var file in files.Where(Repository.IsReviewText).OrderBy(f => f.Relative, ChangedSnapshot.PathOrder))
@@ -64,6 +64,7 @@ internal static partial class ReviewBundles
             byte[] bytes;
             try { bytes = SourceText.ReadBytes(file); }
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { continue; }
+            captured?.Add(file.Relative, bytes);
             if (hashes != null) hashes[file.Relative] = Convert.ToHexStringLower(SHA256.HashData(bytes));
             Append(ChangedSnapshot.Utf8.GetBytes(file.Relative));
             Append(bytes);

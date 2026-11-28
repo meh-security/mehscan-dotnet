@@ -9,9 +9,9 @@ namespace Mehscan;
 
 internal static partial class ReviewBundles
 {
-    private sealed record LocalSnapshot(JsonNode Repository, string RepositoryId, string Source, string Inventory, JsonObject Files, string Id);
+    private sealed record LocalSnapshot(JsonNode Repository, string RepositoryId, string Source, string Inventory, JsonObject Files, string Id, Dictionary<string, byte[]>? Captured);
 
-    public static JsonObject MemorySnapshot(string root, string directory, string? store, string? baseline, bool location)
+    public static JsonObject MemoryOperation(string command, string root, string directory, string? store, string? baseline, string? stream, string? batch)
     {
         root = BoundRoot(root);
         var cache = FindingContract.ReadInventory(Read(Path.Combine(directory, "scan-cache.json")));
@@ -24,7 +24,7 @@ internal static partial class ReviewBundles
         if (store == null) ProjectReceipt.Outside(root, folder);
         store = Path.GetFullPath(store ?? Path.Combine(folder, "review-memory.turso"));
         CheckStore(root, store);
-        if (location)
+        if (command == "memory-location")
         {
             PrivateDirectory(folder);
             return new() { ["state_store"] = Path.Combine(folder, "journal"), ["memory_store"] = store };
@@ -32,22 +32,23 @@ internal static partial class ReviewBundles
         Require(Str(cache["schema_version"]) == "38", "Unsupported review inventory version");
         if (cache["scan"]!["impact_scope"] is JsonObject scope) CheckSnapshot(scope, root);
         ValidateSourceQuestions(root, cache);
-        var snapshot = CaptureSources(root, cache, input);
-        return SaveSnapshot(root, store, snapshot, baseline);
+        var snapshot = CaptureSources(root, cache, input, retainSource: batch != null);
+        return stream == null ? SaveSnapshot(root, store, snapshot, baseline) : ReadMemoryContext(root, store, snapshot, stream, batch);
     }
 
-    private static LocalSnapshot CaptureSources(string root, JsonObject cache, string input)
+    private static LocalSnapshot CaptureSources(string root, JsonObject cache, string input, bool retainSource = false)
     {
         var catalog = cache["identity_catalog"]!;
         var repository = catalog["repository"]!;
         var files = new JsonObject();
         using var structural = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         structural.AppendData("mehscan-review-sources/v1\0"u8);
-        string fingerprint = RepositoryFingerprint(new Repository(root).Discover(), structural, files);
+        Dictionary<string, byte[]>? captured = retainSource ? new(StringComparer.Ordinal) : null;
+        string fingerprint = RepositoryFingerprint(new Repository(root).Discover(), structural, files, captured);
         string source = "review-sources-v1-" + Convert.ToHexStringLower(structural.GetHashAndReset());
         Require(fingerprint == Str(cache["source_fingerprint"]) && source == Str(catalog["source_fingerprint"]), "Inventory no longer matches its review sources");
         string rid = Digest(WireJson(repository)), id = Digest(WireJson(new JsonArray((JsonNode)rid, (JsonNode)source, files.DeepClone())));
-        return new(repository, rid, source, input, files, id);
+        return new(repository, rid, source, input, files, id, captured);
     }
 
     private static JsonObject SaveSnapshot(string root, string store, LocalSnapshot snapshot, string? baseline)
@@ -119,7 +120,7 @@ internal static partial class ReviewBundles
         return cmd.ExecuteNonQuery();
     }
 
-    private static void InstallSchema(SqliteCommand cmd)
+    private static long SchemaVersion(SqliteCommand cmd)
     {
         Bind(cmd, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'");
         var tables = new HashSet<string>();
@@ -133,7 +134,12 @@ internal static partial class ReviewBundles
             if (!reader.Read() || reader.GetValue(0) is not long v || v is < 1 or > 5 || reader.Read()) throw new InvalidDataException("Unsupported local review memory schema");
             version = v;
         }
-        for (long i = version + 1; i <= 2; i++)
+        return version;
+    }
+
+    private static void InstallSchema(SqliteCommand cmd)
+    {
+        for (long i = SchemaVersion(cmd) + 1; i <= 2; i++)
         {
             using var resource = typeof(ReviewBundles).Assembly.GetManifestResourceStream($"memory-v{i}.sql")!;
             using var sql = new StreamReader(resource);

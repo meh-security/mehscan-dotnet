@@ -17,6 +17,7 @@ internal sealed partial class JavaScriptDocument
         var byNode = observations.ToLookup(p => p.Key.Node);
         var byId = observations.Values.DistinctBy(e => e.Id).ToDictionary(e => e.Id);
         var found = new HashSet<string>(StringComparer.Ordinal);
+        bool hasNodePath = moduleNames.Contains("path") || moduleNames.Contains("path/posix") || moduleNames.Contains("path/win32");
         foreach (var (site, sink) in observations)
         {
             if (sink.Provenance.Engine is PasswordEngine or IdentityEngine or NodePolicyEngine or FileRoleEngine or ResponseFieldEngine or DuplicateEngine or PugEngine || sink.Provenance.Engine == ObjectInputEngine && !sink.RuleId.EndsWith("-nextjs-whole-body-persistence", StringComparison.Ordinal) || sink.Kind != "sink" || sink.Context.Reachability.State != "reachable") continue;
@@ -41,7 +42,18 @@ internal sealed partial class JavaScriptDocument
                             origins = origins.Concat(inputs[value].Select(src => (src, new List<PathStep>())));
                         }
                 }
-                foreach (var (input, aliases) in origins)
+                bool traceFilePath = hasNodePath && role == "path" && sink.Capability is ("filesystem_read" or "filesystem_write");
+                var ordinarySources = traceFilePath ? new HashSet<string>(StringComparer.Ordinal) : null;
+                var candidates = origins.Select(origin =>
+                {
+                    ordinarySources?.Add(origin.Input.Id);
+                    return (origin.Input, origin.Steps, NodePath: false);
+                });
+                if (traceFilePath)
+                    candidates = candidates.Concat(NodeFileOrigins(operand, inputs)
+                        .Where(origin => !ordinarySources!.Contains(origin.Input.Id))
+                        .Select(origin => (origin.Input, origin.Steps, NodePath: true)));
+                foreach (var (input, aliases, nodePath) in candidates)
                 {
                     if (!relation.Sources.Contains(input.Capability)) continue;
                     if (sink.RuleId.EndsWith("-nextjs-whole-body-persistence", StringComparison.Ordinal) && sink.RelatedEvidence?.Contains(input.Id) != true) continue;
@@ -66,7 +78,9 @@ internal sealed partial class JavaScriptDocument
                         boundValues = byNode[values].FirstOrDefault(p => p.Value.Capability == "sql_parameterization").Value;
                     bool closure = sink.RuleId.EndsWith("-mysql-query", StringComparison.Ordinal) && Kind(operand) == "identifier" && ValueBinding(operand) is {} sourceBinding &&
                         Scope(operand) != Scope(sourceBinding.Declaration);
-                    var path = MakePath(input, sink, aliases, control, relation.Cwes, guarded, closure ? "node_lexical_closure_capture_is_syntactic" : null, boundValues);
+                    string? uncertainty = nodePath ? "node_path_transform_is_syntactic" : closure ? "node_lexical_closure_capture_is_syntactic" : null;
+                    var path = MakePath(input, sink, aliases, control, relation.Cwes, guarded, uncertainty, boundValues,
+                        nodePath ? NodePathDepth : 4);
                     if (found.Add(path.Id)) Paths.Add(path);
                 }
             }
@@ -186,7 +200,8 @@ internal sealed partial class JavaScriptDocument
         "nestjs-request-parameter" or "express-request-binding-source";
 
     private static DirectPath MakePath(JavaScriptEvidence input, JavaScriptEvidence sink, List<PathStep> aliases,
-        JavaScriptEvidence? control, string[] cwes, bool guarded, string? uncertainty = null, JavaScriptEvidence? secondControl = null)
+        JavaScriptEvidence? control, string[] cwes, bool guarded, string? uncertainty = null, JavaScriptEvidence? secondControl = null,
+        int maximumDepth = 4)
     {
         bool syntactic = input.Tags.Contains("flow-contract:exact-node-operand");
         string state = control != null ? "Protected" : guarded || syntactic || uncertainty != null ? "Unknown" : aliases.Count == 0 ? "Direct" : "Propagated";
@@ -227,6 +242,6 @@ internal sealed partial class JavaScriptDocument
         if (sink.RuleId.EndsWith("-parameter-sink-summary", StringComparison.Ordinal)) reasons.Add("node_parameter_sink_summary_is_syntactic");
         return new(EvidenceId.Hash("path-", key.ToString()), input.Id, sink.Id, sink.Capability, cwes, state.ToLowerInvariant(), [.. steps],
             reasons.Count > 0 ? [.. reasons] : null,
-            new("mehscan bounded-local-flow 1", 4), control == null ? null : secondControl == null ? [control.Id] : [control.Id, secondControl.Id]);
+            new("mehscan bounded-local-flow 1", maximumDepth), control == null ? null : secondControl == null ? [control.Id] : [control.Id, secondControl.Id]);
     }
 }

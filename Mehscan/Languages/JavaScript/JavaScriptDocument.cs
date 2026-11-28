@@ -188,6 +188,19 @@ internal sealed partial class JavaScriptDocument(string path, SyntaxTree tree, S
         return (full, full == name ? "fully_qualified" : binding.Value.Method);
     }
 
+    private string? RuntimeModuleTarget(int callee)
+    {
+        string name = Member(callee, unwrapTypeSyntax: true);
+        if (name.Length == 0) return null;
+        int dot = name.IndexOf('.');
+        string root = dot < 0 ? name : name[..dot];
+        if (Lookup(root, callee) is not { Target: {} target } binding) return null;
+        if (Kind(binding.Declaration) != "import_statement" &&
+            (Lookup("require", binding.Declaration) != null || writes.GetValueOrDefault("require", []).Any(w => w < binding.Declaration))) return null;
+        if (writes.TryGetValue(root, out var mutations) && mutations.Any(w => w < callee && w > binding.Declaration && Lookup(root, w) == binding)) return null;
+        return dot < 0 ? target : target + name[dot..];
+    }
+
     private static string RuntimeEnvironment(string path, string source)
     {
         var parts = path.ToLowerInvariant().Split('/');

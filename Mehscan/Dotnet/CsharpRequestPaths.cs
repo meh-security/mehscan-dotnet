@@ -64,8 +64,8 @@ internal sealed partial class CsharpDocument
         Paths.AddRange(kept);
 
         static int Width(Location loc) => loc.End.ByteOffset - loc.Start.ByteOffset;
-        static bool Nested(Location a, Location b) => a.Start.ByteOffset <= b.Start.ByteOffset && b.End.ByteOffset <= a.End.ByteOffset ||
-            b.Start.ByteOffset <= a.Start.ByteOffset && a.End.ByteOffset <= b.End.ByteOffset;
+        static bool Nested(Location a, Location b) => a.Path == b.Path && (a.Start.ByteOffset <= b.Start.ByteOffset && b.End.ByteOffset <= a.End.ByteOffset ||
+            b.Start.ByteOffset <= a.Start.ByteOffset && a.End.ByteOffset <= b.End.ByteOffset);
     }
 
     private List<LocalWrite> LocalWrites(int scope, bool queryAssignments = false)

@@ -6,6 +6,7 @@ namespace Mehscan;
 internal sealed partial class CsharpDocument(SourceFile file, SourceText source, SyntaxTree tree)
 {
     public SourceFile File => file;
+    public SourceText Snapshot => source;
     public bool HasSyntaxErrors => tree[0].HasError;
 
     public void FilterInvalidSyntax()

@@ -44,7 +44,14 @@ internal sealed partial class CsharpDocument
                 AddInputPath(input, sink, [], false, protections);
                 continue;
             }
-            var tracked = new Dictionary<string, PathStep[]>(StringComparer.Ordinal) { [name] = [] };
+            List<PathStep> initial = [];
+            if (input.RuleId == Forwarded)
+            {
+                initial.Add(new("alias", input.Captures["controller_call"].Location, null, "controller call into " + name));
+                if (input.Captures.TryGetValue("service_call", out var service)) initial.Add(new("alias", service.Location, null, "service call into " + name));
+                initial.Add(new("assignment", input.Location, null, "unique callee parameter " + name));
+            }
+            var tracked = new Dictionary<string, PathStep[]>(StringComparer.Ordinal) { [name] = [.. initial] };
             for (int n = scope + 1; n < target; n++)
             {
                 if (tree[n].Start < input.Location.End.ByteOffset || tree[n].End > tree[target].Start ||
@@ -67,7 +74,7 @@ internal sealed partial class CsharpDocument
                         .Select(key => tracked.GetValueOrDefault(key)).OfType<PathStep[]>().MinBy(steps => steps.Length);
                 }
                 tracked.Remove(local);
-                if (previous is { Length: < 4 }) tracked[local] = [.. previous, Alias(n, local)];
+                if (previous != null && previous.Length - initial.Count < 4) tracked[local] = [.. previous, Alias(n, local)];
             }
 
             int best = -1;
@@ -97,7 +104,8 @@ internal sealed partial class CsharpDocument
     {
         string state = protections != null ? "Protected" : conditional || reason != null ? "Unknown" : aliases.Length == 0 ? "Direct" : "Propagated";
         var protectionSteps = protections?.Select(e => new PathStep("protection", e.Location, e.Id)) ?? [];
-        PathStep[] steps = [new("source", input.Location, input.Id), .. aliases, .. protectionSteps, new("sink", sink.Location, sink.Id)];
+        Location sourceLocation = input.RuleId == Forwarded ? input.Captures!["controller_source"].Location : input.Location;
+        PathStep[] steps = [new("source", sourceLocation, input.Id), .. aliases, .. protectionSteps, new("sink", sink.Location, sink.Id)];
         var key = new StringBuilder().Append(input.Id).Append('\0').Append(sink.Id).Append('\0').Append(state);
         foreach (var step in steps)
         {
@@ -108,10 +116,13 @@ internal sealed partial class CsharpDocument
         if (input.Confidence != "high") reasons.Add("source_observation_not_high_confidence");
         string? binding = input.RuleId switch
         {
-            Controller or Minimal => "aspnet_parameter_binding_is_syntactic", Grpc => "grpc_parameter_binding_is_syntactic",
+            Controller or Minimal or Forwarded => "aspnet_parameter_binding_is_syntactic", Grpc => "grpc_parameter_binding_is_syntactic",
             Hub => "signalr_parameter_binding_is_syntactic", Wcf => "wcf_contract_implementation_binding_is_syntactic", _ => null
         };
         if (binding != null) reasons.Add(binding);
+        if (input.RuleId == Forwarded)
+            reasons.AddRange(["controller_service_parameter_summary_is_syntactic", "runtime_dispatch_unverified",
+                input.Captures!.ContainsKey("service_call") ? "two_formal_parameter_hops" : "single_formal_parameter_hop"]);
         if (reason != null) reasons.Add(reason);
         if (conditional) reasons.Add(protections == null ? "control_flow_context_not_modeled" : sink.Capability == "redirect" ? "redirect_validation_guard_is_syntactic" : "value_transform_protection_is_syntactic");
         Paths.Add(new(EvidenceId.Hash("path-", key.ToString()), input.Id, sink.Id, sink.Capability, cwes ?? (sink.RuleId switch { XmlSink => ["CWE-502"], ScriptInclude => ["CWE-79"], _ => sink.CweCandidates! }),

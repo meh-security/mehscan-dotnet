@@ -7,7 +7,7 @@ internal sealed record CsharpFileResult(EvidenceCoverage Coverage, List<DotnetEv
 internal static class CsharpScanner
 {
     public static readonly string[] RuleIds = [CsharpDocument.Controller, CsharpDocument.Minimal, CsharpDocument.Grpc,
-        CsharpDocument.Hub, CsharpDocument.Wcf, .. CsharpDocument.SerializerRuleIds, .. CsharpDocument.OutputRuleIds, .. CsharpDocument.LegacyRuleIds, .. CsharpDocument.FilesystemRuleIds, .. CsharpDocument.StandaloneRuleIds, .. CsharpDocument.EfSqlRuleIds, .. CsharpDocument.EfPolicyRuleIds, .. CsharpDocument.StreamingRuleIds, .. CsharpDocument.ProcessRuleIds, .. CsharpDocument.DatabaseRuleIds, .. CsharpDocument.ArchiveRuleIds, .. CsharpDocument.IdentityRuleIds, .. CsharpDocument.HttpPolicyRuleIds, .. CsharpDocument.DirectoryRuleIds, CsharpDocument.StateTransition, .. CsharpDocument.RedirectRuleIds, .. CsharpDocument.HttpClientRuleIds];
+        CsharpDocument.Hub, CsharpDocument.Wcf, .. CsharpDocument.SerializerRuleIds, .. CsharpDocument.OutputRuleIds, .. CsharpDocument.LegacyRuleIds, .. CsharpDocument.FilesystemRuleIds, .. CsharpDocument.StandaloneRuleIds, .. CsharpDocument.EfSqlRuleIds, .. CsharpDocument.EfPolicyRuleIds, .. CsharpDocument.StreamingRuleIds, .. CsharpDocument.ProcessRuleIds, .. CsharpDocument.DatabaseRuleIds, .. CsharpDocument.ArchiveRuleIds, .. CsharpDocument.IdentityRuleIds, .. CsharpDocument.HttpPolicyRuleIds, .. CsharpDocument.DirectoryRuleIds, CsharpDocument.StateTransition, .. CsharpDocument.RedirectRuleIds, .. CsharpDocument.HttpClientRuleIds, CsharpDocument.Forwarded];
 
     public static CsharpFileResult[] Scan(SourceFile[] files, List<SourceFile> discovered, ImpactScope? scope, int jobs)
     {
@@ -22,6 +22,8 @@ internal static class CsharpScanner
         var pending = new SourceText?[files.Length];
         var documents = new CsharpDocument?[files.Length];
         var declaresContext = new bool[files.Length];
+        var mentionsService = new bool[files.Length];
+        var mentionsController = new bool[files.Length];
         var globalImports = new string[]?[files.Length];
         var workers = new ParallelOptions { MaxDegreeOfParallelism = jobs };
         Parallel.For(0, files.Length, workers, i =>
@@ -30,6 +32,8 @@ internal static class CsharpScanner
             try
             {
                 var source = new SourceText(file);
+                mentionsService[i] = CsharpDocument.MayReferenceService(source.Bytes);
+                mentionsController[i] = CsharpDocument.MayBindController(source.Bytes);
                 declaresContext[i] = source.Bytes.AsSpan().IndexOf("DbContext"u8) >= 0;
                 if (source.Bytes.AsSpan().IndexOf("global using "u8) >= 0)
                     globalImports[i] = CsharpDocument.ReadGlobalImports(source.Bytes);
@@ -45,8 +49,10 @@ internal static class CsharpScanner
         var contracts = new Dictionary<string, HashSet<string>?>(StringComparer.Ordinal);
         foreach (var document in documents) document?.IndexContracts(contracts);
         var changes = scope?.ResultPolicy == "changed_locations" ? scope.ChangedFiles.ToDictionary(c => c.Path, StringComparer.Ordinal) : null;
-        // Retain query call sites for the EF pass. Other workers release their trees after indexing.
         var models = declaresContext.Contains(true) ? new CsharpDocument.EfModel?[files.Length] : null;
+        var handoffs = mentionsService.Contains(true) && mentionsController.Contains(true) ? new CsharpDocument.HandoffFile?[files.Length] : null;
+        // Keep compact signatures and source snapshots for the project pass. Reparse only files that actually receive a cross-file parameter.
+        var snapshots = handoffs != null ? new SourceText?[files.Length] : null;
         Parallel.For(0, files.Length, workers, i =>
         {
             var document = documents[i];
@@ -56,67 +62,102 @@ internal static class CsharpScanner
                 pending[i] = null;
             }
             if (document == null) return;
+            document.CollectHttp();
+            if (handoffs != null) handoffs[i] = document.ReadHandoffs(i);
             if (models != null) models[i] = document.ReadEfModel();
             if (selected != null && !selected.Contains(files[i].Relative)) { documents[i] = null; return; }
+            if (handoffs?[i] is { Methods.Count: > 0 }) snapshots![i] = document.Snapshot;
             if (models != null && document.HasModelOperations()) documents[i] = document;
             else Complete(i, document, null);
         });
+        CsharpDocument.EfModel? projectModel = null;
         if (models != null)
         {
-            var projectModel = new CsharpDocument.EfModel();
+            projectModel = new();
             foreach (var model in models) if (model != null) projectModel.Merge(model);
+        }
+        var forwarded = handoffs == null ? null : CsharpDocument.ResolveHandoffs(handoffs.OfType<CsharpDocument.HandoffFile>());
+        if (models != null || forwarded is { Count: > 0 })
             Parallel.For(0, files.Length, workers, i =>
             {
-                if (documents[i] is {} document) Complete(i, document, projectModel);
+                var document = documents[i];
+                if (forwarded?.Contains(i) == true && snapshots?[i] is {} snapshot)
+                {
+                    if (document == null)
+                    {
+                        document = Parse(i, snapshot);
+                        if (document == null) return;
+                        document.CollectHttp();
+                    }
+                    document.AddHandoffs(forwarded[i]);
+                }
+                if (document != null) Complete(i, document, projectModel);
             });
+        if (changes != null)
+        {
+            bool Changed(Location location) => changes.TryGetValue(location.Path, out var file) &&
+                (file.ChangedLines is not { Length: > 0 } lines || Scanner.Overlaps(lines, location));
+
+            HashSet<string> retained = new(StringComparer.Ordinal);
+            foreach (var result in results)
+            {
+                result.Paths.RemoveAll(p => !p.Steps.Any(step => Changed(step.Location)));
+                foreach (var path in result.Paths)
+                {
+                    retained.Add(path.SourceEvidenceId);
+                    retained.Add(path.SinkEvidenceId);
+                    if (path.ProtectionEvidenceIds != null) retained.UnionWith(path.ProtectionEvidenceIds);
+                    foreach (var step in path.Steps) if (step.EvidenceId != null) retained.Add(step.EvidenceId);
+                }
+                foreach (var item in result.Evidence.Where(e => Changed(e.Location)))
+                {
+                    retained.Add(item.Id);
+                    if (item.RelatedEvidence != null) retained.UnionWith(item.RelatedEvidence);
+                }
+            }
+            for (int i = 0; i < results.Length; i++)
+            {
+                var result = results[i];
+                result.Evidence.RemoveAll(e => !retained.Contains(e.Id));
+                results[i] = result with { Coverage = result.Coverage with { EvidenceCount = result.Evidence.Count } };
+            }
         }
         return selected == null ? results : results.Where(r => r != null && selected.Contains(r.Coverage.Path)).ToArray();
 
         void Complete(int i, CsharpDocument document, CsharpDocument.EfModel? model)
         {
             string path = document.File.Relative;
-            if (changes == null || changes.ContainsKey(path))
+            document.CollectRpc(contracts);
+            document.CollectSerializers(projects);
+            document.CollectHttpPolicy();
+            document.CollectStateTransitions();
+            document.CollectIdentity();
+            document.CollectArchive();
+            document.CollectRedirects();
+            document.CollectHttpClients();
+            document.CollectWebRequests(fileImports);
+            document.CollectOutput();
+            document.CollectDirectoryQueries(fileImports);
+            document.CollectLegacyWeb();
+            document.CollectStreamingUploads();
+            document.CollectFilesystem(fileImports);
+            if (model is { Contexts.Count: > 0 })
             {
-                document.CollectHttp();
-                document.CollectRpc(contracts);
-                document.CollectSerializers(projects);
-                document.CollectHttpPolicy();
-                document.CollectStateTransitions();
-                document.CollectIdentity();
-                document.CollectArchive();
-                document.CollectRedirects();
-                document.CollectHttpClients();
-                document.CollectWebRequests(fileImports);
-                document.CollectOutput();
-                document.CollectDirectoryQueries(fileImports);
-                document.CollectLegacyWeb();
-                document.CollectStreamingUploads();
-                document.CollectFilesystem(fileImports);
-                if (model is { Contexts.Count: > 0 })
-                {
-                    document.CollectEfSql(model);
-                    document.CollectEfPolicy(model);
-                }
-                document.CollectDatabase();
-                document.CollectProcessLaunches(fileImports);
-                document.CollectStandalone();
-                document.AttachRouteEffects();
-                document.FilterInvalidSyntax();
-                document.LinkRequestValues();
-                if (changes?.GetValueOrDefault(path)?.ChangedLines is { Length: > 0 } lines)
-                {
-                    document.Paths.RemoveAll(p => !p.Steps.Any(step => Scanner.Overlaps(lines, step.Location)));
-                    var retained = document.Paths.SelectMany(p => p.Steps).Select(s => s.EvidenceId).OfType<string>().ToHashSet(StringComparer.Ordinal);
-                    foreach (var item in document.Evidence.Where(e => Scanner.Overlaps(lines, e.Location)))
-                    {
-                        retained.Add(item.Id);
-                        if (item.RelatedEvidence != null) retained.UnionWith(item.RelatedEvidence);
-                    }
-                    document.Evidence.RemoveAll(e => !retained.Contains(e.Id));
-                }
-                document.Evidence.Sort((a, b) => a.Location.Start.ByteOffset != b.Location.Start.ByteOffset
-                    ? a.Location.Start.ByteOffset.CompareTo(b.Location.Start.ByteOffset) : string.CompareOrdinal(a.RuleId, b.RuleId));
+                document.CollectEfSql(model);
+                document.CollectEfPolicy(model);
             }
+            document.CollectDatabase();
+            document.CollectProcessLaunches(fileImports);
+            document.CollectStandalone();
+            document.AttachRouteEffects();
+            document.FilterInvalidSyntax();
+            document.LinkRequestValues();
+            document.Evidence.Sort((a, b) =>
+            {
+                int order = a.Location.Start.ByteOffset.CompareTo(b.Location.Start.ByteOffset);
+                if (order == 0) order = string.CompareOrdinal(a.RuleId, b.RuleId);
+                return order == 0 ? string.CompareOrdinal(a.Id, b.Id) : order;
+            });
             string detail = document.HasSyntaxErrors ? "parser produced ERROR or missing nodes; retained evidence outside invalid syntax ranges" :
                 "ASP.NET HTTP and RPC parameter bindings, deserialization, response output, logging, classic ASP.NET, filesystem, standalone C# operations and EF model policies";
             results[i] = new(new(path, "csharp", document.HasSyntaxErrors ? "parse_failed" : "scanned", document.Evidence.Count, detail), document.Evidence, document.Paths);

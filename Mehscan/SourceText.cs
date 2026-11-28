@@ -19,10 +19,10 @@ internal sealed class SourceText
     private static readonly SearchValues<byte> Continuations =
         SearchValues.Create(Enumerable.Range(0x80, 64).Select(b => (byte)b).ToArray());
 
-    public SourceText(SourceFile file)
+    public SourceText(SourceFile file, bool scanInput = false)
     {
         path = file.Relative;
-        Bytes = ReadBytes(file);
+        Bytes = ReadBytes(file, scanInput);
         ReadOnlySpan<byte> bytes = Bytes;
         for (int from = 0; from < bytes.Length;)
         {
@@ -40,16 +40,40 @@ internal sealed class SourceText
         }
     }
 
-    internal static byte[] ReadBytes(SourceFile file)
+    internal static byte[] ReadBytes(SourceFile file, bool scanInput = false)
     {
         const int maxTextBytes = 2 * 1024 * 1024;
-        if (file.Language == null && new FileInfo(file.FullPath).Length > maxTextBytes)
-            throw new InvalidDataException($"Text size limit exceeded for {file.Relative}");
+        if (file.Language == null && new FileInfo(file.FullPath).Length is var length && length > maxTextBytes)
+            throw new InvalidDataException(scanInput ? $"secret scan size limit exceeded: {length} bytes is greater than {maxTextBytes}" : $"Text size limit exceeded for {file.Relative}");
         byte[] bytes = File.ReadAllBytes(file.FullPath);
+        if (scanInput)
+        {
+            if (file.Language == null)
+            {
+                if (bytes.Length > maxTextBytes) throw new InvalidDataException($"secret scan size limit exceeded after read: {bytes.Length} bytes is greater than {maxTextBytes}");
+                if (bytes.Contains((byte)0) || LooksBinary(bytes)) throw new InvalidDataException("binary content detected");
+            }
+            if (!Utf8.IsValid(bytes)) throw new InvalidDataException(file.Language == null ? InvalidTemplateEncoding(bytes) :
+                "source could not be read as UTF-8: stream did not contain valid UTF-8");
+            return bytes;
+        }
         if (bytes.Contains((byte)0) || !Utf8.IsValid(bytes)) throw new InvalidDataException($"Expected UTF-8 text in {file.Relative}");
         if (file.Language == null && (bytes.Length > maxTextBytes || LooksBinary(bytes)))
             throw new InvalidDataException($"Expected bounded text in {file.Relative}");
         return bytes;
+    }
+
+    private static string InvalidTemplateEncoding(ReadOnlySpan<byte> bytes)
+    {
+        int i = 0;
+        while (i < bytes.Length)
+        {
+            var status = Rune.DecodeFromUtf8(bytes[i..], out _, out int count);
+            if (status == OperationStatus.NeedMoreData) return $"secret text is not UTF-8: incomplete utf-8 byte sequence from index {i}";
+            if (status == OperationStatus.InvalidData) return $"secret text is not UTF-8: invalid utf-8 sequence of {count} bytes from index {i}";
+            i += count;
+        }
+        throw new InvalidOperationException("Expected invalid UTF-8");
     }
 
     private static bool LooksBinary(ReadOnlySpan<byte> bytes)

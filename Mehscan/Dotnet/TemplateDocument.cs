@@ -21,7 +21,7 @@ internal sealed class TemplateDocument
     {
         Path = file.Relative;
         Symbol = webForms ? "WebForms template" : Path.EndsWith(".razor", StringComparison.Ordinal) ? "Razor component" : "Razor view";
-        var source = new SourceText(file);
+        var source = new SourceText(file, scanInput: true);
         Text = Encoding.UTF8.GetString(source.Bytes);
         for (int i = Text.IndexOf('\n'); i >= 0; i = Text.IndexOf('\n', i + 1)) lineStarts.Add(i + 1);
         if (source.Bytes.Length == Text.Length) return;

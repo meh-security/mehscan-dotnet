@@ -30,14 +30,17 @@ internal static class Scanner
         return new(".", "declarative_pattern_matches", files, scope);
     }
 
-    public static EvidenceReport Evidence(Repository repo, bool includeTests, int jobs, ChangeRequest? request)
+    public static EvidenceReport Evidence(Repository repo, bool includeTests, int jobs, ChangeRequest? request) =>
+        Evidence(repo.Discover(includeTests: includeTests), includeTests, jobs, request, false);
+
+    internal static EvidenceReport Evidence(List<SourceFile> discovered, bool includeTests, int jobs, ChangeRequest? request, bool deferLocationFilter)
     {
-        var discovered = repo.Discover(includeTests: includeTests);
         var (selected, scope) = Select(discovered, includeTests, request);
-        var native = Scan<CallEvidence>(selected.Where(f => f.Language.HasValue && f.Language is not (Language.Ruby or Language.Csharp)).ToArray(), scope, jobs, true, NativeEvidence.Collect);
-        var ruby = RubyScanner.Scan(selected.Where(f => f.Language == Language.Ruby).ToArray(), scope, jobs);
-        var csharp = CsharpScanner.Scan(selected.Where(f => f.Language == Language.Csharp).ToArray(), discovered, scope, jobs);
-        var templates = TemplateScanner.Scan(selected.Where(f => !f.Language.HasValue).ToArray(), scope, jobs);
+        var analysisScope = deferLocationFilter && scope?.ResultPolicy == "changed_locations" ? null : scope;
+        var native = Scan<CallEvidence>(selected.Where(f => f.Language.HasValue && f.Language is not (Language.Ruby or Language.Csharp)).ToArray(), analysisScope, jobs, true, NativeEvidence.Collect);
+        var ruby = RubyScanner.Scan(selected.Where(f => f.Language == Language.Ruby).ToArray(), analysisScope, jobs);
+        var csharp = CsharpScanner.Scan(selected.Where(f => f.Language == Language.Csharp).ToArray(), discovered, analysisScope, jobs);
+        var templates = TemplateScanner.Scan(selected.Where(f => !f.Language.HasValue).ToArray(), analysisScope, jobs);
         var files = native.Select(f => (
                 Coverage: new EvidenceCoverage(f.Path, f.Language, f.Status, f.Matches.Count, f.Detail),
                 Evidence: (IEnumerable<EvidenceItem>)f.Matches))

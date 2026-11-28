@@ -131,7 +131,7 @@ internal static partial class ClosedReport
         return result;
     }
 
-    private static JsonObject SarifLocation(JsonNode location, string prefix, int? id = null, string? message = null)
+    internal static JsonObject SarifLocation(JsonNode location, string prefix, int? id = null, string? message = null)
     {
         string path = S(location, "path");
         string uri = string.Join('/', (prefix.Length == 0 ? path : prefix + "/" + path).Replace('\\', '/').Split('/').Select(Uri.EscapeDataString));

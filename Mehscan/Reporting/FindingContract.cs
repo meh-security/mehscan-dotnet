@@ -10,6 +10,14 @@ namespace Mehscan.Reporting;
 // a second copy of their evidence and source ranges.
 internal static class FindingContract
 {
+    internal static readonly Lazy<FrozenDictionary<string, int>> FamilyOrder = new(() =>
+    {
+        using var stream = typeof(FindingContract).Assembly.GetManifestResourceStream("finding-report.schema.json")!;
+        using var doc = JsonDocument.Parse(stream);
+        return doc.RootElement.GetProperty("$defs").GetProperty("Capability").GetProperty("enum").EnumerateArray()
+            .Select((value, i) => (Name: value.GetString()!, Index: i)).ToFrozenDictionary(v => v.Name, v => v.Index, StringComparer.Ordinal);
+    });
+
     private delegate JsonNode? Reader(JsonElement input, bool retain);
     private sealed record Member(string Name, int Index, Reader Read, JsonElement Default, bool OmitDefault);
 

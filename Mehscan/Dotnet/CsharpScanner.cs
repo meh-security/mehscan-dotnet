@@ -31,7 +31,7 @@ internal static class CsharpScanner
             var file = files[i];
             try
             {
-                var source = new SourceText(file);
+                var source = new SourceText(file, scanInput: true);
                 mentionsService[i] = CsharpDocument.MayReferenceService(source.Bytes);
                 mentionsController[i] = CsharpDocument.MayBindController(source.Bytes);
                 declaresContext[i] = source.Bytes.AsSpan().IndexOf("DbContext"u8) >= 0;

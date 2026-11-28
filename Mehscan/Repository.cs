@@ -4,7 +4,7 @@ using System.Buffers;
 
 namespace Mehscan;
 
-internal sealed record SourceFile(string FullPath, string Relative, Language? Language);
+internal sealed record SourceFile(string FullPath, string Relative, Language? Language, bool IsLink = false);
 internal sealed class Repository
 {
     private sealed record IgnoreFile(int Priority, string Directory, IgnorePattern[] Rules);
@@ -17,7 +17,7 @@ internal sealed class Repository
         if (!Path.Exists(Root)) throw new DirectoryNotFoundException($"Cannot access scan root {Root}");
     }
 
-    public List<SourceFile> Discover(string? selected = null, bool includeTests = false, string? prefix = null, bool listLinks = false)
+    public List<SourceFile> Discover(string? selected = null, bool includeTests = false, string? prefix = null, bool listLinks = false, List<string>? ignoredSubtrees = null)
     {
         if (prefix != null) selected = prefix;
         if (selected != null)
@@ -35,7 +35,7 @@ internal sealed class Repository
             if (selected is "" or ".") selected = null;
         }
         var files = new List<SourceFile>();
-        if (Directory.Exists(Root)) Walk(Root, "", [], files, selected, includeTests, listLinks);
+        if (Directory.Exists(Root)) Walk(Root, "", [], files, selected, includeTests, listLinks, ignoredSubtrees: ignoredSubtrees);
         else if (selected == null || Path.GetFileName(Root) == selected)
             Admit(Root, Path.GetFileName(Root), includeTests, files);
         if (prefix == null && selected != null && files.Count == 0) throw new IOException($"File '{selected}' was not found under the scan root");
@@ -60,7 +60,7 @@ internal sealed class Repository
         return files;
     }
 
-    private void Walk(string dir, string prefix, List<IgnoreFile> inherited, List<SourceFile> files, string? selected, bool includeTests, bool listLinks, List<string>? excluded = null)
+    private void Walk(string dir, string prefix, List<IgnoreFile> inherited, List<SourceFile> files, string? selected, bool includeTests, bool listLinks, List<string>? excluded = null, List<string>? ignoredSubtrees = null)
     {
         var ignores = new List<IgnoreFile>(inherited);
         if (dir == Root && IsPlainDirectory(Path.Combine(dir, ".git")) && IsPlainDirectory(Path.Combine(dir, ".git/info")))
@@ -81,7 +81,7 @@ internal sealed class Repository
             if (entry.Name.Equals(".git", StringComparison.OrdinalIgnoreCase)) continue;
             bool Selected() => selected == null || selected == relative ||
                 directory && selected.StartsWith(relative + "/", StringComparison.Ordinal);
-            if (excluded == null && (!Selected() || directory && IsExcludedDirectory(relative, entry.Name))) continue;
+            if (excluded == null && !Selected()) continue;
             int priority = -1;
             bool ignored = false;
             foreach (var ignore in ignores)
@@ -92,6 +92,11 @@ internal sealed class Repository
                     if (rule.Matches(local, directory)) { ignored = !rule.Negate; priority = ignore.Priority; }
             }
             if (ignored) continue;
+            if (excluded == null && directory && !entry.Attributes.HasFlag(FileAttributes.ReparsePoint) && IsExcludedDirectory(relative, entry.Name))
+            {
+                ignoredSubtrees?.Add(relative + "/");
+                continue;
+            }
             if (excluded != null)
             {
                 if (directory && !entry.Attributes.HasFlag(FileAttributes.ReparsePoint) && IsExcludedDirectory(relative, entry.Name))
@@ -103,10 +108,10 @@ internal sealed class Repository
             }
             if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
             {
-                if (listLinks) files.Add(new(entry.FullName, relative, null));
+                if (listLinks) files.Add(new(entry.FullName, relative, null, true));
                 continue;
             }
-            if (directory) Walk(entry.FullName, relative + "/", ignores, files, selected == relative ? null : selected, includeTests, listLinks, excluded);
+            if (directory) Walk(entry.FullName, relative + "/", ignores, files, selected == relative ? null : selected, includeTests, listLinks, excluded, ignoredSubtrees);
             else if (excluded == null) Admit(entry.FullName, relative, includeTests, files);
             else if (ChangedPaths.Kind(entry.FullName) == PathKind.File) files.Add(new(entry.FullName, relative, null));
         }
@@ -194,7 +199,7 @@ internal sealed class Repository
          ".markdown .txt .sql .graphql .sh .bash .zsh .ps1 .pug .hbs .html .htm .vue .svelte .twig .liquid " +
          ".jinja .jinja2 .j2 .mustache .erb .haml .slim .ejs .cshtml .razor .aspx .ascx").Split(' ').ToFrozenSet();
 
-    private static Language? LanguageFor(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    internal static Language? LanguageFor(string path) => Path.GetExtension(path).ToLowerInvariant() switch
     {
         ".c" => Language.C, ".h" or ".hh" or ".hpp" or ".hxx" or ".cc" or ".cpp" or ".cxx" or ".c++" => Language.Cpp,
         ".cs" => Language.Csharp, ".java" => Language.Java, ".kt" or ".kts" => Language.Kotlin,

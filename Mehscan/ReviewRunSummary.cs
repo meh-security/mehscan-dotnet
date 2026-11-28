@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -153,14 +152,6 @@ internal static partial class ReviewBundles
         }));
     }
 
-    private static readonly Lazy<FrozenDictionary<string, int>> FamilyOrder = new(() =>
-    {
-        using var stream = typeof(ReviewBundles).Assembly.GetManifestResourceStream("finding-report.schema.json")!;
-        using var doc = JsonDocument.Parse(stream);
-        return doc.RootElement.GetProperty("$defs").GetProperty("Capability").GetProperty("enum").EnumerateArray()
-            .Select((value, i) => (Name: value.GetString()!, Index: i)).ToFrozenDictionary(v => v.Name, v => v.Index, StringComparer.Ordinal);
-    });
-
     private static JsonArray Measurements(JsonObject[] entries, ReviewedAnswer[] rows)
     {
         var families = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
@@ -193,7 +184,7 @@ internal static partial class ReviewBundles
             foreach (var art in Objects(row.Trace["decisive_artifacts"])) Increment(family, "returned_artifact_bytes", (ulong)Encoding.UTF8.GetByteCount(Str(art["excerpt"])!));
             Increment(family, "reviewer_origin_lead_count", (ulong)Objects(row.Trace["reviewer_origin_leads"]).Count());
         }
-        return MapObjects(families.OrderBy(p => FamilyOrder.Value[p.Key]).Select(p => p.Value));
+        return MapObjects(families.OrderBy(p => FindingContract.FamilyOrder.Value[p.Key]).Select(p => p.Value));
     }
 
     private static IEnumerable<string> QualityWarnings(ReviewedAnswer[] rows)

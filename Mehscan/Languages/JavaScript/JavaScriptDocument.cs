@@ -280,6 +280,7 @@ internal sealed partial class JavaScriptDocument(string path, SyntaxTree tree, S
         CollectMySql();
         CollectGraphQlAndMongo();
         CollectPostgres();
+        CollectDynamoDb();
     }
 
     internal void Finish()

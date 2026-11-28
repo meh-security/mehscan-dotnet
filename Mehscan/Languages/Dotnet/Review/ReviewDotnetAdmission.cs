@@ -73,7 +73,7 @@ internal static partial class ReviewBundles
                 e["captures"]!.AsObject().Where(p => p.Key is not ("context" or "shell_mode")).All(p => Str(e["context"]?["literals"]?[p.Key]?["state"]) == "known" || PlainQuoted(Str(p.Value?["text"])?.Trim()));
         if (cap == "redirect" && (Tagged(e,"redirect-closure:fixed-origin") || Tagged(e,"redirect-closure:constant-targets"))) return true;
         if (cap == "database_query" && Str(e["rule_id"]) == "csharp-extended-nosql-json") return KnownString(e,"nosql_query");
-        if (cap == "database_query" && Tagged(e,"query-role:structured-filter")) return true;
+        if (cap == "database_query" && (Tagged(e,"query-role:structured-filter") || Tagged(e, JavaScriptDocument.FixedDynamoExpressionTag))) return true;
         if (cap == "ldap_query") return KnownString(e,"filter") || KnownString(e,"distinguished_name");
         if (cap == "xpath_query") return KnownString(e,"expression");
         bool fixedUrl = cap == "redirect" && Tagged(e,"url-shape:fixed-navigation-prefix") || cap == "outbound_network_request" && Tagged(e,"url-shape:fixed-http-authority");

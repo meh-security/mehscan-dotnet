@@ -11,6 +11,25 @@ internal sealed partial class JavaScriptDocument
     private bool IsExpressType(string text, string kind) => !text.Contains('|') && Compact(text).TrimStart(':').Split('&')
         .Select(t => ImportedType(t.Split('<')[0])).Any(t => t == "express." + kind || t == "express-serve-static-core." + kind);
 
+    private bool IsDestructuredExpressRequestField(string name, int use)
+    {
+        if (Lookup(name, use) is not {} binding || !Function(Kind(binding.Declaration)) ||
+            writes.GetValueOrDefault(name, []).Any(w => w < use && Lookup(name, w) == binding)) return false;
+        foreach (int parameter in Children(Field(binding.Declaration, "parameters")))
+        {
+            int pattern = Field(parameter, "pattern");
+            if (Kind(pattern) != "object_pattern" || !IsExpressType(Text(Field(parameter, "type")), "Request")) continue;
+            foreach (int part in Children(pattern))
+            {
+                int key = Kind(part) == "pair_pattern" ? Field(part, "key") : part;
+                int local = Kind(part) == "pair_pattern" ? Field(part, "value") : part;
+                if (Text(key) is ("body" or "params" or "query") &&
+                    Kind(local) is ("identifier" or "shorthand_property_identifier_pattern") && Text(local) == name) return true;
+            }
+        }
+        return false;
+    }
+
     private void CollectExpress()
     {
         if (tree.Language == Language.Javascript || !importedTypes.Values.Any(t => t == "express" || t.StartsWith("express.") ||

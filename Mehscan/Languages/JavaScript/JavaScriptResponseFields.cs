@@ -11,10 +11,14 @@ internal sealed partial class JavaScriptDocument
         for (int n = 1; n < tree.Count; n++)
         {
             if (Kind(n) != "assignment_expression" || !ValidSite(n)) continue;
-            int left = Field(n, "left"), right = Field(n, "right"), index = Field(left, "index"), data = Field(right, "object");
-            if (Kind(left) != "subscript_expression" || Kind(right) != "subscript_expression" || Kind(index) != "identifier" || Text(index) != Text(Field(right, "index")) ||
-                Text(Field(data, "property")) != "data" || ValueBinding(Field(data, "object")) is not {} user || Kind(user.Value) != "call_expression") continue;
-            string loader = Member(Callee(user.Value));
+            int left = Field(n, "left"), right = Field(n, "right"), data = Field(right, "object");
+            int index = RuntimeOperand(Field(left, "index")), selectedIndex = RuntimeOperand(Field(right, "index"));
+            int record = Field(data, "object");
+            if (Kind(left) != "subscript_expression" || Kind(right) != "subscript_expression" || Kind(index) != "identifier" || Text(index) != Text(selectedIndex) ||
+                Text(Field(data, "property")) != "data" || Kind(record) != "identifier") continue;
+            int loaderValue = ResponseRecordValue(record);
+            if (Kind(loaderValue) != "call_expression") continue;
+            string loader = Member(Callee(loaderValue));
             if (!loader.Contains("authenticatedUsers.") || loader.Split('.')[^1] is not ("from" or "get")) continue;
             int loop = tree.Ancestors(n).FirstOrDefault(i => Kind(i) == "for_in_statement" && Text(Field(i, "left")) == Text(index), -1);
             if (loop < 0 || ValueBinding(Field(loop, "right")) is not {} requested) continue;
@@ -22,7 +26,8 @@ internal sealed partial class JavaScriptDocument
             if (!pipeline.Any(c => Text(Field(Callee(c), "property")) == "map")) continue;
             int split = pipeline.FirstOrDefault(c => Text(Field(Callee(c), "property")) == "split", -1);
             if (split < 0 || ValueBinding(Field(Callee(split), "object")) is not {} selector) continue;
-            int source = Subtree(selector.Value).FirstOrDefault(i => Member(i) is "req.query.fields" or "request.query.fields", -1);
+            int source = Subtree(selector.Value).FirstOrDefault(i => Kind(i) == "member_expression" &&
+                Member(i, unwrapTypeSyntax: true) is "req.query.fields" or "request.query.fields", -1);
             if (source < 0 || !ValidSite(source)) continue;
             bool allowed = pipeline.Any(filter => Text(Field(Callee(filter), "property")) == "filter" &&
                 calls.Where(c => Contains(Field(filter, "arguments"), c) && Text(Field(Callee(c), "property")) == "includes").Any(check =>
@@ -47,6 +52,25 @@ internal sealed partial class JavaScriptDocument
                 new("assignment", Location(transfer), null, "selected field added to response object"),
                 new("alias", Location(response), null, "response object reaches Express JSON output")], ["CWE-200"], "dynamic_response_field_exposure_is_syntactic", true);
         }
+    }
+
+    private int ResponseRecordValue(int record)
+    {
+        if (ValueBinding(record) is {} initialized) return RuntimeOperand(initialized.Value);
+        string name = Text(record);
+        if (Lookup(name, record) is not { Value: < 0 } binding || Kind(binding.Declaration) != "variable_declarator" ||
+            !writes.TryGetValue(name, out var sites)) return -1;
+        // A single conditional assignment gives possible provenance. The response path
+        // remains syntactic because the assignment need not run on every branch.
+        int assigned = -1;
+        foreach (int write in sites)
+        {
+            if (write <= binding.Declaration || Lookup(name, write) != binding) continue;
+            if (assigned >= 0 || Kind(write) != "assignment_expression" || Scope(write) != Scope(record) || write >= record)
+                return -1;
+            assigned = write;
+        }
+        return RuntimeOperand(Field(assigned, "right"));
     }
 
     private void CollectDuplicateKeys()
@@ -76,7 +100,7 @@ internal sealed partial class JavaScriptDocument
                 int pushed = Children(Field(push, "arguments")).FirstOrDefault(-1), pair = Field(pushed, "object");
                 if (keyNode < 0 || Text(Field(pushed, "property")) != "value" || Kind(pair) != "subscript_expression" ||
                     ValueBinding(Field(pair, "object")) is not {} parsed || Kind(parsed.Value) != "call_expression") continue;
-                int raw = Children(Field(parsed.Value, "arguments")).FirstOrDefault(i => Member(i) == "req.rawBody", -1);
+                int raw = Children(Field(parsed.Value, "arguments")).FirstOrDefault(i => Member(i, unwrapTypeSyntax: true) == "req.rawBody", -1);
                 if (raw < 0 || !ValidSite(raw)) continue;
                 Procedural(raw, "express-raw-body", "source", "http_request_data", new() { ["name"] = raw }, ["CWE-20"],
                     ["http", "request", "attacker-controlled", "express", "raw-body"], "medium", DuplicateEngine);

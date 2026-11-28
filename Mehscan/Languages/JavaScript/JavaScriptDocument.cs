@@ -26,8 +26,9 @@ internal sealed partial class JavaScriptDocument(string path, SyntaxTree tree, S
         Function(Kind(i)) || block && Kind(i) is ("statement_block" or "catch_clause" or "for_statement" or "for_in_statement"));
     private bool Contains(int parent, int child) => parent >= 0 && child >= parent && child < tree[parent].Next;
     private int Callee(int n) => Field(n, Kind(n) == "new_expression" ? "constructor" : "function");
-    private string Member(int n)
+    private string Member(int n, bool unwrapTypeSyntax = false)
     {
+        if (unwrapTypeSyntax) n = RuntimeOperand(n);
         if (Kind(n) is "identifier" or "property_identifier") return Text(n);
         if (Kind(n) != "member_expression") return "";
         var chain = new Stack<string>();
@@ -35,6 +36,7 @@ internal sealed partial class JavaScriptDocument(string path, SyntaxTree tree, S
         {
             chain.Push(Text(Field(n, "property")));
             n = Field(n, "object");
+            if (unwrapTypeSyntax) n = RuntimeOperand(n);
         }
         if (Kind(n) is not ("identifier" or "this" or "super")) return "";
         chain.Push(Text(n));

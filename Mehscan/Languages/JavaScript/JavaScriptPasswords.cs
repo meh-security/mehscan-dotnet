@@ -123,8 +123,15 @@ internal sealed partial class JavaScriptDocument
         int RequestOrigin(int value, int depth)
         {
             if (depth > 4 || value < 0) return -1;
-            if (Member(value).Split('.') is ["req" or "request", "body" or "params" or "query", ..]) return value;
-            if (Kind(value) == "identifier" && ValueBinding(value) is {} b && Scope(b.Declaration) == Scope(value)) return RequestOrigin(b.Value, depth + 1);
+            string[] member = Member(value, unwrapTypeSyntax: true).Split('.');
+            if (member is ["req" or "request", "body" or "params" or "query", ..]) return value;
+            int operand = RuntimeOperand(value);
+            if (member.Length >= 2 && IsDestructuredExpressRequestField(member[0], operand)) return value;
+            if (Kind(operand) == "identifier" && ValueBinding(operand) is {} b && Scope(b.Declaration) == Scope(operand))
+                return RequestOrigin(b.Value, depth + 1);
+            if (Kind(operand) == "call_expression" && Text(Field(Callee(operand), "property")) == "toString" &&
+                !Children(Field(operand, "arguments")).Any())
+                return RequestOrigin(Field(Callee(operand), "object"), depth + 1);
             return -1;
         }
         static bool Current(string s) => s.Contains("compare(") || s.Contains("verifycurrent") || s.Contains("checkpassword") || s.Contains("hash(current");

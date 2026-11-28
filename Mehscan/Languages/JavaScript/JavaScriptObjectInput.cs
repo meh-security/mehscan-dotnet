@@ -88,19 +88,26 @@ internal sealed partial class JavaScriptDocument
             .Where(n => Kind(n) is "identifier" or "member_expression")
             .OrderBy(n => tree[n].End - tree[n].Start))
         {
-            if (RequestField(Member(use))) return (use, use, false);
+            if (RequestField(Member(use, unwrapTypeSyntax: true))) return (use, use, false);
             if (Kind(use) != "identifier") continue;
             int current = use;
             bool scalar = false;
             for (int depth = 0; depth <= 4 && ValueBinding(current) is {} b && b.Value >= 0; depth++)
             {
-                current = b.Value;
-                if (Kind(current) == "call_expression" && Member(Callee(current)) is "Number" or "parseInt" or "parseFloat")
+                current = RuntimeOperand(b.Value);
+                if (Kind(current) == "call_expression")
                 {
-                    scalar = !interpolation;
-                    current = Children(Field(current, "arguments")).FirstOrDefault(-1);
+                    int callee = Callee(current);
+                    string name = Text(callee);
+                    if (Kind(callee) != "identifier" || Lookup(name, callee) != null ||
+                        writes.GetValueOrDefault(name, []).Any(w => w < callee) ||
+                        name is not ("Number" or "parseInt" or "parseFloat" or "String")) break;
+                    // A number cannot supply query syntax. A string can still supply text to an interpolated predicate.
+                    scalar |= name != "String" || !interpolation;
+                    current = RuntimeOperand(Children(Field(current, "arguments")).FirstOrDefault(-1));
                 }
-                if (RequestField(Member(current)) || Member(current) is "req.body" or "request.body") return (use, current, scalar);
+                string member = Member(current, unwrapTypeSyntax: true);
+                if (RequestField(member) || member is "req.body" or "request.body") return (use, current, scalar);
                 if (Kind(current) != "identifier") break;
             }
         }

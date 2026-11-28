@@ -12,6 +12,25 @@ internal sealed partial class JavaScriptDocument
     private static string[]? Unique(IEnumerable<string> values) =>
         values.Distinct(StringComparer.Ordinal).ToArray() is { Length: > 0 } distinct ? distinct : null;
 
+    // Use the runtime operand for binding and keep the original node for evidence.
+    private int RuntimeOperand(int n)
+    {
+        while (true)
+        {
+            switch (Kind(n))
+            {
+                case "as_expression" or "satisfies_expression" or "non_null_expression" or "parenthesized_expression":
+                    n = Children(n).FirstOrDefault(-1);
+                    break;
+                case "type_assertion":
+                    n = Children(n).LastOrDefault(-1);
+                    break;
+                default:
+                    return n;
+            }
+        }
+    }
+
     private Binding? ValueBinding(int n)
     {
         string name = Text(n);

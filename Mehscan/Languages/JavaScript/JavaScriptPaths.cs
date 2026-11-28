@@ -99,16 +99,15 @@ internal sealed partial class JavaScriptDocument
                 if (changes is [int update] && Scope(update) == Scope(n))
                 {
                     string name = Text(n);
-                    int right = Field(update, "right");
+                    int right = RuntimeOperand(Field(update, "right"));
                     string? via = Kind(right) == "call_expression" && Member(Callee(right)) == name + ".trim" && !Children(Field(right, "arguments")).Any() ? name + ".trim" : null;
-                    bool truncation = Kind(right) == "ternary_expression" && Text(Field(right, "consequence")) == name &&
-                        Member(Callee(Field(right, "alternative"))) == name + ".substring" && Compact(Text(Field(right, "condition"))).StartsWith(name + ".length<", StringComparison.Ordinal);
-                    if (truncation) via = name + ".bounded length/truncation choice";
+                    if (IsBoundedStringChoice(right, name)) via = name + ".bounded length/truncation choice";
                     if (via != null)
                     {
-                        int value = reassigned.Value;
-                        if (Kind(value) == "ternary_expression") value = Field(value, "alternative");
-                        foreach (var (input, steps) in Origins(value, original, depth + 1, sink, role))
+                        int value = RuntimeOperand(reassigned.Value);
+                        int[] parts = Kind(value) == "ternary_expression" ? [Field(value, "consequence"), Field(value, "alternative")] : [value];
+                        foreach (int part in parts)
+                        foreach (var (input, steps) in Origins(part, original, depth + 1, sink, role))
                             yield return (input, [.. steps, new("assignment", Location(reassigned.Declaration), null, name), new("alias", Location(update), null, name + " via " + via)]);
                     }
                 }
@@ -197,6 +196,26 @@ internal sealed partial class JavaScriptDocument
                     foreach (var origin in Origins(child, original, depth + 1, sink, role)) yield return origin;
             }
         }
+    }
+
+    private bool IsBoundedStringChoice(int value, string name)
+    {
+        if (Kind(value) != "ternary_expression") return false;
+        int condition = RuntimeOperand(Field(value, "condition"));
+        if (Kind(condition) != "binary_expression" ||
+            Member(Field(condition, "left"), unwrapTypeSyntax: true) != name + ".length" ||
+            Literal(Field(condition, "right")).Value is not NumberLiteral) return false;
+        string op = Text(Field(condition, "operator"));
+        if (op is not ("<" or "<=" or ">" or ">=")) return false;
+        bool shorterFirst = op[0] == '<';
+        int unchanged = RuntimeOperand(Field(value, shorterFirst ? "consequence" : "alternative"));
+        int clipped = RuntimeOperand(Field(value, shorterFirst ? "alternative" : "consequence"));
+        if (Kind(unchanged) != "identifier" || Text(unchanged) != name || Kind(clipped) != "call_expression") return false;
+        int callee = Callee(clipped);
+        if (Text(Field(callee, "property")) is not ("slice" or "substring") ||
+            Member(Field(callee, "object"), unwrapTypeSyntax: true) != name) return false;
+        return Children(Field(clipped, "arguments")).Take(3).ToArray() is [int start, int end] &&
+            Literal(start).Value is NumberLiteral && Literal(end).Value is NumberLiteral;
     }
 
     private static bool BoundSource(JavaScriptEvidence e) => JavaScriptAnalysis.Family(e.RuleId) is

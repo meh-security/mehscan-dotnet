@@ -7,7 +7,7 @@ namespace Mehscan;
 
 internal static partial class ReviewBundles
 {
-    public static JsonObject SourceCheck(string root, string directory, string input, string? planPath)
+    public static JsonObject SourceCheck(string root, string directory, string input, string? planPath, string? output = null)
     {
         root = BoundRoot(root);
         var cache = ReadInventoryCache(directory, root, out var fingerprint);
@@ -38,8 +38,9 @@ internal static partial class ReviewBundles
             foreach (var cite in evidence) CheckVisible(cite, windows.Concat(inspected));
             Require(keys.Add((assignment, Str(proposal["key"])!)), "Duplicate source proposal key");
         }
-        int count = QuestionEvidence(root, inspected, proposals).Count;
-        return new() { ["source_validated_questions"] = count, ["native_admission"] = false };
+        var questionEvidence = QuestionEvidence(root, inspected, proposals);
+        if (output != null) return AdmitSourceQuestions(root, output, cache, fingerprint, inspected, proposals, questionEvidence);
+        return new() { ["source_validated_questions"] = questionEvidence.Count, ["native_admission"] = false };
     }
 
     private static void CheckVisible(JsonNode citation, IEnumerable<JsonObject> windows)

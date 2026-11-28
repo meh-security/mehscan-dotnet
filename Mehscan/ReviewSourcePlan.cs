@@ -138,11 +138,13 @@ internal static partial class ReviewBundles
         return plan;
     }
 
-    private static bool Nonproduction(string path)
+    private static bool Nonproduction(string path) => Repository.IsNonproduction(path) || IsReviewMaterial(path);
+
+    private static bool IsReviewMaterial(string path)
     {
         var lower = path.ToLowerInvariant();
         var parts = lower.Split('/');
-        return Repository.IsNonproduction(path) || parts.Any(p => p is "codefixes" or "code-fixes" or "hacking-instructor") ||
+        return parts.Any(p => p is "codefixes" or "code-fixes" or "hacking-instructor") ||
             parts.Contains("playground") && lower.EndsWith("/soln.py", StringComparison.Ordinal);
     }
 

@@ -22,17 +22,19 @@ internal static partial class ReviewBundles
         Require(languages["rust"] == null || Str(cache["rust_configuration_revision"]) == "typed-source-and-raw-memory-v22", "Source inventory configuration changed");
         Require(RepositoryFingerprint(root) == Str(cache["source_fingerprint"]), "Review inventory is stale: source files changed");
         ValidateSourceQuestions(root, cache);
-        if (!Flag(cache["portable_input_fingerprint"])) inputFingerprint = Digest(WireJson(cache));
-        else
-        {
-            // v38 includes a compatibility field in the digest, in declaration order.
-            var binding = (JsonObject)cache.DeepClone();
-            binding["scan"]!["root"] = ".";
-            foreach (var row in Objects(binding["scan"]!["coverage"]!["cwe"]))
-                if (row["level"] == null) row.Insert(1, "level", (JsonNode)"partial");
-            inputFingerprint = Digest(WireJson(binding));
-        }
+        inputFingerprint = InventoryFingerprint(cache);
         return cache;
+    }
+
+    private static string InventoryFingerprint(JsonObject cache)
+    {
+        if (!Flag(cache["portable_input_fingerprint"])) return Digest(WireJson(cache));
+        // v38 includes a compatibility field in the digest, in declaration order.
+        var binding = (JsonObject)cache.DeepClone();
+        binding["scan"]!["root"] = ".";
+        foreach (var row in Objects(binding["scan"]!["coverage"]!["cwe"]))
+            if (row["level"] == null) row.Insert(1, "level", (JsonNode)"partial");
+        return Digest(WireJson(binding));
     }
 
     private const string SourceQuestionRule = "model-discovered-security-question";

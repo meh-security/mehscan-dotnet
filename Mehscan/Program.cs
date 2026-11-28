@@ -33,6 +33,7 @@ internal static class Program
         mehscan investigate imports [ROOT] --name NAME [--limit N]
         mehscan investigate source [ROOT] --path FILE --start-line N --end-line N
 
+        mehscan investigate source-review-admit [ROOT] --inventory DIR --input FILE --output NEW_DIR [--source-plan FILE]
         mehscan investigate source-review-check [ROOT] --inventory DIR --input FILE [--source-plan FILE]
         mehscan investigate source-review-plan --close-receipt FILE [--include-supporting-source true|false]
         mehscan investigate source-review-plan [ROOT] --inventory DIR [--review-ids ID,ID] [--include-supporting-source true|false]
@@ -89,6 +90,7 @@ internal static class Program
         {
             "scan" => ["--format", "--include-tests", "--jobs", "--changed-from", "--files-from", "--diff-mode", "--target", "--merge-base"],
             "source" => ["--path", "--start-line", "--end-line"],
+            "source-review-admit" => ["--inventory", "--input", "--source-plan", "--output"],
             "source-review-check" => ["--inventory", "--input", "--source-plan"],
             "source-review-plan" => ["--close-receipt", "--inventory", "--review-ids", "--include-supporting-source"],
             "review-facts" => ["--inventory", "--notes", "--facts", "--output", "--contract"],
@@ -116,7 +118,7 @@ internal static class Program
             "structural" => ["--path", "--pattern", "--limit", "--language"],
             _ => throw new ArgumentException("Unknown command. Run mehscan --help for supported commands")
         };
-        bool supportsJournal = !scan && command is not ("rust-advisories" or "funnel" or "source-review-plan" or "source-review-check") && !command.StartsWith("review-", StringComparison.Ordinal);
+        bool supportsJournal = !scan && command is not ("rust-advisories" or "funnel" or "source-review-plan" or "source-review-check" or "source-review-admit") && !command.StartsWith("review-", StringComparison.Ordinal);
         for (int i = scan ? 1 : 2; i < args.Length; i++)
         {
             string arg = args[i];
@@ -147,9 +149,10 @@ internal static class Program
             Write(value, info);
         }
 
-        if (command == "source-review-check")
+        if (command is "source-review-check" or "source-review-admit")
         {
-            Write(ReviewBundles.SourceCheck(root, Required("--inventory"), Required("--input"), options.GetValueOrDefault("--source-plan")), OutputContext.Default.JsonObject);
+            Write(ReviewBundles.SourceCheck(root, Required("--inventory"), Required("--input"), options.GetValueOrDefault("--source-plan"),
+                command == "source-review-admit" ? Required("--output") : null), OutputContext.Default.JsonObject);
             return;
         }
         if (command == "source-review-plan")

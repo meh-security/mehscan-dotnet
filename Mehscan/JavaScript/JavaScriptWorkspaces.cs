@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using YamlDotNet.RepresentationModel;
 
 namespace Mehscan;
@@ -38,17 +37,14 @@ internal sealed partial class JavaScriptImports
             }
             catch (Exception e) when (e is JsonException or IOException or InvalidDataException or UnauthorizedAccessException or YamlDotNet.Core.YamlException) { }
         }
-        var globs = patterns.Where(p => p.Length is > 0 and < 1024).Select(p =>
+        var globs = patterns.Where(p => p.Length > 0).Distinct(StringComparer.Ordinal).Select(p =>
         {
             bool exclude = p.StartsWith('!');
-            string text = (exclude ? p[1..] : p).TrimEnd('/');
-            if (text.StartsWith("./", StringComparison.Ordinal)) text = text[2..];
-            string pattern = Regex.Escape(text).Replace(@"\*\*/", "(?:.*/)?").Replace(@"\*\*", ".*").Replace(@"\*", "[^/]*").Replace(@"\?", "[^/]");
-            return (exclude, Pattern: new Regex("^" + pattern + "$", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking));
-        }).ToArray();
+            return (exclude, Pattern: IgnorePattern.CompileWorkspace(exclude ? p[1..] : p));
+        }).Where(g => g.Pattern != null).ToArray();
         foreach (var (dir, manifest) in manifests)
         {
-            if (dir.Length != 0 && (!globs.Any(g => !g.exclude && g.Pattern.IsMatch(dir)) || globs.Any(g => g.exclude && g.Pattern.IsMatch(dir)))) continue;
+            if (dir.Length != 0 && (!globs.Any(g => !g.exclude && g.Pattern!.IsMatch(dir)) || globs.Any(g => g.exclude && g.Pattern!.IsMatch(dir)))) continue;
             if (!manifest.TryGetProperty("name", out var value) || value.ValueKind != JsonValueKind.String || value.GetString() is not { Length: > 0 } name) continue;
             if (!packages.TryAdd(name, new(dir, manifest))) packages[name] = null;
         }

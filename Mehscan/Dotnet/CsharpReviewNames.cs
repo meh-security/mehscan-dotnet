@@ -100,7 +100,7 @@ internal static partial class ReviewBundles
                 }
             }
         }
-        private static string Redact(string name, string excerpt)
+        internal static string Redact(string name, string excerpt)
         {
             if (!Sensitive(name.ToLowerInvariant())) return excerpt;
             string lower = excerpt.ToLowerInvariant();

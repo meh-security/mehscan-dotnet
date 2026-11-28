@@ -25,7 +25,7 @@ The C# ast-grep matcher and tree-sitter runtime parse JavaScript, JSX, TypeScrip
 
 Across 69 v0.19.0 fixture directories, all 1,316 JavaScript-family evidence records and all 255 paths touching those files matched the reference. All 40 directories limited to these languages matched the complete scan report, including ordering, coverage and diagnostics. The EJS browser fixture matched all 20 evidence records and eight paths. Five fixtures exercising Vue components and imported helpers also matched the complete scan report, including 37 observations in Vue files. The Vue fixture set overlaps the 69-directory set. Managed and pinned native parsers produced identical syntax-tree rows on 421 upstream JavaScript, TypeScript and TSX inputs and 41 HTML and Vue inputs.
 
-The comparison for `investigate review-jobs` covers the same 69 directories. The port admits the same 259 path reviews and 250 observation reviews as v0.19.0. Packet-level differences remain in framework context, helper and caller excerpts, decision facts and investigation questions.
+The comparison for `investigate review-jobs` covers the same 69 directories. The port admits the same 259 path reviews and 250 observation reviews as v0.19.0. Of those 509 packets, 346 match in full (222 path reviews and 124 observation reviews). Packet-level differences remain in framework context, helper and caller excerpts, decision facts and investigation questions. The separate Vue DOM-ref fixture matches the entire review job, including all six packets with template refs, writers and relevant imports.
 
 ## Shared investigation and publication
 

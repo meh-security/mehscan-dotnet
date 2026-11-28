@@ -8,6 +8,10 @@ internal static partial class ReviewBundles
     {
         private static string[] PathQuestions(JsonObject candidate, JsonObject source, JsonObject sink, int protections)
         {
+            if (V(candidate, "capability") == "html_output" && Str(source["provenance"]?["engine"])?.EndsWith("bounded-mongo-callback-result-summary", StringComparison.Ordinal) == true)
+                return ["Do the supplied Mongo producer, Express render binding, template expression, and effective template configuration show that attacker-controlled stored content reaches an execution-capable HTML, attribute, URL, CSS, or script context? Apply Marked or another sanitizer only to values it actually wraps, and verify that its configured version protects the relevant context."];
+            if (V(candidate, "capability") == "cryptographic_hash" && Words(candidate, "cwe_candidates").Contains("CWE-916"))
+                return ["Does the supplied DAO implementation persist this password value without a recognized password KDF such as Argon2, scrypt, PBKDF2 with adequate parameters, or bcrypt with an adequate cost? A commented example is not an executable transform."];
             if (Words(candidate, "cwe_candidates").Contains("CWE-943") && V(candidate, "capability") == "database_query")
                 return ["Does the supplied DAO implementation interpolate this request-derived value into MongoDB $where JavaScript, and is there an executable rejecting scalar/range validation before the predicate is constructed?"];
             if (V(sink, "rule_id") == "csharp-request-controlled-role-assignment")

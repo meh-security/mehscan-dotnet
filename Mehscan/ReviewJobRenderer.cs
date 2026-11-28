@@ -179,8 +179,24 @@ internal static partial class ReviewBundles
                 CaptureText(sink, "location") is { } target && CaptureText(source, "parameter") is { } parameter && RedirectHelperControlsAuthority(target, parameter, facts))
                 established.Add("The supplied C# path context explicitly establishes the redirect impact: The request-selected helper argument is inserted into the authority of an absolute redirect URL on an executable helper branch, so fixed-host sibling branches do not constrain the fallback destination.");
             var questions = PathQuestions(c, source, sink, protections.Length);
-            var missing = questions.Where(q => ExternalControl(c) && q.Contains("What exact control is effective at the authoritative") || q.StartsWith("Obtain the producer/write handler", StringComparison.Ordinal)).ToArray();
-            var result = MakeReview(id, EvidencePath(sink), basis, established, missing, facts, questions, cut, sink, null, auxiliary);
+            bool persisted = V(source, "capability") == "stored_user_content" && Tagged(source, "stored-data") && Tagged(source, "user-controlled") ||
+                facts.Any(f => V(f, "role") is "stored_write_origin_context" or "persistence_call_observed");
+            bool responseProducer = facts.Any(f => V(f, "role") == "request_response_origin_context");
+            bool storageChain = persisted && facts.Any(f => V(f, "role") == "browser_storage_write_context") &&
+                facts.Any(f => V(f, "role") == "token_payload_origin_context");
+            var missing = new List<string>();
+            foreach (string question in questions)
+            {
+                if (question.Contains("producer/write handler and persistence validator") || question.Contains("producer, persistence, or retrieval context"))
+                {
+                    if (!persisted && !responseProducer) missing.Add(Tagged(source, "local-file") ?
+                        $"Can a request-accessible writer produce the exact local asset read at {EvidencePath(source)}:{Start(source)} before it reaches this output? Compare its destination, filename constraints, configuration, route gate, and read target." : question);
+                }
+                else if (!storageChain && question.Contains("Which code can write this browser-storage key") ||
+                    CookieOmission(sinkRule) == null && ExternalControl(c) && (question.Contains("What exact control is effective at the authoritative") || question.Contains("which application, framework, proxy")))
+                    missing.Add(question);
+            }
+            var result = MakeReview(id, EvidencePath(sink), basis, established, missing.ToArray(), facts, questions, cut, sink, null, auxiliary);
             if (protections.Length > 0) result["decision_facts"]!["effective_controls"] = ScanReport.Strings(Objects(c["protections"]).Select(p =>
                 $"Linked protection rule {p["rule_id"]} at {EvidencePath(p)}:{Start(p)}; applicability still follows the supplied path semantics."));
             result["candidate"] = c;

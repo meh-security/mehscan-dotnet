@@ -22,6 +22,14 @@ internal sealed class IgnorePattern
         if (line.Length == 0) return;
         bool anchored = line.Contains('/');
         line = line.TrimStart('/');
+        expression = Compile(line, anchored, workspace: false);
+    }
+
+    internal static Regex? CompileWorkspace(string pattern) => Compile(pattern, anchored: true, workspace: true);
+
+    private static Regex? Compile(string line, bool anchored, bool workspace)
+    {
+        bool alternatives = false;
         var pattern = new StringBuilder(anchored ? @"\A" : @"\A(?:.*/)?");
         for (int i = 0; i < line.Length; i++)
         {
@@ -41,6 +49,19 @@ internal sealed class IgnorePattern
                     else if (globstar && line[i + 1] == '/') { pattern.Append("(?:.*/)?"); i++; }
                     else pattern.Append("[^/]*");
                     break;
+                case '{' when workspace:
+                    if (alternatives) return null;
+                    alternatives = true;
+                    pattern.Append("(?:");
+                    break;
+                case '}' when workspace:
+                    if (!alternatives) return null;
+                    alternatives = false;
+                    pattern.Append(')');
+                    break;
+                case ',' when alternatives:
+                    pattern.Append('|');
+                    break;
                 case '[' when line.IndexOf(']', i + 1) is var close && close > i + 1:
                     var chars = line.AsSpan(i + 1, close - i - 1);
                     pattern.Append('[');
@@ -48,14 +69,16 @@ internal sealed class IgnorePattern
                     pattern.Append(chars).Append(']');
                     i = close;
                     break;
+                case '[' when workspace:
+                    return null;
                 default:
                     pattern.Append(Regex.Escape(line[i].ToString()));
                     break;
             }
         }
-        // Invalid character classes in ignore files have no effect on admission.
-        try { expression = new(pattern.Append(@"\z").ToString(), RegexOptions.CultureInvariant | RegexOptions.Singleline | RegexOptions.NonBacktracking); }
-        catch (ArgumentException) { }
+        if (alternatives) return null;
+        try { return new(pattern.Append(@"\z").ToString(), RegexOptions.CultureInvariant | RegexOptions.Singleline | RegexOptions.NonBacktracking); }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException) { return null; }
     }
 
     public bool Matches(ReadOnlySpan<char> path, bool directory) =>

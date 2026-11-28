@@ -22,14 +22,8 @@ internal sealed class SourceText
     public SourceText(SourceFile file)
     {
         path = file.Relative;
-        const int maxTextBytes = 2 * 1024 * 1024;
-        if (file.Language == null && new FileInfo(file.FullPath).Length > maxTextBytes)
-            throw new InvalidDataException($"Text size limit exceeded for {path}");
-        Bytes = File.ReadAllBytes(file.FullPath);
-        if (Bytes.Contains((byte)0) || !Utf8.IsValid(Bytes)) throw new InvalidDataException($"Expected UTF-8 text in {path}");
+        Bytes = ReadBytes(file);
         ReadOnlySpan<byte> bytes = Bytes;
-        if (file.Language == null && (bytes.Length > maxTextBytes || LooksBinary(bytes)))
-            throw new InvalidDataException($"Expected bounded text in {path}");
         for (int from = 0; from < bytes.Length;)
         {
             int next = bytes[from..].IndexOf((byte)'\n');
@@ -44,6 +38,18 @@ internal sealed class SourceText
                 continuationCounts[block] = continuationCounts[block - 1] +
                     bytes.Slice((block - 1) * BlockSize, BlockSize).CountAny(Continuations);
         }
+    }
+
+    internal static byte[] ReadBytes(SourceFile file)
+    {
+        const int maxTextBytes = 2 * 1024 * 1024;
+        if (file.Language == null && new FileInfo(file.FullPath).Length > maxTextBytes)
+            throw new InvalidDataException($"Text size limit exceeded for {file.Relative}");
+        byte[] bytes = File.ReadAllBytes(file.FullPath);
+        if (bytes.Contains((byte)0) || !Utf8.IsValid(bytes)) throw new InvalidDataException($"Expected UTF-8 text in {file.Relative}");
+        if (file.Language == null && (bytes.Length > maxTextBytes || LooksBinary(bytes)))
+            throw new InvalidDataException($"Expected bounded text in {file.Relative}");
+        return bytes;
     }
 
     private static bool LooksBinary(ReadOnlySpan<byte> bytes)

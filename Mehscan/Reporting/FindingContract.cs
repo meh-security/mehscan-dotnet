@@ -13,25 +13,35 @@ internal static class FindingContract
     private delegate JsonNode? Reader(JsonElement input, bool retain);
     private sealed record Member(string Name, int Index, Reader Read, JsonElement Default, bool OmitDefault);
 
-    private static readonly (Reader Full, Reader Projected) Readers = Load();
+    private static readonly Lazy<FrozenDictionary<string, Reader>> ReportReaders = new(() => Load(false));
+    private static readonly Lazy<FrozenDictionary<string, Reader>> ReviewReaders = new(() => Load(true));
 
     public static JsonObject Read(JsonElement document, bool retainDecisions) =>
-        (retainDecisions ? Readers.Full : Readers.Projected)(document, true)!.AsObject();
+        ReportReaders.Value[retainDecisions ? "FindingReport" : "ProjectedReport"](document, true)!.AsObject();
 
-    private static (Reader, Reader) Load()
+    internal static JsonObject ReadReview(JsonElement document, string type) => ReviewReaders.Value[type](document, true)!.AsObject();
+
+    private static FrozenDictionary<string, Reader> Load(bool wireOrder)
     {
         using var stream = typeof(FindingContract).Assembly.GetManifestResourceStream("finding-report.schema.json")!;
         using var document = JsonDocument.Parse(stream);
         var defs = document.RootElement.GetProperty("$defs");
         var readers = new Dictionary<string, Reader>(StringComparer.Ordinal);
         foreach (var entry in defs.EnumerateObject()) readers.Add(entry.Name, Compile(entry.Value));
-        return (readers["FindingReport"], Record(defs.GetProperty("FindingReport"), skipDecisions: true));
+        if (wireOrder)
+        {
+            using var bundles = typeof(FindingContract).Assembly.GetManifestResourceStream("review-bundle.schema.json")!;
+            using var contracts = JsonDocument.Parse(bundles);
+            foreach (var entry in contracts.RootElement.GetProperty("$defs").EnumerateObject()) readers.Add(entry.Name, Compile(entry.Value));
+        }
+        else readers.Add("ProjectedReport", Record(defs.GetProperty("FindingReport"), skipDecisions: true));
+        return readers.ToFrozenDictionary(StringComparer.Ordinal);
 
         Reader Compile(JsonElement schema)
         {
             if (schema.TryGetProperty("$ref", out var reference))
             {
-                string name = reference.GetString()!["#/$defs/".Length..];
+                string name = reference.GetString()!.Split('/')[^1];
                 // A named reference can be recursive through a literal array or map.
                 return (value, retain) => readers[name](value, retain);
             }
@@ -149,7 +159,11 @@ internal static class FindingContract
                     if (member.Default.ValueKind == JsonValueKind.Undefined) throw new InvalidDataException($"Missing finding report field {member.Name}");
                     if (retain && !member.OmitDefault) result![member.Name] = member.Read(member.Default, true);
                 }
-                return result;
+                if (!wireOrder || result == null) return result;
+                var ordered = new JsonObject();
+                foreach (var member in members)
+                    if (result.Remove(member.Name, out var valueNode)) ordered[member.Name] = valueNode;
+                return ordered;
             };
         }
     }

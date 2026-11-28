@@ -53,6 +53,11 @@ internal sealed record ChangedSnapshot(string Mode, ChangeComparison? Comparison
     public static ChangedSnapshot Bind(string root, IEnumerable<ChangedFile> changes, ChangeComparison? comparison)
     {
         var files = changes.OrderBy(file => file.Path, PathOrder).ToArray();
+        return new(comparison == null ? "file_list" : "git_diff", comparison, files, ContentFingerprint(root, files, captureLines: true));
+    }
+
+    public static string ContentFingerprint(string root, ChangedFile[] files, bool captureLines = false)
+    {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData("mehscan-changed-content/v1\0"u8);
         for (int i = 0; i < files.Length; i++)
@@ -65,7 +70,7 @@ internal sealed record ChangedSnapshot(string Mode, ChangeComparison? Comparison
             if (kind == PathKind.File)
             {
                 using var stream = File.OpenRead(path);
-                if (file.Status == "untracked")
+                if (captureLines && file.Status == "untracked")
                 {
                     using var sha = SHA256.Create();
                     using var hashing = new CryptoStream(stream, sha, CryptoStreamMode.Read);
@@ -76,7 +81,7 @@ internal sealed record ChangedSnapshot(string Mode, ChangeComparison? Comparison
                 }
                 else digest = SHA256.HashData(stream);
             }
-            if (file.Status == "untracked") files[i] = file = file with { ChangedLines = [new(1, lines)] };
+            if (captureLines && file.Status == "untracked") files[i] = file = file with { ChangedLines = [new(1, lines)] };
             AppendLengthAndBytes(hash, RecordBytes(file));
             switch (kind)
             {
@@ -94,8 +99,7 @@ internal sealed record ChangedSnapshot(string Mode, ChangeComparison? Comparison
                 default: throw new IOException($"Unsupported filesystem object in changed snapshot: {file.Path}");
             }
         }
-        return new(comparison == null ? "file_list" : "git_diff", comparison, files,
-            "changed-content-v1-" + Convert.ToHexStringLower(hash.GetHashAndReset()));
+        return "changed-content-v1-" + Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
     private static int CountLines(Stream stream)
@@ -150,26 +154,28 @@ internal sealed record ChangedSnapshot(string Mode, ChangeComparison? Comparison
         }
         return Utf8.GetBytes(json.Append('}').ToString());
 
-        void String(string value)
+        void String(string value) => AppendJsonString(json, value);
+    }
+
+    internal static void AppendJsonString(StringBuilder json, string value)
+    {
+        json.Append('"');
+        foreach (char c in value)
         {
-            json.Append('"');
-            foreach (char c in value)
+            switch (c)
             {
-                switch (c)
-                {
-                    case '"': json.Append("\\\""); break;
-                    case '\\': json.Append("\\\\"); break;
-                    case '\b': json.Append("\\b"); break;
-                    case '\f': json.Append("\\f"); break;
-                    case '\n': json.Append("\\n"); break;
-                    case '\r': json.Append("\\r"); break;
-                    case '\t': json.Append("\\t"); break;
-                    case < ' ': json.Append(CultureInfo.InvariantCulture, $"\\u{(int)c:x4}"); break;
-                    default: json.Append(c); break;
-                }
+                case '"': json.Append("\\\""); break;
+                case '\\': json.Append("\\\\"); break;
+                case '\b': json.Append("\\b"); break;
+                case '\f': json.Append("\\f"); break;
+                case '\n': json.Append("\\n"); break;
+                case '\r': json.Append("\\r"); break;
+                case '\t': json.Append("\\t"); break;
+                case < ' ': json.Append(CultureInfo.InvariantCulture, $"\\u{(int)c:x4}"); break;
+                default: json.Append(c); break;
             }
-            json.Append('"');
         }
+        json.Append('"');
     }
 }
 

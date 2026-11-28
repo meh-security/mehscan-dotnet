@@ -1,0 +1,401 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Review requests, manifests and responses from mehscan v0.19.0. The reader discards unknown properties on extensible records. x-omit-default reproduces the stored representation of optional fields.",
+  "oneOf": [{"$ref": "#/$defs/PathBundle"}, {"$ref": "#/$defs/ObservationBundle"}],
+  "$defs": {
+    "BriefReview": {
+      "type": "object",
+      "properties": {
+        "review_id": {"type": "string"},
+        "decision": {"$ref": "finding-report.schema.json#/$defs/ReviewDecision"},
+        "confidence": {"$ref": "finding-report.schema.json#/$defs/ReviewConfidence"},
+        "summary": {"type": "string"},
+        "diagnosis": {"anyOf": [{"$ref": "finding-report.schema.json#/$defs/ReviewFindingDiagnosis"}, {"type": "null"}], "default": null},
+        "reason": {"type": "string", "default": ""},
+        "checks": {"type": "array", "items": {"type": "string"}, "default": []},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/BriefSourceRef"}, "default": []},
+        "blockers": {"type": "array", "items": {"type": "string"}, "default": []},
+        "reviewer_origin_leads": {"type": "array", "items": {"$ref": "finding-report.schema.json#/$defs/ReviewerOriginLead"}, "default": []},
+        "source_leads": {"type": "array", "items": {"$ref": "#/$defs/BriefSourceLead"}, "default": []}
+      },
+      "required": ["review_id", "decision", "confidence", "summary"],
+      "additionalProperties": false
+    },
+    "BriefReviewSet": {
+      "type": "object",
+      "properties": {"results": {"type": "array", "items": {"$ref": "#/$defs/BriefReview"}}},
+      "required": ["results"],
+      "additionalProperties": false
+    },
+    "BriefSourceLead": {
+      "type": "object",
+      "properties": {
+        "question": {"type": "string"},
+        "security_relevance": {"type": "string"},
+        "distinct_from_review": {"type": "string"},
+        "evidence": {"$ref": "#/$defs/BriefSourceRef"}
+      },
+      "required": ["question", "security_relevance", "distinct_from_review", "evidence"],
+      "additionalProperties": false
+    },
+    "BriefSourceRef": {
+      "type": "object",
+      "properties": {
+        "path": {"type": "string"},
+        "start_line": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "end_line": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615}
+      },
+      "required": ["path", "start_line", "end_line"],
+      "additionalProperties": false
+    },
+    "Candidate": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string"},
+        "classification": {"$ref": "#/$defs/CandidateClassification"},
+        "title": {"type": "string"},
+        "capability": {"$ref": "finding-report.schema.json#/$defs/Capability"},
+        "cwe_candidates": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true},
+        "state": {"$ref": "#/$defs/SecurityPathState"},
+        "primary_location": {"$ref": "finding-report.schema.json#/$defs/Location"},
+        "source": {"$ref": "finding-report.schema.json#/$defs/CandidateEvidence"},
+        "sink": {"$ref": "finding-report.schema.json#/$defs/CandidateEvidence"},
+        "protections": {"type": "array", "items": {"$ref": "finding-report.schema.json#/$defs/CandidateEvidence"}, "default": [], "x-omit-default": true},
+        "steps": {"type": "array", "items": {"$ref": "finding-report.schema.json#/$defs/SecurityPathStep"}},
+        "uncertainty_reasons": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true},
+        "provenance": {"$ref": "#/$defs/SecurityPathProvenance"}
+      },
+      "required": ["id", "classification", "title", "capability", "state", "primary_location", "source", "sink", "steps", "provenance"]
+    },
+    "CandidateClassification": {"enum": ["security_path"]},
+    "Evidence": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string"},
+        "kind": {"$ref": "finding-report.schema.json#/$defs/EvidenceKind"},
+        "capability": {"$ref": "finding-report.schema.json#/$defs/Capability"},
+        "location": {"$ref": "finding-report.schema.json#/$defs/Location"},
+        "enclosing_symbol": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "captures": {"type": "object", "additionalProperties": {"$ref": "finding-report.schema.json#/$defs/Capture"}, "default": {}, "x-omit-default": true},
+        "cwe_candidates": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true},
+        "tags": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true},
+        "confidence": {"$ref": "finding-report.schema.json#/$defs/Confidence"},
+        "provenance": {"$ref": "finding-report.schema.json#/$defs/Provenance"},
+        "context": {"$ref": "finding-report.schema.json#/$defs/EvidenceContext", "default": {"comment": false}, "x-omit-default": true},
+        "symbol_resolution": {"anyOf": [{"$ref": "finding-report.schema.json#/$defs/SymbolResolution"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "rule_id": {"type": "string"},
+        "related_evidence": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true}
+      },
+      "required": ["id", "kind", "capability", "location", "confidence", "provenance", "rule_id"]
+    },
+    "ObservationBundle": {
+      "type": "object",
+      "properties": {
+        "identity_catalog": {"anyOf": [{"$ref": "#/$defs/ReviewIdentityCatalog"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "schema_version": {"type": "string"},
+        "bundle_fingerprint": {"type": "string"},
+        "job_fingerprint": {"type": "string"},
+        "impact_scope": {"anyOf": [{"$ref": "finding-report.schema.json#/$defs/ImpactScanScope"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "goal": {"type": "string"},
+        "category": {"$ref": "#/$defs/PathReviewBundleCategory"},
+        "part": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "part_count": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "triage_contract": {"$ref": "#/$defs/ReviewTriageContract"},
+        "playbook_version": {"type": "string"},
+        "review_playbooks": {"type": "object", "additionalProperties": {"$ref": "#/$defs/ReviewPlaybook"}},
+        "review_ids": {"type": "array", "items": {"type": "string"}},
+        "review_kind": {"const": "observation"},
+        "reviews": {"type": "array", "items": {"$ref": "#/$defs/ObservationReview"}}
+      },
+      "required": [
+        "schema_version",
+        "bundle_fingerprint",
+        "job_fingerprint",
+        "goal",
+        "category",
+        "part",
+        "part_count",
+        "triage_contract",
+        "playbook_version",
+        "review_playbooks",
+        "review_ids",
+        "review_kind",
+        "reviews"
+      ]
+    },
+    "ObservationReview": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string"},
+        "language": {"anyOf": [{"$ref": "finding-report.schema.json#/$defs/Language"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "title": {"type": "string"},
+        "anchor_evidence_ids": {"type": "array", "items": {"type": "string"}},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/Evidence"}},
+        "review_basis": {"anyOf": [{"$ref": "#/$defs/ObservationReviewBasis"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "decision_facts": {"$ref": "#/$defs/ReviewDecisionFacts", "default": {}},
+        "investigation": {"$ref": "#/$defs/ReviewInvestigationPlan", "default": {"readiness": "assessment"}},
+        "facts": {"type": "array", "items": {"$ref": "#/$defs/ReviewNeighborhoodFact"}},
+        "open_questions": {"type": "array", "items": {"type": "string"}},
+        "context_truncated": {"type": "boolean", "default": false},
+        "truncation": {"$ref": "#/$defs/ReviewContextTruncation", "default": {"occurred": false, "decision_critical": false}}
+      },
+      "required": ["id", "title", "anchor_evidence_ids", "evidence", "facts", "open_questions"]
+    },
+    "ObservationReviewBasis": {
+      "type": "object",
+      "properties": {
+        "relationship": {"type": "string"},
+        "security_question": {"type": "string"},
+        "observations": {"type": "array", "items": {"$ref": "#/$defs/PathReviewEvidenceBasis"}},
+        "deterministic_facts": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true},
+        "investigate": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true},
+        "verify": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true},
+        "exclude": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true}
+      },
+      "required": ["relationship", "security_question", "observations"]
+    },
+    "PathBundle": {
+      "type": "object",
+      "properties": {
+        "identity_catalog": {"anyOf": [{"$ref": "#/$defs/ReviewIdentityCatalog"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "schema_version": {"type": "string"},
+        "bundle_fingerprint": {"type": "string"},
+        "job_fingerprint": {"type": "string"},
+        "impact_scope": {"anyOf": [{"$ref": "finding-report.schema.json#/$defs/ImpactScanScope"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "goal": {"type": "string"},
+        "category": {"$ref": "#/$defs/PathReviewBundleCategory"},
+        "part": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "part_count": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "triage_contract": {"$ref": "#/$defs/ReviewTriageContract"},
+        "playbook_version": {"type": "string"},
+        "review_playbooks": {"type": "object", "additionalProperties": {"$ref": "#/$defs/ReviewPlaybook"}},
+        "review_ids": {"type": "array", "items": {"type": "string"}},
+        "review_kind": {"const": "security_path"},
+        "reviews": {"type": "array", "items": {"$ref": "#/$defs/PathReview"}}
+      },
+      "required": [
+        "schema_version",
+        "bundle_fingerprint",
+        "job_fingerprint",
+        "goal",
+        "category",
+        "part",
+        "part_count",
+        "triage_contract",
+        "playbook_version",
+        "review_playbooks",
+        "review_ids",
+        "review_kind",
+        "reviews"
+      ]
+    },
+    "PathReview": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string"},
+        "language": {"anyOf": [{"$ref": "finding-report.schema.json#/$defs/Language"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "candidate": {"$ref": "#/$defs/Candidate"},
+        "review_basis": {"anyOf": [{"$ref": "#/$defs/PathReviewBasis"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "decision_facts": {"$ref": "#/$defs/ReviewDecisionFacts", "default": {}},
+        "investigation": {"$ref": "#/$defs/ReviewInvestigationPlan", "default": {"readiness": "assessment"}},
+        "facts": {"type": "array", "items": {"$ref": "#/$defs/ReviewNeighborhoodFact"}},
+        "open_questions": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true},
+        "context_truncated": {"type": "boolean", "default": false},
+        "truncation": {"$ref": "#/$defs/ReviewContextTruncation", "default": {"occurred": false, "decision_critical": false}}
+      },
+      "required": ["id", "candidate", "facts"]
+    },
+    "PathReviewBasis": {
+      "type": "object",
+      "properties": {
+        "relationship": {"type": "string"},
+        "security_question": {"type": "string"},
+        "source": {"$ref": "#/$defs/PathReviewEvidenceBasis"},
+        "sink": {"$ref": "#/$defs/PathReviewEvidenceBasis"},
+        "protections": {"type": "array", "items": {"$ref": "#/$defs/PathReviewEvidenceBasis"}, "default": [], "x-omit-default": true},
+        "deterministic_facts": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true},
+        "investigate": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true},
+        "verify": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true},
+        "exclude": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true}
+      },
+      "required": ["relationship", "security_question", "source", "sink"]
+    },
+    "PathReviewBundleCategory": {
+      "type": "object",
+      "properties": {
+        "scope": {"type": "string"},
+        "review_kind": {"type": "string"},
+        "capability": {"$ref": "finding-report.schema.json#/$defs/Capability"},
+        "cwe_candidates": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true}
+      },
+      "required": ["scope", "review_kind", "capability"]
+    },
+    "PathReviewBundleManifest": {
+      "type": "object",
+      "properties": {
+        "source_review_cases": {"type": "array", "items": {"$ref": "finding-report.schema.json#/$defs/SourceReviewCase"}, "default": [], "x-omit-default": true},
+        "schema_version": {"type": "string"},
+        "root": {"type": "string"},
+        "impact_scope": {"anyOf": [{"$ref": "finding-report.schema.json#/$defs/ImpactScanScope"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "coverage": {"$ref": "finding-report.schema.json#/$defs/CoverageTotals"},
+        "scope": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true},
+        "operation": {"type": "string"},
+        "job_fingerprint": {"type": "string"},
+        "max_input_bytes": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "max_reviews_per_bundle": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615, "default": 0},
+        "admitted_review_count": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615, "default": 0},
+        "max_total_reviews": {
+          "anyOf": [{"type": "integer", "minimum": 0, "maximum": 18446744073709551615}, {"type": "null"}],
+          "default": null,
+          "x-omit-default": true
+        },
+        "deferred_review_ids": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true},
+        "review_count": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "bundle_count": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "bundles": {"type": "array", "items": {"$ref": "#/$defs/PathReviewBundleManifestEntry"}}
+      },
+      "required": ["schema_version", "root", "coverage", "operation", "job_fingerprint", "max_input_bytes", "review_count", "bundle_count", "bundles"]
+    },
+    "PathReviewBundleManifestEntry": {
+      "type": "object",
+      "properties": {
+        "filename": {"type": "string"},
+        "bundle_fingerprint": {"type": "string"},
+        "category": {"$ref": "#/$defs/PathReviewBundleCategory"},
+        "part": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "part_count": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "review_count": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "input_bytes": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "context_text_bytes": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615, "default": 0},
+        "repeated_context_text_bytes": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615, "default": 0},
+        "review_ids": {"type": "array", "items": {"type": "string"}}
+      },
+      "required": ["filename", "bundle_fingerprint", "category", "part", "part_count", "review_count", "input_bytes", "review_ids"]
+    },
+    "PathReviewBundleResponseSet": {
+      "type": "object",
+      "properties": {
+        "schema_version": {"type": "string"},
+        "bundle_fingerprint": {"type": "string"},
+        "results": {"type": "array", "items": {"$ref": "finding-report.schema.json#/$defs/PathReviewTriageResult"}}
+      },
+      "required": ["schema_version", "bundle_fingerprint", "results"],
+      "additionalProperties": false
+    },
+    "PathReviewEvidenceBasis": {
+      "type": "object",
+      "properties": {
+        "rule_id": {"type": "string"},
+        "rule_title": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "kind": {"$ref": "finding-report.schema.json#/$defs/EvidenceKind"},
+        "capability": {"$ref": "finding-report.schema.json#/$defs/Capability"},
+        "cwe_candidates": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true},
+        "tags": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true},
+        "captures": {"type": "object", "additionalProperties": {"type": "string"}, "default": {}, "x-omit-default": true},
+        "rule_note": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "configuration": {"anyOf": [{"$ref": "finding-report.schema.json#/$defs/Availability"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "configuration_dependencies": {"type": "array", "items": {"$ref": "finding-report.schema.json#/$defs/ConfigurationDependency"}, "default": [], "x-omit-default": true}
+      },
+      "required": ["rule_id", "kind", "capability"]
+    },
+    "QueryProvenance": {
+      "type": "object",
+      "properties": {"resolution": {"$ref": "finding-report.schema.json#/$defs/Resolution"}, "engine": {"type": "string"}},
+      "required": ["resolution", "engine"]
+    },
+    "ReviewContextTruncation": {
+      "type": "object",
+      "properties": {
+        "occurred": {"type": "boolean"},
+        "roles": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true},
+        "decision_critical": {"type": "boolean"}
+      },
+      "required": ["occurred", "decision_critical"]
+    },
+    "ReviewDecisionFacts": {
+      "type": "object",
+      "properties": {
+        "established": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true},
+        "effective_controls": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true},
+        "unresolved": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true}
+      }
+    },
+    "ReviewIdentityCatalog": {
+      "type": "object",
+      "properties": {
+        "schema_version": {"type": "string"},
+        "repository": {"$ref": "finding-report.schema.json#/$defs/ReviewRepositoryIdentity"},
+        "assessment_context": {"$ref": "finding-report.schema.json#/$defs/ReviewAssessmentContext"},
+        "source_fingerprint": {"type": "string"},
+        "inventory_input_fingerprint": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "subjects": {"type": "object", "additionalProperties": {"$ref": "finding-report.schema.json#/$defs/ReviewSubjectIdentity"}}
+      },
+      "required": ["schema_version", "repository", "assessment_context", "source_fingerprint", "subjects"]
+    },
+    "ReviewInvestigationPlan": {
+      "type": "object",
+      "properties": {
+        "readiness": {"$ref": "#/$defs/ReviewReadiness"},
+        "missing_facts": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true},
+        "lookup_requests": {"type": "array", "items": {"$ref": "#/$defs/ReviewLookupRequest"}, "default": [], "x-omit-default": true},
+        "blockers": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true}
+      },
+      "required": ["readiness"]
+    },
+    "ReviewLookupArguments": {
+      "type": "object",
+      "properties": {
+        "path": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "start-line": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "end-line": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "symbol": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "limit": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "name": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "evidence-id": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "language": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "pattern": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "callee": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true}
+      }
+    },
+    "ReviewLookupRequest": {
+      "type": "object",
+      "properties": {
+        "operation": {"type": "string"},
+        "arguments": {"$ref": "#/$defs/ReviewLookupArguments"},
+        "questions": {"type": "array", "items": {"type": "string"}},
+        "purpose": {"type": "string"}
+      },
+      "required": ["operation", "arguments", "questions", "purpose"]
+    },
+    "ReviewNeighborhoodFact": {
+      "type": "object",
+      "properties": {
+        "role": {"type": "string"},
+        "symbol": {"type": "string"},
+        "location": {"$ref": "finding-report.schema.json#/$defs/Location"},
+        "excerpt": {"type": "string"},
+        "evidence_id": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "provenance": {"$ref": "#/$defs/QueryProvenance"}
+      },
+      "required": ["role", "symbol", "location", "excerpt", "provenance"]
+    },
+    "ReviewPlaybook": {"type": "object", "properties": {"bucket": {"type": "string"}, "mode": {"type": "string"}}, "required": ["bucket", "mode"]},
+    "ReviewReadiness": {"enum": ["assessment", "investigation", "blocked"]},
+    "ReviewTriageContract": {
+      "type": "object",
+      "properties": {
+        "response_fields": {"type": "array", "items": {"type": "string"}},
+        "decisions": {"type": "array", "items": {"type": "string"}},
+        "confidence_levels": {"type": "array", "items": {"type": "string"}},
+        "instructions": {"type": "array", "items": {"type": "string"}}
+      },
+      "required": ["response_fields", "decisions", "confidence_levels", "instructions"]
+    },
+    "SecurityPathProvenance": {
+      "type": "object",
+      "properties": {"engine": {"type": "string"}, "maximum_propagation_depth": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615}},
+      "required": ["engine", "maximum_propagation_depth"]
+    },
+    "SecurityPathState": {"enum": ["direct", "propagated", "protected", "unknown"]}
+  }
+}

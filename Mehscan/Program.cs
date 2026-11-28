@@ -33,6 +33,9 @@ internal static class Program
         mehscan investigate review-card --bundle FILE --review-id ID
         mehscan investigate review-sweep --bundle FILE
         mehscan investigate review-bundle-list --bundle FILE
+        mehscan investigate review-bundle-finalize --bundle FILE --draft FILE --journal-dir DIR --source-root ROOT --output FILE
+        mehscan investigate review-bundle-summary --run DIR [--responses DIR] [--source-root ROOT] [--allow-partial true|false]
+        mehscan investigate review-bundle-triage --bundle FILE --responses FILE [--source-root ROOT] [--summary true|false]
         mehscan investigate review-response-schema --bundle FILE [--output FILE]
         mehscan investigate review-bundle-diff --before DIR --after DIR
 
@@ -78,6 +81,9 @@ internal static class Program
             "source" => ["--path", "--start-line", "--end-line"],
             "review-inventory-list" => ["--inventory", "--ledger", "--selection", "--capability", "--cwe", "--path-prefix",
                 "--contract", "--operand-kind", "--group-by", "--offset", "--limit"],
+            "review-bundle-summary" => ["--run", "--responses", "--source-root", "--allow-partial"],
+            "review-bundle-finalize" => ["--bundle", "--draft", "--journal-dir", "--source-root", "--output"],
+            "review-bundle-triage" => ["--bundle", "--responses", "--source-root", "--summary"],
             "review-card" => ["--bundle", "--review-id"],
             "review-bundle-list" or "review-sweep" => ["--bundle"],
             "review-response-schema" => ["--bundle", "--output"],
@@ -141,6 +147,27 @@ internal static class Program
                 stdout.WriteByte((byte)'\n');
             }
             else Write(view, OutputContext.Default.JsonObject);
+            return;
+        }
+        bool ReviewFlag(string name) => options.GetValueOrDefault(name) switch
+        {
+            null or "false" => false, "true" => true, _ => throw new ArgumentException($"Expected true or false for {name}")
+        };
+        if (command == "review-bundle-summary")
+        {
+            Write(ReviewBundles.Summary(Required("--run"), options.GetValueOrDefault("--responses"), options.GetValueOrDefault("--source-root"),
+                ReviewFlag("--allow-partial")), OutputContext.Default.JsonObject);
+            return;
+        }
+        if (command == "review-bundle-finalize")
+        {
+            ReviewBundles.FinalizeDraft(Required("--bundle"), Required("--draft"), Required("--journal-dir"), Required("--source-root"), Required("--output"));
+            return;
+        }
+        if (command == "review-bundle-triage")
+        {
+            Write(ReviewBundles.Triage(Required("--bundle"), Required("--responses"), options.GetValueOrDefault("--source-root"),
+                ReviewFlag("--summary")), OutputContext.Default.JsonObject);
             return;
         }
         if (command == "review-bundle-list")

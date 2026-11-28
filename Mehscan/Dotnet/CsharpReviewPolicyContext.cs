@@ -6,7 +6,7 @@ namespace Mehscan;
 
 internal static partial class ReviewBundles
 {
-    private sealed partial class CsharpReviewNames
+    private sealed partial class ReviewNameIndex
     {
         private readonly ReviewJobInputs input;
         private readonly Dictionary<string, FileIndex> configurationFiles = [];

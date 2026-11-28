@@ -6,7 +6,7 @@ internal sealed record JavaScriptHelper(string Module, string Export, string Nam
 internal sealed partial class JavaScriptDocument
 {
     private readonly HashSet<string> moduleNames = new(StringComparer.Ordinal);
-    private static string ModuleKey(string path) => Repository.LanguageFor(path) is {} l && JavaScriptAnalysis.Supports(l)
+    internal static string ModuleKey(string path) => Repository.LanguageFor(path) is {} l && JavaScriptAnalysis.Supports(l)
         ? Path.ChangeExtension(path, null) : path;
 
     private int[] Parameters(int fn) => Children(Field(fn, "parameters")).Select(p =>

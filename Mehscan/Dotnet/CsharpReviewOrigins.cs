@@ -8,7 +8,7 @@ namespace Mehscan;
 
 internal static partial class ReviewBundles
 {
-    private sealed partial class CsharpReviewNames
+    private sealed partial class ReviewNameIndex
     {
         private static readonly string[] WriterCalls = [".update(", ".create(", ".save(", ".set("];
         private readonly List<(FileIndex File, int Line)> writerLines = [];

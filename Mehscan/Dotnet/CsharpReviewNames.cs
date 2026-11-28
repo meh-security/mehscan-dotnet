@@ -6,7 +6,7 @@ namespace Mehscan;
 
 internal static partial class ReviewBundles
 {
-    private sealed partial class CsharpReviewNames
+    private sealed partial class ReviewNameIndex
     {
         private static readonly FrozenSet<string> Ignored = ("any app async await body boolean break case catch class const continue data default delete else export false finally for from function get if import interface let new null number object private public query req request res response return set static string switch this throw true try type undefined var void while").Split(' ').ToFrozenSet(StringComparer.OrdinalIgnoreCase);
         private static readonly string[] PolicyNames = ["allowlist", "redirectallowed", "sanitize", "validate", "encode", "escape", "encrypt", "parsexml", "automodels"];
@@ -43,7 +43,7 @@ internal static partial class ReviewBundles
             if (s.Length == 0 || s.StartsWith("//") || s.StartsWith("/*") || s[0] is '*' or '#') return null;
             var matches = Names().Matches(s);
             for (int i = 0; i + 1 < matches.Count; i++)
-                if (matches[i].Value is "class" or "const" or "var" or "let")
+                if (matches[i].Value is "class" or "const" or "var" or "let" or "function")
                     return Helpful(matches[i + 1].Value) ? matches[i + 1].Value : null;
             int paren = s.IndexOf('(');
             if (paren <= 0) return null;

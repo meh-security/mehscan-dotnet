@@ -11,7 +11,7 @@ internal static partial class ReviewBundles
     {
         private sealed record AuthMarker(string Scope, string Path, int Line, string Role, string Symbol, JsonObject Fact);
         private static readonly string[] AuthRoles = ["authorization_exception_context", "authorization_requirement_context", "resource_authorization_context",
-            "authorization_attachment_context", "authorization_default_context", "authorization_activation_context", "authorization_order_context"];
+            "authorization_attachment_context", "authorization_default_context", "authorization_activation_context", "authorization_order_context", "authorization_guard_definition_context", "authorization_boundary_context"];
         private static readonly (int Role, string Symbol, string[] Syntax)[] AuthSyntax =
         [
             (0, "AllowAnonymous", ["[AllowAnonymous", ".AllowAnonymous("]), (1, "Authorize", ["[Authorize", ".RequireAuthorization("]),
@@ -26,13 +26,13 @@ internal static partial class ReviewBundles
         private List<AuthMarker> AuthorizationIndex()
         {
             var result = new List<AuthMarker>();
-            var enabled = frameworks.Value.Where(f => Str(f.Fact["symbol"]) == "aspnet-core").Select(f => f.Scope).ToHashSet();
+            var enabled = frameworks.Value.ToLookup(f => f.Scope, f => Str(f.Fact["symbol"])!);
             if (enabled.Count == 0) return result;
             var scopes = input.Files.Values.Where(Repository.IsReviewText).Select(f => f.Relative).Where(Manifest).Select(DirectoryOf).Distinct().OrderByDescending(s => s.Length).ToArray();
-            foreach (var file in input.Files.Values.Where(f => f.Language == Language.Csharp).OrderBy(f => f.Relative, ChangedSnapshot.PathOrder))
+            foreach (var file in input.Files.Values.Where(f => f.Language == Language.Csharp || JavaScriptAnalysis.Supports(f.Language)).OrderBy(f => f.Relative, ChangedSnapshot.PathOrder))
             {
                 string scope = scopes.FirstOrDefault(s => InsideScope(s, file.Relative)) ?? DirectoryOf(file.Relative);
-                if (!enabled.Contains(scope) || IsReviewMaterial(file.Relative) || Repository.IsNonproduction(file.Relative)) continue;
+                if (!enabled.Contains(scope) || file.Language == Language.Csharp && !enabled[scope].Contains("aspnet-core") || IsReviewMaterial(file.Relative) || Repository.IsNonproduction(file.Relative)) continue;
                 SourceText source;
                 try
                 {
@@ -46,9 +46,11 @@ internal static partial class ReviewBundles
                     string line = lines[i].Trim();
                     if (line.Length == 0 || line.StartsWith("//") || line.StartsWith("/*") || line.StartsWith('*')) continue;
                     SourceMatch? slice = null;
-                    foreach (var (role, symbol, syntax) in AuthSyntax)
+                    var markers = file.Language == Language.Csharp
+                        ? AuthSyntax.Where(m => m.Syntax.Any(line.Contains) && (m.Symbol != "EndpointGroupAuthorization" || line.Contains("MapGroup("))).Select(m => (m.Role, m.Symbol))
+                        : JavaScriptAuthorization(enabled[scope], line);
+                    foreach (var (role, symbol) in markers)
                     {
-                        if (!syntax.Any(line.Contains) || symbol == "EndpointGroupAuthorization" && !line.Contains("MapGroup(")) continue;
                         slice ??= source.Slice(i + 1, i + 1, out _);
                         var location = JsonSerializer.SerializeToNode(slice.Location, OutputContext.Default.Location)!;
                         var fact = ContextFact(AuthRoles[role], symbol, location, slice.Text, "bounded exact framework authorization syntax; custom policy meaning and effective execution unproved 1");

@@ -73,8 +73,11 @@ internal static partial class ReviewBundles
             return plan;
         }
 
-        private sealed record Origin(string Kind, string Operand, string Style, JsonNode Policy, bool Constrained)
+        private sealed record Origin(string Kind, string Operand, string Style, JsonNode Policy, bool Constrained, string Language)
         {
+            internal string Title => Language == "C#" ? V(Policy, "title") : Kind == "SqlIdentifier" ?
+                "Review dynamic SQL identifier selection" : V(Policy, "title").Replace("C# ", "", StringComparison.Ordinal);
+
             internal string Question
             {
                 get
@@ -86,21 +89,27 @@ internal static partial class ReviewBundles
             }
             internal string Fact => (Kind, Constrained) switch
             {
-                ("Sql", true) => $"The exact C# database query operand constructs SQL text through {Style} with dynamic operand `{Operand}`, whose constrained representation cannot introduce SQL tokens, affirmatively disproving SQL-syntax injection through that exact operand. Separate query-authorization concerns may remain.",
-                ("Sql", false) => $"The exact C# database query operand constructs executable SQL text through {Style} with dynamic operand `{Operand}`. This is stronger than an ordinary query API observation, but its production origin or an exact constraining invariant is not established by composition syntax alone.",
+                ("Sql", true) => $"The exact {Language} database query operand constructs SQL text through {Style} with dynamic operand `{Operand}`, whose constrained representation cannot introduce SQL tokens, affirmatively disproving SQL-syntax injection through that exact operand. Separate query-authorization concerns may remain.",
+                ("Sql", false) => $"The exact {Language} database query operand constructs executable SQL text through {Style} with dynamic operand `{Operand}`. This is stronger than an ordinary query API observation, but its production origin or an exact constraining invariant is not established by composition syntax alone.",
                 ("LdapFilter", true) => $"The exact dynamic LDAP filter operand `{Operand}` is passed through the observed context-specific LDAP filter encoder before query construction, affirmatively preventing that value from changing filter grammar.",
                 ("LdapDistinguishedName", true) => $"The exact dynamic LDAP distinguished-name operand `{Operand}` is passed through the observed context-specific distinguished-name encoder before use, affirmatively preventing that value from changing DN grammar.",
-                _ => $"The exact C# operand `{Operand}` crosses a {Policy["boundary"]} boundary through {Style}. This is stronger than an ordinary API observation, but its production origin or an exact constraining invariant is not established by local syntax alone."
+                _ => $"The exact {Language} operand `{Operand}` crosses a {Policy["boundary"]} boundary through {Style}. This is stronger than an ordinary API observation, but its production origin or an exact constraining invariant is not established by local syntax alone."
             };
         }
 
         private static Origin? DecisionOrigin(JsonObject e, JsonObject[] nearby)
         {
-            if (!Tagged(e, "review-origin:decision-critical") || !V(e, "rule_id").StartsWith("csharp-", StringComparison.Ordinal)) return null;
+            if (!Tagged(e, "review-origin:decision-critical")) return null;
+            string? language = V(e, "rule_id").Split('-', 2)[0] switch
+            {
+                "csharp" => "C#", "javascript" => "JavaScript", "typescript" => "TypeScript", "tsx" => "TSX", _ => null
+            };
+            if (language == null || V(e, "kind") != "sink" && !(V(e, "kind") == "sensitive_operation" &&
+                V(e, "capability") == "database_query" && Words(e, "cwe_candidates").Contains("CWE-943"))) return null;
             Origin? From(string key, string style, bool constrained, params ReadOnlySpan<string> roles)
             {
                 foreach (string role in roles)
-                    if (CaptureText(e, role) is {} operand) return new(key, operand.Trim(), style, Questions.Value["origins"]![key]!, constrained);
+                    if (CaptureText(e, role) is {} operand) return new(key, operand.Trim(), style, Questions.Value["origins"]![key]!, constrained, language);
                 return null;
             }
             switch (V(e, "capability"))

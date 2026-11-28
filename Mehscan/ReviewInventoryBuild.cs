@@ -71,6 +71,23 @@ internal static partial class ReviewBundles
         var sources = new Dictionary<string, SourceText>();
         SourceText Source(string path) => sources.TryGetValue(path, out var text) ? text : sources[path] = new(files[path]);
 
+        var jsReview = new Lazy<JavaScriptReviewOperands>(() => new(files, Source));
+        bool FixedJavaScriptOperand(JsonObject anchor)
+        {
+            string? role = Str(anchor["capability"]) switch
+            {
+                "browser_navigation" => "destination",
+                "outbound_network_request" when Str(anchor["context"]?["runtime_environment"]) == "browser" &&
+                    !Tagged(anchor, "outbound-request:unresolved-client-options") && !Tagged(anchor, "outbound-request:unresolved-proxy-policy") => "endpoint",
+                "html_output" when Str(anchor["rule_id"]) is "javascript-html-output" or "typescript-html-output" or "tsx-html-output" => "content",
+                _ => null
+            };
+            string path = EvidencePath(anchor);
+            if (role == null || !JavaScriptAnalysis.Supports(files[path].Language) || anchor["captures"]?[role]?["location"] is not {} location) return false;
+            return jsReview.Value.Document(path)?.FixedReviewOperand(role, checked((int)Num(location["start"]!["byte_offset"])!.Value),
+                checked((int)Num(location["end"]!["byte_offset"])!.Value), jsReview.Value) == true;
+        }
+
         foreach (var candidate in candidates.OrderBy(c => IsReviewMaterial(Str(c["primary_location"]!["path"])!)))
         {
             string sink = Str(candidate["sink"]!["id"])!, producer = Str(candidate["source"]!["id"])!;
@@ -102,7 +119,7 @@ internal static partial class ReviewBundles
                 string id = Str(anchor["id"])!;
                 bool sink = Str(anchor["kind"]) == "sink", covered = allUsed.Contains(id);
                 bool duplicate = covered || (sink && CoveredByPath(anchor, pathSinks[EvidencePath(anchor)])) || Superseded(anchor, local);
-                bool suppressed = duplicate || FixedOperand(anchor) || (Str(anchor["rule_id"]) == "csharp-cookie-httponly-flag" && CaptureText(anchor, "http_only") == "true");
+                bool suppressed = duplicate || FixedOperand(anchor) || FixedJavaScriptOperand(anchor) || (Str(anchor["rule_id"]) == "csharp-cookie-httponly-flag" && CaptureText(anchor, "http_only") == "true");
                 bool standalone = !duplicate && !suppressed;
                 bool selected = pathOwned.Contains(id) || standalone && sink && source;
                 bool onlyInventory = OnlyInventory(anchor, selected || pathSinks[EvidencePath(anchor)].Any(c => Str(c["sink"]!["id"]) == id), connected.Contains(id), Source);
@@ -113,7 +130,8 @@ internal static partial class ReviewBundles
                 else if (covered) disposition = "safely_suppressed";
                 else if (duplicate) disposition = "duplicate_superseded";
                 else if (suppressed) disposition = "safely_suppressed";
-                else if (Words(anchor, "tags").Contains("review-admission:source-sink-required")) disposition = "inventory_only";
+                else if (Words(anchor, "tags").Contains("review-admission:source-sink-required") || sink &&
+                    Str(anchor["capability"]) is ("filesystem_read" or "filesystem_write") && JavaScriptAnalysis.Supports(files[EvidencePath(anchor)].Language)) disposition = "inventory_only";
                 else { disposition = "observation_admitted"; remaining.Add((anchor, sink ? source ? 0 : 2 : 1)); }
                 if (job != null && standalone && !onlyInventory)
                 {

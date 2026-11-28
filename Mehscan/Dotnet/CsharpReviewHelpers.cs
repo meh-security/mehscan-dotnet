@@ -7,7 +7,7 @@ namespace Mehscan;
 
 internal static partial class ReviewBundles
 {
-    private sealed partial class CsharpReviewNames
+    private sealed partial class ReviewNameIndex
     {
         private sealed record FileIndex(string Path, SourceText Source, string Text, string[] Lines);
         private sealed record Definition(FileIndex File, string Name, int Line, int End);
@@ -18,10 +18,14 @@ internal static partial class ReviewBundles
         private static readonly string[] RouteCalls = [".get(", ".post(", ".put(", ".patch(", ".delete(", ".use(", "mapget(", "mappost(", "mapput(", "mapdelete(", "addroute(", "route("];
         private readonly Dictionary<(string File, string Name), (string? Static, string? Instance)> receivers = [];
 
-        internal CsharpReviewNames(ReviewJobInputs input)
+        private readonly JavaScriptImports? jsImports;
+        private readonly Dictionary<(string Path, string Symbol), HashSet<string>> jsDefinitions = [];
+
+        internal ReviewNameIndex(ReviewJobInputs input, bool javascript = false)
         {
             this.input = input;
-            foreach (var file in input.Files.Values.Where(f => f.Language == Language.Csharp).OrderBy(f => f.Relative, ChangedSnapshot.PathOrder))
+            if (javascript) jsImports = new(input.Files.Values);
+            foreach (var file in input.Files.Values.Where(f => javascript ? JavaScriptAnalysis.Supports(f.Language) : f.Language == Language.Csharp).OrderBy(f => f.Relative, ChangedSnapshot.PathOrder))
             {
                 if (IsReviewMaterial(file.Relative) || Repository.IsNonproduction(file.Relative)) continue;
                 SourceText source;
@@ -48,30 +52,13 @@ internal static partial class ReviewBundles
                             routes.Add((doc, i));
                         }
                     }
-                    if (WriterCalls.Any(marker => line.Contains(marker, StringComparison.OrdinalIgnoreCase)))
+                    if (!javascript && WriterCalls.Any(marker => line.Contains(marker, StringComparison.OrdinalIgnoreCase)))
                         writerLines.Add((doc, i));
                     if (Declaration(line) is not { } declared || !DeclaredHere(line, declared)) continue;
                     if (!definitions.TryGetValue(declared, out var entries)) definitions[declared] = entries = [];
                     entries.Add(new(doc, declared, i, DefinitionEnd(doc.Lines, i, 64)));
                 }
             }
-        }
-
-        private static int DefinitionEnd(string[] lines, int start, int max)
-        {
-            int depth = 0, last = Math.Min(lines.Length - 1, start + max - 1);
-            bool opened = false;
-            for (int i = start; i <= last; i++)
-            {
-                foreach (char c in lines[i])
-                {
-                    if (c is '{' or '[' or '(') { depth++; opened = true; }
-                    else if (opened && c is '}' or ']' or ')') depth--;
-                }
-                if (depth <= 0 && i + 1 < lines.Length && lines[i + 1].TrimStart().StartsWith('{')) continue;
-                if (!opened || depth <= 0) return i;
-            }
-            return last;
         }
 
         private static (string? Static, string? Instance) ReceiverTypes(FileIndex file, string name)
@@ -101,11 +88,32 @@ internal static partial class ReviewBundles
             }
             return (qualifier, types.Count == 1 ? types.Single() : null);
         }
+        private static bool IsJsImport(string line)
+        {
+            string s = line.TrimStart();
+            return s.StartsWith("import ") || s.StartsWith("export ") && s.Contains(" from ") ||
+                s.StartsWith("require(") || line.Contains(" require(") || line.Contains("import(");
+        }
+
         private static string? Namespace(FileIndex f) => f.Lines.Select(s => s.Trim().TrimStart('\uFEFF')).FirstOrDefault(s => s.StartsWith("namespace ", StringComparison.Ordinal))?[10..].TrimEnd(' ', '{', ';');
         private bool Owns(FileIndex file, Definition d)
         {
             if (d.File == file) return true;
             var key = (file.Path, d.Name);
+            if (jsImports != null)
+            {
+                if (!jsDefinitions.TryGetValue(key, out var imported))
+                {
+                    imported = [];
+                    foreach (string line in file.Lines.Where(IsJsImport))
+                        if (Names().Matches(line).Any(m => m.Value == d.Name))
+                            foreach (string module in QuotedValues(line).Take(1))
+                                foreach (string candidate in jsImports.Candidates(file.Path, module))
+                                    imported.Add(JavaScriptDocument.ModuleKey(candidate));
+                    jsDefinitions[key] = imported;
+                }
+                return imported.Contains(JavaScriptDocument.ModuleKey(d.File.Path));
+            }
             if (!receivers.TryGetValue(key, out var type)) receivers.Add(key, type = ReceiverTypes(file, d.Name));
             string? ns = Namespace(d.File);
             if (type.Static != null && ns != null && (Namespace(file) == ns || file.Lines.Any(l => l.Trim().TrimStart('\uFEFF') == $"using {ns};")) &&
@@ -121,7 +129,7 @@ internal static partial class ReviewBundles
             if (docs.Length == 0) return false;
             var primary = new HashSet<string>();
             bool limited = HelperFacts(facts, evidence, steps, docs, path, primary);
-            return OriginFacts(facts, evidence, docs, path, primary) || limited;
+            return jsImports == null && OriginFacts(facts, evidence, docs, path, primary) || limited;
         }
 
         private bool HelperFacts(List<JsonObject> facts, JsonObject[] evidence, JsonObject[]? steps, FileIndex[] docs, bool path, HashSet<string> primary)
@@ -207,7 +215,7 @@ internal static partial class ReviewBundles
                     for (int i = 0; i < file.Lines.Length; i++)
                     {
                         string line = file.Lines[i];
-                        if (!line.TrimStart().StartsWith("using ", StringComparison.Ordinal) || !Names().Matches(line).Any(m => wanted.Contains(m.Value))) continue;
+                        if (!(jsImports == null ? line.TrimStart().StartsWith("using ", StringComparison.Ordinal) : IsJsImport(line)) || !Names().Matches(line).Any(m => wanted.Contains(m.Value))) continue;
                         if (imports == 4 || facts.Count - start == limit) { limited = true; return; }
                         var slice = file.Source.Slice(i + 1, i + 1, out _);
                         string module = "import";
@@ -228,7 +236,7 @@ internal static partial class ReviewBundles
                 {
                     if (!registrations.TryGetValue(name, out var matches) ||
                         !facts.Take(start).Any(f => Str(f["symbol"])!.Contains(name)) &&
-                        !(definitions.GetValueOrDefault(name)?.Any(d => docs.Contains(d.File) && d.File.Lines[d.Line].Contains("public ")) ?? false)) continue;
+                        !(definitions.GetValueOrDefault(name)?.Any(d => docs.Contains(d.File) && d.File.Lines[d.Line].Contains(jsImports == null ? "public " : "export ")) ?? false)) continue;
                     foreach (var (file, line) in matches)
                     {
                         if (registered == 2) { limited = true; return; }

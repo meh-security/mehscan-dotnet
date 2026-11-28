@@ -136,6 +136,7 @@ internal static partial class ReviewBundles
     private static bool OnlyInventory(JsonNode e, bool connected, bool hasFlow, Func<string, SourceText> load)
     {
         string? rule = Str(e["rule_id"]), cap = Str(e["capability"]);
+        if (rule?.EndsWith("-public-metrics-route-review", StringComparison.Ordinal) == true || rule?.EndsWith("-http-listener-deployment-review", StringComparison.Ordinal) == true) return true;
         if (Tagged(e,"review:source-flow-required") && !hasFlow || rule == "csharp-http-request-uri" ||
             cap == "database_query" && Words(e,"cwe_candidates").SequenceEqual(["CWE-89"]) && (Tagged(e,"query-closure:native-local-literal") || Tagged(e,"query-closure:pg-fixed-bound-object"))) return true;
         if (cap == "cookie_configuration")

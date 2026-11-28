@@ -23,7 +23,8 @@ internal static partial class ReviewBundles
         private readonly ILookup<string, JsonObject> secrets;
         private readonly Lazy<List<(string Scope, JsonObject Fact)>> frameworks;
         private readonly Lazy<RazorStoredModel> storedModel;
-        private readonly Lazy<CsharpReviewNames> csharpNames;
+        private readonly Lazy<ReviewNameIndex> csharpNames;
+        private readonly Lazy<ReviewNameIndex> javaScriptNames;
         private readonly Lazy<List<AuthMarker>> authorizations;
         private static readonly Lazy<JsonNode> Questions = new(() =>
         {
@@ -39,6 +40,7 @@ internal static partial class ReviewBundles
             authorizations = new(AuthorizationIndex);
             storedModel = new(() => new(input));
             csharpNames = new(() => new(input));
+            javaScriptNames = new(() => new(input, javascript: true));
             secrets = input.Evidence.Values.Where(e => V(e, "kind") == "secret").ToLookup(EvidencePath);
             groups = input.Evidence.Values.ToLookup(e => (EvidencePath(e), GroupSymbol(e)));
         }
@@ -165,6 +167,8 @@ internal static partial class ReviewBundles
                 if (sinkRule == "csharp-request-controlled-role-assignment")
                     facts.RemoveAll(f => V(f, "role") == "reference_use_context" || V(f, "role") == "helper_definition_context" && V(f, "symbol") != CaptureText(source, "type"));
             }
+            else if (JavaScriptAnalysis.Supports(input.Files[EvidencePath(sink)].Language))
+                auxiliary |= javaScriptNames.Value.Enrich(facts, [source, sink], steps);
             auxiliary |= AddAuthorizations(facts, steps);
             var established = new List<string> { $"The deterministic engine admitted a bounded relationship from source rule {sourceRule} to sink rule {sinkRule}.",
                 $"The source is at {EvidencePath(c["source"]!)}:{Start(c["source"]!)} and the sink is at {EvidencePath(c["sink"]!)}:{Start(c["sink"]!)}.", $"The bounded path state is {DebugLabel(V(c, "state"))}." };
@@ -193,6 +197,8 @@ internal static partial class ReviewBundles
                     .ThenBy(f => Num(f["location"]!["start"]!["byte_offset"])).ThenBy(f => Str(f["symbol"]), StringComparer.Ordinal).DistinctBy(f => (V(f, "role"), WireJson(f["location"]!), V(f, "symbol"), V(f, "excerpt")))),
                 ["open_questions"] = ScanReport.Strings(questions), ["truncation"] = ExcerptTruncation(cut, auxiliary) };
             if (input.Files[path].Language is {} language) result["language"] = language.ToString().ToLowerInvariant();
+            else if (System.IO.Path.GetExtension(path).Equals(".ejs", StringComparison.OrdinalIgnoreCase) &&
+                Str(anchor["rule_id"])?.StartsWith("javascript-", StringComparison.Ordinal) == true) result["language"] = "javascript";
             return result;
         }
 

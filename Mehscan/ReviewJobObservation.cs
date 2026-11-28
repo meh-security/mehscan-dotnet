@@ -17,6 +17,7 @@ internal static partial class ReviewBundles
                 "mehscan bounded observation-review source 1", ref cut) };
             bool auxiliary = AddFrameworks(facts, [path]);
             auxiliary |= input.Files[path].Language == AstGrep.Language.Csharp && csharpNames.Value.Enrich(facts, items, null);
+            if (JavaScriptAnalysis.Supports(input.Files[path].Language)) auxiliary |= javaScriptNames.Value.Enrich(facts, items, null);
             if (V(anchor, "rule_id") == "csharp-razor-html-raw-output" && anchor["captures"]?["html"] != null)
                 auxiliary |= storedModel.Value.AddFacts(anchor, System.Text.Encoding.UTF8.GetString(sources[path].Bytes), facts);
             auxiliary |= items.Length > 100;
@@ -26,7 +27,7 @@ internal static partial class ReviewBundles
             var origin = DecisionOrigin(anchor, items);
             input.Profile?.Finish("observation_origin");
             var invariant = items.Select(OperationInvariant).FirstOrDefault(v => v != null);
-            string title = Str(invariant?["title"]) ?? Str(origin?.Policy["title"]) ??
+            string title = Str(invariant?["title"]) ?? origin?.Title ??
                 $"Review non-path {string.Join("/", Sorted(Words(anchor, "cwe_candidates")))} observation for {Capability(anchor).ToLowerInvariant()}";
             string question = Str(invariant?["security_question"]) ?? Str(origin?.Policy["security_question"]) ??
                 (V(anchor, "capability") == "resource_access" && Words(anchor, "cwe_candidates").Contains("CWE-639") ?
@@ -135,6 +136,8 @@ internal static partial class ReviewBundles
                 _ when Words(e, "cwe_candidates").Contains("CWE-862") && Words(e, "tags").Any(t => t is "allow-anonymous" or "needs-verification" or "verify-public-intent-and-operation-authorization" or "verify-field-authority") => "Authorization",
                 "review-invariant:credential-lifecycle" => "CredentialLifecycle",
                 _ when Tagged(e, "mass-assignment") && Words(e, "cwe_candidates").Contains("CWE-915") => "ObjectBinding",
+                _ when Words(e, "cwe_candidates").Contains("CWE-352") && Tagged(e, "csrf") => "RequestIntegrity",
+                _ when Tagged(e, "rejection-response-falls-through") || Tagged(e, "mismatch-not-rejected") => "FailOpen",
                 _ => null
             };
             return family == null ? null : Questions.Value["invariants"]?[family];

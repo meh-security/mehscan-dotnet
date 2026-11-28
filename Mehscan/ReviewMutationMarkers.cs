@@ -20,7 +20,7 @@ internal static partial class ReviewBundles
         var policy = Str(scope?["result_policy"]);
         var changed = Objects(scope?["changed_files"]).ToDictionary(e => Str(e["path"])!);
         var included = Objects(scope?["included_files"]).Select(e => Str(e["path"])!).ToHashSet(StringComparer.Ordinal);
-        foreach (var file in files.Where(f => f.Language == Language.Csharp).OrderBy(f => f.Relative, order))
+        foreach (var file in files.Where(f => f.Language == Language.Csharp || JavaScriptAnalysis.Supports(f.Language)).OrderBy(f => f.Relative, order))
         {
             if ((!material && IsReviewMaterial(file.Relative)) || new FileInfo(file.FullPath).Length > 512 * 1024 ||
                 (policy is "changed_files" or "impact_scope" && !included.Contains(file.Relative)) ||
@@ -69,6 +69,7 @@ internal static partial class ReviewBundles
         var results = new SortedDictionary<int, JsonObject>();
         SourceText source;
         try { source = new(file); } catch (InvalidDataException) { return []; }
+        if (JavaScriptAnalysis.Supports(file.Language)) return JavaScriptMutationMarkers(file, source, known);
         string text = Encoding.UTF8.GetString(source.Bytes);
         if (!MutationAttributes.Any(a => text.Contains(a, StringComparison.Ordinal))) return [];
         var starts = new List<int> { 0 };
@@ -119,31 +120,59 @@ internal static partial class ReviewBundles
                 if (MutationEffect(Lines(first, end)) == null) continue;
                 string excerpt = Lines(first, last);
                 if (MutationEffect(excerpt) is not {} effect) continue;
-                var handlers = excerpt.Split('(').Take(64).Select(s => MarkerToken().Match(s.TrimEnd()).Value)
-                    .Where(s => s.Length is >= 3 and <= 96 && !char.IsAsciiLetterUpper(s[0]) && s != symbol && MutationVerbs.Any(v => s.Contains(v, StringComparison.OrdinalIgnoreCase)))
-                    .Where(s => !GenericMutation(s.ToLowerInvariant())).Distinct().Order(ChangedSnapshot.PathOrder).Take(6).ToArray();
-                string operation = (symbol + " " + string.Join(' ', handlers)).ToLowerInvariant();
-                bool credentials = new[] { "password", "passwd", "passcode", "credential", "mfa", "totp", "authenticator", "recoverycode", "recovery_code", "apikey", "api_key" }.Any(operation.Contains);
-                bool recovery = operation.Contains("reset") || operation.Contains("recover") || excerpt.Contains("forgot password", StringComparison.OrdinalIgnoreCase);
-                string[] cwes = credentials ? [recovery ? "CWE-640" : "CWE-620"] : ["CWE-862", "CWE-639"];
-                int lo = starts[first], hi = End(last);
-                if (known.Any(e => Str(e["kind"]) is "sink" or "sensitive_operation" or "security_configuration" && !Words(e,"tags").Contains("review:source-flow-required") &&
-                    Num(e["location"]!["start"]!["byte_offset"]) < (ulong)hi && Num(e["location"]!["end"]!["byte_offset"]) > (ulong)lo && Words(e,"cwe_candidates").Intersect(cwes).Any())) continue;
-                var location = JsonSerializer.SerializeToNode(source.Locate(lo,hi), OutputContext.Default.Location)!;
-                JsonObject Capture(string value) => new() { ["text"] = value, ["location"] = location.DeepClone() };
-                var captures = new JsonObject { ["effect"] = Capture(effect), ["operation"] = Capture(symbol) };
-                for (int i = 0; i < handlers.Length; i++) captures["related_handler_" + (i + 1)] = Capture(handlers[i]);
-                string rule = credentials ? "framework-credential-lifecycle-review-marker" : "framework-authorization-review-marker";
-                results[first] = new() { ["id"] = EvidenceId.Hash("ev-", $"{file.Relative}\0{rule}\0{lo}\0{hi}"), ["rule_id"] = rule,
-                    ["kind"] = "sensitive_operation", ["capability"] = credentials ? "authentication" : "authorization", ["location"] = location,
-                    ["enclosing_symbol"] = symbol, ["captures"] = captures, ["cwe_candidates"] = ScanReport.Strings(cwes),
-                    ["tags"] = ScanReport.Strings(credentials ? ["review-admission-marker", "review-invariant:credential-lifecycle", "credential-lifecycle-review-marker", "server-trust-state-change", "verify-subject-proof-and-transition"] :
-                        ["review-admission-marker", "review-invariant:action-resource-authorization", "authorization-review-marker", "server-mutation", "verify-action-resource-policy"]),
-                    ["confidence"] = "medium", ["provenance"] = new JsonObject { ["resolution"] = "textual", ["engine"] = "bounded server mutation classifier", ["rule_version"] = 1 },
-                    ["context"] = new JsonObject { ["comment"] = false } };
+                var handlers = MutationHandlers(excerpt, symbol);
+                if (MutationEvidence(file, source, known, starts[first], End(last), excerpt, symbol, effect, handlers) is {} fact)
+                    results[first] = fact;
             }
         }
         return [.. results.Values];
+    }
+
+    private static string[] MutationHandlers(string excerpt, string symbol)
+    {
+        return excerpt.Split('(').Take(64).Select(s => MarkerToken().Match(s.TrimEnd()).Value)
+                    .Where(s => s.Length is >= 3 and <= 96 && !char.IsAsciiLetterUpper(s[0]) && s != symbol && MutationVerbs.Any(v => s.Contains(v, StringComparison.OrdinalIgnoreCase)))
+                    .Where(s => !GenericMutation(s.ToLowerInvariant())).Distinct().Order(ChangedSnapshot.PathOrder).Take(6).ToArray();
+    }
+
+    private static JsonObject? MutationEvidence(SourceFile file, SourceText source, IEnumerable<JsonObject> known,
+        int lo, int hi, string excerpt, string symbol, string effect, string[] handlers)
+    {
+        string operation = (symbol + " " + string.Join(' ', handlers)).ToLowerInvariant();
+        bool credentials = new[] { "password", "passwd", "passcode", "credential", "mfa", "totp", "authenticator", "recoverycode", "recovery_code", "apikey", "api_key" }.Any(operation.Contains);
+        bool recovery = operation.Contains("reset") || operation.Contains("recover") || excerpt.Contains("forgot password", StringComparison.OrdinalIgnoreCase);
+        string[] cwes = credentials ? [recovery ? "CWE-640" : "CWE-620"] : ["CWE-862", "CWE-639"];
+        if (known.Any(e => Str(e["kind"]) is "sink" or "sensitive_operation" or "security_configuration" && !Words(e,"tags").Contains("review:source-flow-required") &&
+            Num(e["location"]!["start"]!["byte_offset"]) < (ulong)hi && Num(e["location"]!["end"]!["byte_offset"]) > (ulong)lo && Words(e,"cwe_candidates").Intersect(cwes).Any())) return null;
+        var location = JsonSerializer.SerializeToNode(source.Locate(lo,hi), OutputContext.Default.Location)!;
+        JsonObject Capture(string value) => new() { ["text"] = value, ["location"] = location.DeepClone() };
+        var captures = new JsonObject { ["effect"] = Capture(effect), ["operation"] = Capture(symbol) };
+        for (int i = 0; i < handlers.Length; i++) captures["related_handler_" + (i + 1)] = Capture(handlers[i]);
+        string rule = credentials ? "framework-credential-lifecycle-review-marker" : "framework-authorization-review-marker";
+        return new() { ["id"] = EvidenceId.Hash("ev-", $"{file.Relative}\0{rule}\0{lo}\0{hi}"), ["rule_id"] = rule,
+            ["kind"] = "sensitive_operation", ["capability"] = credentials ? "authentication" : "authorization", ["location"] = location,
+            ["enclosing_symbol"] = symbol, ["captures"] = captures, ["cwe_candidates"] = ScanReport.Strings(cwes),
+            ["tags"] = ScanReport.Strings(credentials ? ["review-admission-marker", "review-invariant:credential-lifecycle", "credential-lifecycle-review-marker", "server-trust-state-change", "verify-subject-proof-and-transition"] :
+                ["review-admission-marker", "review-invariant:action-resource-authorization", "authorization-review-marker", "server-mutation", "verify-action-resource-policy"]),
+            ["confidence"] = "medium", ["provenance"] = new JsonObject { ["resolution"] = "textual", ["engine"] = "bounded server mutation classifier", ["rule_version"] = 1 },
+            ["context"] = new JsonObject { ["comment"] = false } };
+    }
+
+    private static int DefinitionEnd(string[] lines, int start, int max)
+    {
+        int depth = 0, last = Math.Min(lines.Length - 1, start + max - 1);
+        bool opened = false;
+        for (int i = start; i <= last; i++)
+        {
+            foreach (char c in lines[i])
+            {
+                if (c is '{' or '[' or '(') { depth++; opened = true; }
+                else if (opened && c is '}' or ']' or ')') depth--;
+            }
+            if (depth <= 0 && i + 1 < lines.Length && lines[i + 1].TrimStart().StartsWith('{')) continue;
+            if (!opened || depth <= 0) return i;
+        }
+        return last;
     }
 
     private static bool Bootstrap(string name) => name.ToLowerInvariant().Replace("_","").Replace("-","").Replace("$","") is

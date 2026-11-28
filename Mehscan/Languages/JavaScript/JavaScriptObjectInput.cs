@@ -97,11 +97,7 @@ internal sealed partial class JavaScriptDocument
                 current = RuntimeOperand(b.Value);
                 if (Kind(current) == "call_expression")
                 {
-                    int callee = Callee(current);
-                    string name = Text(callee);
-                    if (Kind(callee) != "identifier" || Lookup(name, callee) != null ||
-                        writes.GetValueOrDefault(name, []).Any(w => w < callee) ||
-                        name is not ("Number" or "parseInt" or "parseFloat" or "String")) break;
+                    if (BuiltinScalarConversion(current) is not {} name) break;
                     // A number cannot supply query syntax. A string can still supply text to an interpolated predicate.
                     scalar |= name != "String" || !interpolation;
                     current = RuntimeOperand(Children(Field(current, "arguments")).FirstOrDefault(-1));
@@ -112,6 +108,15 @@ internal sealed partial class JavaScriptDocument
             }
         }
         return null;
+    }
+
+    private string? BuiltinScalarConversion(int call)
+    {
+        int callee = Callee(call);
+        if (Kind(callee) != "identifier") return null;
+        string name = Text(callee);
+        return name is ("Number" or "parseInt" or "parseFloat" or "String") && Lookup(name, callee) == null &&
+            !writes.GetValueOrDefault(name, []).Any(w => w < callee) ? name : null;
     }
 
     private bool RejectsObjectKey(int sink, int use, int origin, bool prototype)
@@ -174,8 +179,14 @@ internal sealed partial class JavaScriptDocument
             if ((method is "find" or "findOne" or "update" or "remove" or "delete") && Kind(first) == "object" &&
                 (Text(receiver).EndsWith("collection", StringComparison.OrdinalIgnoreCase) || Text(receiver).Contains(".collection(")))
             {
-                bool where = Children(first).Any(p => Text(Field(p, "key")).Trim('"', '\'') == "$where");
-                if (where && mongoDriver || ObjectRequest(first, where) is not {} input || input.Scalar ||
+                int selector = Children(first).LastOrDefault(p => Text(Field(p, "key")).Trim('"', '\'') == "$where", -1);
+                bool where = selector >= 0;
+                if (ObjectRequest(first, where) is not {} input)
+                {
+                    if (where) CollectConditionalNoSqlReview(n, Field(selector, "value"));
+                    continue;
+                }
+                if (where && mongoDriver || input.Scalar ||
                     !where && Member(input.Origin).Contains(".params.") || RejectsObjectKey(n, input.Use, input.Origin, false)) continue;
                 ObjectPair(input.Use, input.Origin, n, "nosql-request-value", "nosql-query-selector", "nosql_query", "CWE-943",
                     ["nosql", "query-selector", "operation:" + method, where ? "javascript-predicate" : "operator-capable-value"]);

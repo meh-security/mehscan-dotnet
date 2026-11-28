@@ -186,7 +186,10 @@ internal static partial class ReviewBundles
                 Pick(fact, "kind", "value", "location", "role") : Pick(fact, "kind", "value"));
         }
         if (operands.Count > 0) entry["operand_facts"] = MapObjects(operands);
-        if (MediumImpactHint(anchor) is {} hint) entry["value_hint"] = hint;
+        if (Tagged(anchor, JavaScriptDocument.ConditionalNoSqlResearchTag))
+            entry["value_hint"] = new JsonObject { ["reason"] = "conditional_nosql_operand_research", ["target"] = EvidencePath(anchor),
+                ["assumption"] = "Comprehensive follow-up needs to verify the values returned by each reachable branch and how the database API interprets the predicate." };
+        else if (MediumImpactHint(anchor) is {} hint) entry["value_hint"] = hint;
         else if (strength == "sink" && Str(anchor["rule_id"]) == "csharp-filesystem-read" &&
             Str(anchor["symbol_resolution"]?["canonical"]) is "System.IO.Directory.GetFiles" or "System.IO.Directory.GetDirectories" or "System.IO.Directory.EnumerateFiles")
             entry["value_hint"] = new JsonObject { ["reason"] = "recursive_filesystem_root_research", ["target"] = EvidencePath(anchor),

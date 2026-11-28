@@ -10,11 +10,15 @@ internal static partial class ReviewBundles
         {
             string path = EvidencePath(anchor), symbol = GroupSymbol(anchor), kind = V(anchor, "kind");
             bool marker = Tagged(anchor, "review-admission-marker");
+            bool conditionalNoSql = Tagged(anchor, JavaScriptDocument.ConditionalNoSqlResearchTag);
             var items = marker ? [anchor] : groups[(path, symbol)].Where(e => e == anchor || LocalContext(anchor, e))
                 .OrderBy(e => Num(e["location"]!["start"]!["byte_offset"])).ThenBy(e => V(e, "rule_id"), ChangedSnapshot.PathOrder).ToArray();
             bool cut = false;
             var facts = new List<JsonObject> { SourceFact("source_context", symbol, anchor["location"]!, items.Min(Start), items.Max(End), null,
                 "mehscan bounded observation-review source 1", ref cut, anchor) };
+            if (conditionalNoSql && anchor["captures"]?["conditional_value"] is {} conditionalValue)
+                facts.Add(SourceFact("nosql_conditional_value_context", symbol, conditionalValue["location"]!, Start(conditionalValue), End(conditionalValue),
+                    null, "mehscan bounded observation-review source 1", ref cut));
             if (V(anchor, "capability") == "authorization" && items.Any(e => Tagged(e, "generated-crud")))
                 facts.Add(SourceFact("generated_route_registration_context", symbol, anchor["location"]!, items.Min(Start) - 192, items.Max(End) + 12,
                     null, "bounded generated route and preceding registration scope 1", ref cut, margin: 0));
@@ -30,10 +34,12 @@ internal static partial class ReviewBundles
                 auxiliary |= javaScriptNames.Value.ExactCallerOrigins(facts, path, symbol, (int)Num(anchor["location"]!["start"]!["byte_offset"])!, origin.Operand);
             input.Profile?.Finish("observation_origin");
             var invariant = items.Select(OperationInvariant).FirstOrDefault(v => v != null);
+            const string conditionalQuestion = "What does each reachable branch return, and how does the database API interpret the composed predicate?";
             string title = Str(invariant?["title"]) ?? origin?.Title ??
-                $"Review non-path {string.Join("/", Sorted(Words(anchor, "cwe_candidates")))} observation for {Capability(anchor).ToLowerInvariant()}";
+                (conditionalNoSql ? "Review a conditional NoSQL predicate operand" :
+                    $"Review non-path {string.Join("/", Sorted(Words(anchor, "cwe_candidates")))} observation for {Capability(anchor).ToLowerInvariant()}");
             string question = Str(invariant?["security_question"]) ?? Str(origin?.Policy["security_question"]) ??
-                (V(anchor, "capability") == "resource_access" && Words(anchor, "cwe_candidates").Contains("CWE-639") ?
+                (conditionalNoSql ? conditionalQuestion : V(anchor, "capability") == "resource_access" && Words(anchor, "cwe_candidates").Contains("CWE-639") ?
                 "Does this resource selection allow a protected read, disclosure or action beyond the caller's intended authority? Establish the actual effect and applicable policy; a selected key or observable response difference alone is not a bypass." :
                 $"Does the supplied context establish a concrete weakness involving {string.Join(", ", Sorted(items.Select(Capability)))}, rather than only the observed syntax or API boundary?");
             var semantics = new List<string> { "This is a bounded observation neighborhood, not a deterministic source-to-sink relationship or vulnerability verdict." };
@@ -90,7 +96,8 @@ internal static partial class ReviewBundles
                 CaptureText(anchor, "next_state") is {} next && CaptureText(anchor, "state_resource") is {} resource)
                 established.Add($"The bounded {(rule.StartsWith("csharp-", StringComparison.Ordinal) ? "ASP.NET Core" : "Next.js")} classifier established that request field `{field}` supplies next-state expression `{next}` to the state-changing operation for resource `{resource}` at {path}:{Start(anchor)}. This establishes the exact operation relationship; it does not prove which current-to-next transitions policy allows.");
             var open = new List<string>(); var missing = new List<string>();
-            if (kind == "sink" && V(anchor, "capability") == "outbound_network_request" && Str(anchor["context"]?["runtime_environment"]) == "browser")
+            if (conditionalNoSql) { open.Add(conditionalQuestion); missing.Add(conditionalQuestion); }
+            else if (kind == "sink" && V(anchor, "capability") == "outbound_network_request" && Str(anchor["context"]?["runtime_environment"]) == "browser")
             {
                 const string check = "This request executes in browser-only code. Can attacker-controlled input redirect it to an unintended origin, leak credentials or data, or bypass an intended client trust boundary? Do not classify it as server-side SSRF unless separate evidence shows server execution.";
                 open.Add(check);
@@ -131,7 +138,7 @@ internal static partial class ReviewBundles
                 }
                 else open.Add("What is the effective runtime or deployed control value at the authoritative layer?");
             }
-            if (kind == "sensitive_operation") open.Add("Does the observed sensitive operation establish a concrete weakness in this context?");
+            if (kind == "sensitive_operation" && !conditionalNoSql) open.Add("Does the observed sensitive operation establish a concrete weakness in this context?");
             bool HasHelper(string name) => facts.Any(f => Str(f["symbol"]) == name &&
                 Str(f["role"]) is "helper_definition_context" or "captured_definition_context" or "imported_member_definition_context");
             if (Tagged(anchor, "review-invariant:authoritative-value-binding") && CaptureText(anchor, "authority_helper") is {} authority && !HasHelper(authority))

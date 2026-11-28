@@ -50,7 +50,7 @@ internal static partial class ReviewBundles
 
             Require(Str(cmd["continuation_policy"]) == "comprehensive" && Str(plan["policy"]) == "value" && prior.Binding["impact_scope"] == null,
                 "Comprehensive continuation requires a full-repository Value plan");
-            var runtime = Object(plan, "runtime");
+            var runtime = plan["runtime"] as JsonObject ?? throw new InvalidDataException("Comprehensive continuation requires a runtime-bound Value plan");
             if (Num(cmd["routed_source_generation"]) is {} routed)
             {
                 var source = stream.Attempts.FirstOrDefault(a => a.Generation == routed);

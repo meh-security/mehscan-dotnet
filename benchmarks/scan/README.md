@@ -32,7 +32,29 @@ The framework-dependent executable used .NET runtime 11.0.0 and the Release apph
 
 To repeat the JIT comparison, build the pinned checkout with `dotnet build Mehscan -c Release`. Pass `Mehscan/bin/Release/net11.0/mehscan` as the harness’s `--dotnet` argument and use a separate output directory.
 
-## Workloads
+## eShop Blazor storefront
+
+This follow-up used the .NET sources and JSON configuration from Microsoft’s eShop WebApp. Its 26 C# files, 18 Razor files, one project file and three JSON files total 88,900 bytes. Rust v0.19.0 and the .NET port returned identical full scan reports with 14 evidence records at both worker counts. A separate check on the entire WebApp directory returned the same evidence. Coverage differed for nine JavaScript files, which the port marks as ignored. [eShop source](https://github.com/dotnet/eShop/tree/3c6e531a6063676ece317644f72172fb42a935b3/src/WebApp)
+
+| .NET build | Workers | Rust median | .NET median | Rust peak RSS | .NET peak RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Native AOT | 1 | 213.8 ms | 111.6 ms | 31.1 MiB | 53.0 MiB |
+| Native AOT | 4 | 110.9 ms | 97.4 ms | 31.9 MiB | 53.6 MiB |
+| Framework-dependent Release | 1 | 200.1 ms | 698.5 ms | 31.0 MiB | 83.7 MiB |
+| Framework-dependent Release | 4 | 104.7 ms | 586.1 ms | 31.7 MiB | 84.2 MiB |
+
+Each .NET build was timed against Rust in its own set of ten alternating pairs on CPUs 0–3 with warm filesystem caches. Peak RSS is the median of the process peaks. Both .NET executables came from commit `830ba24709fb4595716dae391445d40bd9c018e5`. The Native AOT executable SHA-256 was `65d8ce7beddd344582816bd2b8ad5275d40b900cf46289a323018553c7b1a0ef`. The framework-dependent scanner assembly SHA-256 was `b206d93ae3dbe71c3e0bc495e165f7e1a1a8df62772455ba75880405650929de`. [Raw measurements](eshop-samples.csv)
+
+To reproduce the workload, run the following from the benchmark directory, then pass the new `eshop-inputs` directory to `compare.py --inputs`.
+
+```sh
+git clone https://github.com/dotnet/eShop.git eshop-source
+mkdir -p eshop-inputs/eShop-WebApp
+git -C eshop-source archive 3c6e531a6063676ece317644f72172fb42a935b3:src/WebApp \
+  -- '*.cs' '*.razor' '*.csproj' '*.json' | tar -x -C eshop-inputs/eShop-WebApp
+```
+
+## Original workloads
 
 | Input | Contents | Total input bytes | Evidence | Paths |
 | --- | --- | ---: | ---: | ---: |

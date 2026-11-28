@@ -3,6 +3,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Grammars/Generated/*.tables.gz" LogicalName="grammar/%(Filename)%(Extension)" />
+    <ProjectReference Include="../TreeSitter.Managed/TreeSitter.Managed.csproj" />
     <PackageReference Include="YamlDotNet" Version="18.1.0" />
     <EmbeddedResource Include="Outlines/*.yml" LogicalName="outline/%(Filename).yml" />
   </ItemGroup>

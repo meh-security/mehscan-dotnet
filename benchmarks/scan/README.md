@@ -2,6 +2,16 @@
 
 The Linux x64 tests compared Rust v0.19.0 with two .NET 11 builds, Native AOT and framework-dependent Release. Every workload and worker count produced equal parsed JSON across implementations, including coverage, evidence and security paths.
 
+## Managed tree-sitter for C#
+
+The three executables scanned identical inputs with four workers on Linux x64. Each cell gives median wall time and peak RSS across six fresh processes with a warm filesystem cache. Run order rotated across the three engines. Both .NET 11 builds used Native AOT. The native-parser baseline is commit `63e5e99`, the parent of the managed parser change. All three engines produced equal JSON reports on each input. [Raw samples](managed-tree-sitter-samples.csv)
+
+| Input | Rust v0.19.0 | .NET with native parser | .NET with managed parser |
+| --- | ---: | ---: | ---: |
+| Small Razor project | 36.1 ms / 28.2 MiB | 76.0 ms / 46.7 MiB | 81.6 ms / 51.2 MiB |
+| eShop Blazor storefront | 105.2 ms / 30.7 MiB | 89.7 ms / 53.8 MiB | 101.2 ms / 58.1 MiB |
+| Combined .NET fixtures | 470.4 ms / 50.3 MiB | 159.5 ms / 69.7 MiB | 185.6 ms / 94.2 MiB |
+
 ## Native AOT results
 
 Each cell reports the median of ten fresh CLI processes with warm filesystem caches. Times include process startup, source discovery, analysis and JSON serialization. Peak RSS is per process.

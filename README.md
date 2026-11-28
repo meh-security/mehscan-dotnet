@@ -1,10 +1,10 @@
 # Mehscan for .NET 11
 
-Mehscan's C# CLI runs structural queries, declarative rule scans, and evidence scans for C#, Razor, Blazor, Web Forms, Ruby, C and C++. Each scan supports Git changes or a file list. The ast-grep matcher is managed C#. Tree-sitter and its generated grammars are C. The migration plan tracks the remaining work through release cutover. [Migration plan](MIGRATION.md)
+Mehscan's C# CLI runs structural queries, declarative rule scans, and evidence scans for C#, Razor, Blazor, Web Forms, Ruby, C and C++. Each scan supports Git changes or a file list. The ast-grep matcher is managed C#. C# parsing uses a managed tree-sitter runtime, generated C# grammar and C# external scanner. The other language modes use native tree-sitter. The migration plan tracks the remaining work through release cutover. [Migration plan](MIGRATION.md)
 
 ## Build and run
 
-Install the .NET 11 SDK, CMake 3.20 or newer, and a host C toolchain. The first build restores managed packages from NuGet. CMake verifies and extracts the checked-in C source archives and builds them alongside the Go grammar. Maintainers can run `python3 native/vendor/refresh.py` to regenerate the archives. It downloads individual C files and headers from the upstream commits in `native/vendor/packages.lock` and verifies each file before packaging it.
+Install the .NET 11 SDK, CMake 3.20 or newer, and a host C toolchain. The first build restores managed packages from NuGet. CMake verifies and builds the native grammars alongside the Go grammar. The C# runtime, lexer and parser tables are checked in and build with the .NET SDK. Maintainers can run `python3 native/vendor/refresh.py` to regenerate the archives. It downloads individual C files and headers from the upstream commits in `native/vendor/packages.lock` and verifies each file before packaging it.
 
 From the repository root, run
 

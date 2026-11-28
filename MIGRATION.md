@@ -1,6 +1,8 @@
 # Migration to C# on .NET 11
 
-The goal is to build, scan, resume existing reviews, and publish reports using the C# CLI and managed ast-grep matcher. The build uses the .NET SDK, CMake, and a C compiler. Tree-sitter supplies the C parser runtime and grammars for the supported input languages.
+The goal is to build, scan, resume existing reviews, and publish reports using the C# CLI and managed ast-grep matcher. The build uses the .NET SDK, CMake, and a C compiler. C# parsing runs on TreeSitter.Managed with the pinned tree-sitter-c-sharp 0.23.5 grammar and a managed external scanner. Other input languages use the native tree-sitter runtime.
+
+The managed runtime under `TreeSitter.Managed/` comes from upstream revision `d34a61e763ffafa550a699750001f70d1dc9b261`. Its error costs, recovery ordering and missing-token states follow tree-sitter 0.26.12 to preserve scan behavior on incomplete files. The C# grammar lexer and compressed tables can be regenerated with `TreeSitter.Managed.Generator` 1.0.0 (`ts2cs`) on the PATH and `python3 AstGrep/Grammars/generate.py`. The external scanner in `AstGrep/Grammars/CSharpScanner.cs` implements the same grammar revision’s interpolation and raw-string tokens.
 
 Use v0.19.0 as the compatibility baseline. Run its released executable separately when comparing outputs. Consumers build and run from this repository alone. Language analysis runs in the scanner. Experimental compiler backends, SDK-driven Razor generation, and interchange of backend snapshots are outside the port’s scope. The original test suite stays in the reference repository during this phase. [Reference source](https://github.com/meh-security/mehscan/tree/v0.19.0)
 

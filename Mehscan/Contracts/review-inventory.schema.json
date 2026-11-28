@@ -3,6 +3,27 @@
   "$comment": "Built-in scan and source-review inventory cache for mehscan v0.19.0.",
   "$ref": "#/$defs/ReviewInventory",
   "$defs": {
+    "Admission": {
+      "type": "object",
+      "properties": {
+        "plan": {"$ref": "#/$defs/Plan"},
+        "inspected": {"type": "array", "items": {"$ref": "#/$defs/SourceWindow"}},
+        "proposals": {"type": "array", "items": {"$ref": "#/$defs/Proposal"}},
+        "assessment_evidence": {"type": "array", "items": {"$ref": "#/$defs/SourceCitation"}, "default": []}
+      },
+      "required": ["plan", "inspected", "proposals"],
+      "additionalProperties": false
+    },
+    "Assignment": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string"},
+        "windows": {"type": "array", "items": {"$ref": "#/$defs/SourceWindow"}},
+        "review_ids": {"type": "array", "items": {"type": "string"}}
+      },
+      "required": ["id", "windows", "review_ids"],
+      "additionalProperties": false
+    },
     "Coverage": {
       "type": "object",
       "properties": {
@@ -45,6 +66,18 @@
       "required": ["level", "message"]
     },
     "DiagnosticLevel": {"enum": ["warning", "error"]},
+    "ExcludedSource": {
+      "type": "object",
+      "properties": {
+        "path": {"type": "string"},
+        "reason": {"type": "string"},
+        "review_ids": {"type": "array", "items": {"type": "string"}},
+        "source_sha256": {"type": "string"},
+        "line_count": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615}
+      },
+      "required": ["path", "reason", "review_ids", "source_sha256", "line_count"],
+      "additionalProperties": false
+    },
     "FileCoverage": {
       "type": "object",
       "properties": {
@@ -73,6 +106,22 @@
         "secret_scan_disabled": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615, "default": 0, "x-omit-default": true},
         "unsupported_source": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615, "default": 0, "x-omit-default": true}
       }
+    },
+    "Plan": {
+      "type": "object",
+      "properties": {
+        "schema_version": {"type": "string"},
+        "source_fingerprint": {"type": "string"},
+        "inventory_fingerprint": {"type": "string"},
+        "selected_review_ids": {"type": "array", "items": {"type": "string"}},
+        "include_supporting_source": {"type": "boolean", "default": false},
+        "excluded_sources": {"type": "array", "items": {"$ref": "#/$defs/ExcludedSource"}, "default": []},
+        "assignments": {"type": "array", "items": {"$ref": "#/$defs/Assignment"}},
+        "limitations": {"type": "array", "items": {"type": "string"}},
+        "plan_id": {"type": "string"}
+      },
+      "required": ["schema_version", "source_fingerprint", "inventory_fingerprint", "selected_review_ids", "assignments", "limitations", "plan_id"],
+      "additionalProperties": false
     },
     "ProducerCoverage": {
       "type": "object",

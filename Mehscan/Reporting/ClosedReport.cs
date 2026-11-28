@@ -13,7 +13,7 @@ internal static partial class ClosedReport
         for (int i = 0; i < args.Length; i += 2)
         {
             string key = args[i];
-            if (key is not ("--close-receipt" or "--format" or "--output" or "--project" or "--revision" or "--scope-label" or "--sarif-category" or "--sarif-run-id" or "--run" or "--responses" or "--source-root" or "--allow-partial" or "--reviewer" or "--include-dismissed"))
+            if (key is not ("--close-receipt" or "--project-run" or "--format" or "--output" or "--project" or "--revision" or "--scope-label" or "--sarif-category" or "--sarif-run-id" or "--run" or "--responses" or "--source-root" or "--allow-partial" or "--reviewer" or "--include-dismissed"))
                 throw new ArgumentException($"Unexpected report argument {key}");
             if (i + 1 == args.Length || args[i + 1].StartsWith('-') || !options.TryAdd(key, args[i + 1])) throw new ArgumentException($"Missing or repeated report argument {key}");
         }
@@ -24,14 +24,23 @@ internal static partial class ClosedReport
         JsonObject report;
         if (options.TryGetValue("--close-receipt", out var receipt))
         {
-            if (options.Keys.Any(key => key is "--run" or "--responses" or "--allow-partial" or "--source-root" or "--reviewer" or "--include-dismissed"))
+            if (options.Keys.Any(key => key is "--run" or "--project-run" or "--responses" or "--allow-partial" or "--source-root" or "--reviewer" or "--include-dismissed"))
                 throw new ArgumentException("Run options require --run DIR");
             report = ReadReceipt(receipt, format is "json" or "json-sarif");
         }
         else
         {
-            string directory = options.GetValueOrDefault("--run") ?? throw new ArgumentException("Expected --run DIR or --close-receipt FILE");
-            report = ReviewBundles.FindingReport(directory, options.GetValueOrDefault("--responses"), options.GetValueOrDefault("--source-root"),
+            string? sourceRoot = options.GetValueOrDefault("--source-root");
+            string? directory = options.GetValueOrDefault("--run");
+            if (options.TryGetValue("--project-run", out var projectRun))
+            {
+                if (sourceRoot != null || directory != null) throw new ArgumentException("--project-run supplies the source root and run directory");
+                var project = ProjectReceipt.Open(projectRun);
+                sourceRoot = project.SourceRoot;
+                directory = project.Run;
+            }
+            if (directory == null) throw new ArgumentException("Expected --run DIR, --project-run FILE or --close-receipt FILE");
+            report = ReviewBundles.FindingReport(directory, options.GetValueOrDefault("--responses"), sourceRoot,
                 BooleanOption("--allow-partial"), BooleanOption("--include-dismissed"), options.GetValueOrDefault("--reviewer"));
         }
         bool BooleanOption(string key) => options.GetValueOrDefault(key) switch
@@ -71,7 +80,7 @@ internal static partial class ClosedReport
         Program.WriteResult(value, OutputContext.Default.JsonObject, output);
     }
 
-    private static JsonObject ReadReceipt(string path, bool retainDecisions)
+    internal static (string Run, string Digest, ulong Generation) ReadCloseBinding(string path)
     {
         using var stream = File.OpenRead(path);
         using var doc = JsonDocument.Parse(stream, new JsonDocumentOptions { AllowDuplicateProperties = false });
@@ -96,6 +105,12 @@ internal static partial class ClosedReport
                     throw new InvalidDataException($"Invalid close receipt memory field {key}");
         }
         string digest = Field(admitted, "findings_sha256", JsonValueKind.String).GetString()!;
+        return (run, digest, Count(admitted, "generation"));
+    }
+
+    private static JsonObject ReadReceipt(string path, bool retainDecisions)
+    {
+        var (run, digest, _) = ReadCloseBinding(path);
         byte[] bytes = File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(run) ?? run, "findings.json"));
         if (!string.Equals(Convert.ToHexStringLower(SHA256.HashData(bytes)), digest, StringComparison.Ordinal))
             throw new InvalidDataException("Findings differ from the admitted report");

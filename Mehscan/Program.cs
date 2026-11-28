@@ -9,7 +9,7 @@ internal static class Program
     const string Help = """
         mehscan (.NET 11 port)
 
-        mehscan report --run DIR [--source-root ROOT] [--responses DIR] [--reviewer NAME] [--allow-partial true|false]
+        mehscan report (--run DIR [--source-root ROOT] | --project-run FILE) [--responses DIR] [--reviewer NAME] [--allow-partial true|false]
                        [--include-dismissed true|false] [--format json|sarif|markdown|json-sarif] [--output FILE]
         mehscan report --close-receipt FILE [--format json|sarif|markdown|json-sarif] [--output FILE]
                        [--scope-label TEXT] [--project NAME] [--revision REF] [--sarif-category CATEGORY] [--sarif-run-id ID]
@@ -33,6 +33,9 @@ internal static class Program
         mehscan investigate imports [ROOT] --name NAME [--limit N]
         mehscan investigate source [ROOT] --path FILE --start-line N --end-line N
 
+        mehscan investigate source-review-check [ROOT] --inventory DIR --input FILE [--source-plan FILE]
+        mehscan investigate source-review-plan --close-receipt FILE [--include-supporting-source true|false]
+        mehscan investigate source-review-plan [ROOT] --inventory DIR [--review-ids ID,ID] [--include-supporting-source true|false]
         mehscan investigate review-facts [ROOT] --inventory DIR (--notes INPUT --output FILE | --facts FILE) [--contract KEY]
         mehscan investigate review-inventory-list --inventory DIR [--ledger FILE] [--selection all|value|deferred|comprehensive|excluded]
                          [--capability NAME] [--cwe CWE] [--path-prefix PATH] [--contract KEY] [--operand-kind KIND]
@@ -86,6 +89,8 @@ internal static class Program
         {
             "scan" => ["--format", "--include-tests", "--jobs", "--changed-from", "--files-from", "--diff-mode", "--target", "--merge-base"],
             "source" => ["--path", "--start-line", "--end-line"],
+            "source-review-check" => ["--inventory", "--input", "--source-plan"],
+            "source-review-plan" => ["--close-receipt", "--inventory", "--review-ids", "--include-supporting-source"],
             "review-facts" => ["--inventory", "--notes", "--facts", "--output", "--contract"],
             "review-inventory-list" => ["--inventory", "--ledger", "--selection", "--capability", "--cwe", "--path-prefix",
                 "--contract", "--operand-kind", "--group-by", "--offset", "--limit"],
@@ -111,7 +116,7 @@ internal static class Program
             "structural" => ["--path", "--pattern", "--limit", "--language"],
             _ => throw new ArgumentException("Unknown command. Run mehscan --help for supported commands")
         };
-        bool supportsJournal = !scan && command is not ("rust-advisories" or "funnel") && !command.StartsWith("review-", StringComparison.Ordinal);
+        bool supportsJournal = !scan && command is not ("rust-advisories" or "funnel" or "source-review-plan" or "source-review-check") && !command.StartsWith("review-", StringComparison.Ordinal);
         for (int i = scan ? 1 : 2; i < args.Length; i++)
         {
             string arg = args[i];
@@ -142,6 +147,23 @@ internal static class Program
             Write(value, info);
         }
 
+        if (command == "source-review-check")
+        {
+            Write(ReviewBundles.SourceCheck(root, Required("--inventory"), Required("--input"), options.GetValueOrDefault("--source-plan")), OutputContext.Default.JsonObject);
+            return;
+        }
+        if (command == "source-review-plan")
+        {
+            if (options.TryGetValue("--close-receipt", out var close))
+            {
+                if (root != "." || options.ContainsKey("--inventory") || options.ContainsKey("--review-ids")) throw new ArgumentException("--close-receipt supplies the inventory, source root and review selection");
+                Write(ReviewBundles.SourcePlanFromClose(close, ReviewFlag("--include-supporting-source")), OutputContext.Default.JsonObject);
+                return;
+            }
+            string[] ids = (options.GetValueOrDefault("--review-ids") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
+            Write(ReviewBundles.SourcePlan(root, Required("--inventory"), ids, ReviewFlag("--include-supporting-source")), OutputContext.Default.JsonObject);
+            return;
+        }
         if (command == "review-facts")
         {
             Write(ReviewBundles.ReviewFacts(Required("--inventory"), root, options.GetValueOrDefault("--notes"), options.GetValueOrDefault("--facts"),

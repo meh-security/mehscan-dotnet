@@ -50,6 +50,8 @@ mehscan investigate review-bundle-diff --before previous-run --after current-run
 
 Run `review-bundle-list` to get a review ID for `review-card`. A card shows the selected anchor, packed source, and suggested lookups. A sweep collects the cards in source order and shares repeated questions and source excerpts. Conflicting text for the same range produces an error so you can inspect the individual cards. Each review retains its own ID and selected anchor.
 
+Use `investigate source-review-plan ROOT --inventory DIR` to prepare byte-bounded source assignments from a saved inventory. The plan records exclusions for supporting code, including schema-only EF migrations and passive C# data shapes. `--include-supporting-source true` expands the assignment scope. A project close receipt supplies the comprehensive review selection. Use `investigate source-review-check ROOT --inventory DIR --input admission.json` to validate a proposal and its citations against the assigned source.
+
 Use `investigate review-facts ROOT --inventory DIR --notes notes.json --output facts.json` to attach reviewer notes to an inventory. Each note supplies a contract, a statement, source line citations and remaining checks. Reopen it with `--facts facts.json` to verify the citations against the current source. An optional `--contract` selects one set of notes.
 
 Inventory queries support filters for capability, CWE, path prefix, operand kind and contract. Group by `contract` to find shared evidence questions or by `implementation` to plan source reads. A ledger must match both inventory fingerprints and the entry count. The value queue omits completed entries and reopens deferred questions when their dependencies or related observations warrant another look.
@@ -58,7 +60,7 @@ The response schema binds the fingerprint, result count, review IDs and selected
 
 ## Reporting reviewed findings
 
-Pass a review run directory to build findings from its manifest, requests and validated responses. Use `--allow-partial true` to export completed bundles while recording the outstanding reviews in the report scope.
+Pass a review run directory or an admitted `--project-run` file to build findings from its manifest, requests and validated responses. Use `--allow-partial true` to export completed bundles while recording the outstanding reviews in the report scope.
 
 Given a v0.19.0 project close receipt, `report` reads `findings.json` beside the project run named in the receipt. It checks the attempt status, generation and SHA-256 digest before writing an export.
 

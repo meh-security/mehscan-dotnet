@@ -47,12 +47,26 @@ internal static partial class ReviewBundles
             return;
         }
         Require(JsonNode.DeepEquals(binding["source_fingerprint"], cache["source_fingerprint"]), "Source discovery binding changed");
+        var expected = QuestionEvidence(root, Objects(binding["additional_sources"]), Objects(binding["questions"]))
+            .GroupBy(e => Str(e["id"])!).ToDictionary(g => g.Key, g => g.Last(), StringComparer.Ordinal);
+        Require(expected.Count == actual.Count && expected.All(p => JsonNode.DeepEquals(p.Value, actual.GetValueOrDefault(p.Key))),
+            "Model question evidence differs from its source binding");
+    }
+
+    private static List<JsonObject> QuestionEvidence(string root, IEnumerable<JsonObject> windows, IEnumerable<JsonObject> questions)
+    {
+        var supplied = windows.ToArray();
+        var proposals = questions.ToArray();
+        if (supplied.Length == 0 && proposals.Length == 0) return [];
+        var delivered = supplied.Select(w => Str(w["path"])!).ToHashSet(StringComparer.Ordinal);
+        var discovered = new Repository(root).Discover().Where(f => delivered.Contains(f.Relative) || Repository.IsReviewText(f))
+            .ToDictionary(f => f.Relative, StringComparer.Ordinal);
         var files = new Dictionary<string, SourceText>(StringComparer.Ordinal);
         SourceText Source(string path)
         {
             if (files.TryGetValue(path, out var source)) return source;
-            var fullPath = ArtifactPath(root, path);
-            source = new SourceText(new(fullPath, path, Repository.LanguageFor(path)));
+            if (!discovered.TryGetValue(path, out var file)) throw new InvalidDataException($"Source question refers to unavailable repository file {path}");
+            source = new SourceText(file);
             files.Add(path, source);
             return source;
         }
@@ -73,14 +87,14 @@ internal static partial class ReviewBundles
                 window.Text.Contains(quote.Replace("\r\n", "\n", StringComparison.Ordinal), StringComparison.Ordinal), "Source question cites mismatched source");
             return window.Slice;
         }
-        foreach (var w in Objects(binding["additional_sources"]))
+        foreach (var w in supplied)
         {
             var source = Source(Str(w["path"])!);
             Require(Str(w["source_sha256"]) == Convert.ToHexStringLower(SHA256.HashData(source.Bytes)) && Str(w["text"]) == Lines(w).Text,
                 "Additional review source changed");
         }
-        var expected = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
-        foreach (var q in Objects(binding["questions"]))
+        List<JsonObject> expected = [];
+        foreach (var q in proposals)
         {
             foreach (string key in new[] { "key", "question", "mechanism", "consequence" })
             {
@@ -97,13 +111,12 @@ internal static partial class ReviewBundles
             string id = "ev-model-" + Digest(WireJson(new JsonArray(Copy(q["capability"]), Copy(q["cwes"]), Copy(q["question"]), location.DeepClone())));
             var fact = new JsonObject { ["role"] = "discovery_question", ["kind"] = "operand_boundary", ["location"] = location.DeepClone(),
                 ["value"] = Copy(q["question"]), ["remaining_checks"] = new JsonArray((JsonNode)"model_proposal_not_native_flow_proof", Copy(q["mechanism"]), Copy(q["consequence"])) };
-            expected[id] = new JsonObject { ["id"] = id, ["kind"] = "sensitive_operation", ["capability"] = Copy(q["capability"]), ["location"] = location,
+            expected.Add(new JsonObject { ["id"] = id, ["kind"] = "sensitive_operation", ["capability"] = Copy(q["capability"]), ["location"] = location,
                 ["enclosing_symbol"] = "source question " + id, ["captures"] = new JsonObject { ["operation"] = new JsonObject { ["text"] = anchor.Text, ["location"] = location.DeepClone() } },
                 ["cwe_candidates"] = Copy(q["cwes"]), ["tags"] = new JsonArray((JsonNode)"model-discovered-question", (JsonNode)("source-review-priority:" + Str(q["priority"]))),
                 ["confidence"] = "medium", ["provenance"] = new JsonObject { ["resolution"] = "textual", ["engine"] = "mehscan source-validated model question 1", ["rule_version"] = 1 },
-                ["context"] = new JsonObject { ["comment"] = false, ["operand_facts"] = new JsonArray((JsonNode)fact) }, ["rule_id"] = SourceQuestionRule };
+                ["context"] = new JsonObject { ["comment"] = false, ["operand_facts"] = new JsonArray((JsonNode)fact) }, ["rule_id"] = SourceQuestionRule });
         }
-        Require(expected.Count == actual.Count && expected.All(p => JsonNode.DeepEquals(p.Value, actual.GetValueOrDefault(p.Key))),
-            "Model question evidence differs from its source binding");
+        return expected;
     }
 }

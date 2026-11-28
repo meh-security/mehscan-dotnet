@@ -26,7 +26,7 @@ internal static class FindingContract
 
     private static readonly Lazy<FrozenDictionary<string, Reader>> InventoryReaders = new(() => Load(true, true));
 
-    internal static JsonObject ReadInventory(JsonElement document) => InventoryReaders.Value["ReviewInventory"](document, true)!.AsObject();
+    internal static JsonObject ReadInventory(JsonElement document, string type = "ReviewInventory") => InventoryReaders.Value[type](document, true)!.AsObject();
 
     public static JsonObject Read(JsonElement document, bool retainDecisions) =>
         ReportReaders.Value[retainDecisions ? "FindingReport" : "ProjectedReport"](document, true)!.AsObject();

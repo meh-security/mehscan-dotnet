@@ -12,7 +12,7 @@ internal static partial class ReviewBundles
     private static JsonObject RetainDecisions(SqliteCommand cmd, LocalSnapshot snapshot, string stream, JsonObject admission)
     {
         var records = Objects(admission["records"]).ToArray();
-        Require(!HasSharing(cmd, snapshot.Repository) || records.Length == 0, "Local retention requires the same sharing audience as native admission");
+        Require(SharingBinding(cmd, snapshot.Repository) == null || records.Length == 0, "Local retention requires the same sharing audience as native admission");
         string batch = MemoryHash(snapshot.Id, snapshot.Inventory, stream, Copy(admission["generation"]), Copy(admission["attempt"]),
             Copy(admission["status"]), ScanReport.Strings(records.Select(r => Str(r["decision_id"])!)));
         bool created = Execute(cmd, "INSERT INTO assessment_batches VALUES ($p0,$p1,$p2,$p3,$p4,$p5,$p6) ON CONFLICT(id) DO NOTHING",
@@ -127,18 +127,6 @@ internal static partial class ReviewBundles
             ["origin"] = "source_observation", ["statement"] = $"Deciding source was cited in {path} at lines {start}–{end}.", ["scope"] = scope,
             ["source_sha256"] = new JsonObject { [path] = Copy(source) }, ["evidence"] = ScanReport.Strings(new[] { Str(record["decision_id"])!, Str(artifact["artifact_id"])! }.Distinct().Order(StringComparer.Ordinal)),
             ["observed_at"] = null, ["expires_at"] = null, ["withdrawn"] = false };
-        Bind(cmd, "SELECT revision_json FROM review_knowledge WHERE repository_id=$p0 AND item_id=$p1 AND is_head=1", snapshot.RepositoryId, item);
-        if (cmd.ExecuteScalar() is string json)
-        {
-            var head = JsonNode.Parse(json)!.AsObject();
-            var prior = revision.DeepClone().AsObject();
-            foreach (string field in new[] { "revision_id", "parent_revision", "evidence" }) prior[field] = Copy(head[field]);
-            if (JsonNode.DeepEquals(head, prior)) return false;
-            revision["parent_revision"] = Copy(head["revision_id"]);
-            Execute(cmd, "UPDATE review_knowledge SET is_head=0 WHERE repository_id=$p0 AND item_id=$p1 AND is_head=1", snapshot.RepositoryId, item);
-        }
-        revision["revision_id"] = MemoryHash("review-knowledge-revision/v1", Copy(revision));
-        Execute(cmd, "INSERT INTO review_knowledge VALUES ($p0,$p1,$p2,$p3,1)", snapshot.RepositoryId, item, Str(revision["revision_id"]), WireJson(revision));
-        return true;
+        return PutKnowledge(cmd, snapshot.RepositoryId, revision, automatic: true).Changed;
     }
 }

@@ -39,7 +39,7 @@ internal static partial class ReviewBundles
         if (retention != null)
         {
             Require(retention.Repository == null || retention.Repository == key, "Memory inventory belongs to a different repository");
-            ProjectReceipt.Outside(root, retention.Journal);
+            ProjectReceipt.Outside(root, Path.GetFullPath(retention.Journal));
             string streamKey = StateStreamKey(key, stream!);
             var admission = Journal(Path.GetFullPath(retention.Journal), streamKey, false, project: state => state.Admission(streamKey, retention.Generation, snapshot), through: retention.Through);
             return SaveSnapshot(root, store, snapshot, null, cmd => RetainDecisions(cmd, snapshot, stream!, admission));

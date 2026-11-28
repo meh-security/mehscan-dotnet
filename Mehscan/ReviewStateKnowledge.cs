@@ -28,14 +28,16 @@ internal static partial class ReviewBundles
         return cmd.ExecuteScalar() != null;
     }
 
-    private static bool HasSharing(SqliteCommand cmd, JsonNode? repository = null)
+    private static JsonObject? SharingBinding(SqliteCommand cmd, JsonNode? repository = null)
     {
-        if (!HasMemoryTable(cmd, "review_sharing")) return false;
+        if (!HasMemoryTable(cmd, "review_sharing")) return null;
         Bind(cmd, "SELECT enrollment,database_id FROM review_sharing WHERE singleton=1");
         using var row = cmd.ExecuteReader();
-        if (!row.Read()) return false;
-        if (repository == null) return true;
-        string repo = Str(repository["repository_key"])!, enrollment = row.GetString(0), db = row.GetString(1);
+        if (!row.Read()) return null;
+        string enrollment = row.GetString(0), db = row.GetString(1);
+        var binding = new JsonObject { ["enrollment"] = enrollment, ["database_id"] = db };
+        if (repository == null) return binding;
+        string repo = Str(repository["repository_key"])!;
         const string prefix = "github.com/repositories/";
         string id = repo.StartsWith(prefix, StringComparison.Ordinal) ? repo[prefix.Length..] : "";
         string audience = enrollment.StartsWith(repo + "/", StringComparison.Ordinal) ? enrollment[(repo.Length + 1)..] : "";
@@ -43,7 +45,7 @@ internal static partial class ReviewBundles
             (repository["source_repository_key"] == null || Str(repository["source_repository_key"]) == repo) &&
             audience.Length is > 0 and <= 63 && audience[0] != '-' && audience.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-') &&
             db.Length > 0 && System.Text.Encoding.UTF8.GetByteCount(db) <= 128 && !db.Any(c => char.IsControl(c) || char.IsWhiteSpace(c)), "Invalid sharing enrollment");
-        return true;
+        return binding;
     }
 
     private static bool RequiresWorkPackage(string root, string store, JsonObject cache, string input, JsonArray records)
@@ -55,7 +57,7 @@ internal static partial class ReviewBundles
         using var tx = db.BeginTransaction(deferred: true);
         using var cmd = db.CreateCommand();
         cmd.Transaction = tx;
-        if (HasSharing(cmd)) return true;
+        if (SharingBinding(cmd) != null) return true;
         if (!HasMemoryTable(cmd, "review_knowledge")) return false;
         var snapshot = CaptureSources(root, cache, input);
         var now = (ulong)DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -65,12 +67,17 @@ internal static partial class ReviewBundles
         {
             var revision = JsonNode.Parse(rows.GetString(0))?.AsObject() ?? throw new InvalidDataException("Invalid knowledge revision");
             var scope = revision["scope"]?.AsObject() ?? throw new InvalidDataException("Missing knowledge scope");
-            var sources = revision["source_sha256"]?.AsObject() ?? throw new InvalidDataException("Missing knowledge source hashes");
-            if (Str(revision["author"]) == "mehscan:review" || Flag(revision["withdrawn"]) || Num(revision["expires_at"]) <= now ||
-                !sources.All(p => snapshot.Files.ContainsKey(p.Key) && JsonNode.DeepEquals(snapshot.Files[p.Key], p.Value))) continue;
+            if (Str(revision["author"]) == "mehscan:review" || !UsableKnowledge(revision, snapshot, now)) continue;
             if (records.Any(r => KnowledgeApplies(scope, r!["identity"]!))) return true;
         }
         return false;
+    }
+
+    private static bool UsableKnowledge(JsonObject revision, LocalSnapshot snapshot, ulong now)
+    {
+        var sources = revision["source_sha256"]?.AsObject() ?? throw new InvalidDataException("Missing knowledge source hashes");
+        return !Flag(revision["withdrawn"]) && !(Num(revision["expires_at"]) <= now) &&
+            sources.All(p => snapshot.Files.ContainsKey(p.Key) && JsonNode.DeepEquals(snapshot.Files[p.Key], p.Value));
     }
 
     private static bool KnowledgeApplies(JsonObject scope, JsonNode identity)

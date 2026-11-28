@@ -28,6 +28,9 @@ internal static class Program
                                     [--skill-root DIR] [--provider-contract FILE] [--review-orchestration FILE]
         mehscan state runtime-template --skill-root DIR [--policy value|comprehensive] [--provider-contract FILE] [--review-orchestration FILE]
                                        [--research-rounds N] [--research-queries N] [--research-bytes N] [--timeout SECONDS]
+        mehscan memory knowledge-put --source-root ROOT --inventory DIR --input FILE [--store FILE]
+        mehscan memory knowledge-list --source-root ROOT --inventory DIR [--item ID] [--history true] [--store FILE]
+        mehscan memory knowledge-withdraw --source-root ROOT --inventory DIR --item ID --author NAME --expected-revision ID [--store FILE]
         mehscan memory location --source-root ROOT --inventory DIR
         mehscan memory compare --source-root ROOT --inventory DIR --stream STREAM --batch ID [--store FILE]
         mehscan memory retain --source-root ROOT --inventory DIR --state-store DIR --stream STREAM --generation N [--store FILE]
@@ -127,6 +130,9 @@ internal static class Program
             "state-status" or "state-history" => ["--store", "--stream", "--inventory", "--repository-key"],
             "state-runtime-template" => ReviewBundles.RuntimeOptions,
             "state-plan-template" => [.. ReviewBundles.RuntimeOptions, "--inventory", "--source-root", "--project-run", "--selection"],
+            "memory-knowledge-put" => ["--source-root", "--inventory", "--input", "--store"],
+            "memory-knowledge-list" => ["--source-root", "--inventory", "--item", "--history", "--store"],
+            "memory-knowledge-withdraw" => ["--source-root", "--inventory", "--item", "--author", "--expected-revision", "--store"],
             "memory-retain" => ["--source-root", "--inventory", "--stream", "--state-store", "--store", "--generation"],
             "memory-location" => ["--source-root", "--inventory"],
             "memory-compare" => ["--source-root", "--inventory", "--stream", "--store", "--batch"],
@@ -241,6 +247,14 @@ internal static class Program
         if (command is "state-plan-template" or "state-runtime-template")
         {
             Write(ReviewBundles.StateTemplate(command, options), OutputContext.Default.JsonObject);
+            return;
+        }
+        if (command is "memory-knowledge-put" or "memory-knowledge-list" or "memory-knowledge-withdraw")
+        {
+            if (root != ".") throw new ArgumentException("Knowledge operations accept named options only");
+            Write(ReviewBundles.KnowledgeOperation(command, Required("--source-root"), Required("--inventory"), options.GetValueOrDefault("--store"),
+                command == "memory-knowledge-put" ? Required("--input") : null, command == "memory-knowledge-withdraw" ? Required("--item") : options.GetValueOrDefault("--item"),
+                options.GetValueOrDefault("--author"), command == "memory-knowledge-withdraw" ? Required("--expected-revision") : null, ReviewFlag("--history")), OutputContext.Default.JsonObject);
             return;
         }
         if (command is "memory-snapshot" or "memory-location" or "memory-assessments" or "memory-compare" or "memory-retain")

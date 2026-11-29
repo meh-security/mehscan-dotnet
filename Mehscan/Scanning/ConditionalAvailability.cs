@@ -6,11 +6,12 @@ namespace Mehscan;
 internal sealed class ConditionalAvailability
 {
     private static readonly Availability Always = new("always");
-    private sealed class Region(int start, int end, int parent, Availability value)
+    private sealed class Region(int start, int end, int parent, int branchGroup, Availability value)
     {
         public readonly int Start = start;
         public int End = end;
         public readonly int Parent = parent;
+        public readonly int BranchGroup = branchGroup;
         public Availability Value = value;
     }
     private readonly List<Region> regions = [];
@@ -65,6 +66,7 @@ internal sealed class ConditionalAvailability
             comment = expression.IndexOf("/*", StringComparison.Ordinal);
             if (comment >= 0 && expression.EndsWith("*/", StringComparison.Ordinal)) expression = expression[..comment].TrimEnd();
             bool? truth, covered;
+            int branchGroup = regions.Count;
             switch (name)
             {
                 case "if": case "ifdef": case "ifndef":
@@ -76,6 +78,7 @@ internal sealed class ConditionalAvailability
                     if (!stack.TryPop(out var previous)) return;
                     regions[previous.Region].End = start;
                     if (name == "endif") return;
+                    branchGroup = regions[previous.Region].BranchGroup;
                     bool? next = name switch
                     {
                         "else" => true,
@@ -102,7 +105,7 @@ internal sealed class ConditionalAvailability
             int parent = stack.TryPeek(out var frame) ? frame.Region : -1;
             var value = Combine(parent < 0 ? Always : regions[parent].Value, truth, expression);
             stack.Push((regions.Count, covered));
-            regions.Add(new(end, source.Length, parent, value));
+            regions.Add(new(end, source.Length, parent, branchGroup, value));
         }
     }
 
@@ -171,6 +174,17 @@ internal sealed class ConditionalAvailability
         int region = Containing(fact.Start, fact.End);
         if (region < 0 || regions[region].Value.State == "always") return true;
         return regions[region].Value.State != "excluded" && region == Containing(call.Start, call.End);
+    }
+
+    // Review candidates can describe a feasible combination without claiming
+    // that one region always covers another. Sibling #if arms are exclusive.
+    public bool CanCoexist(AstGrep.SyntaxNode first, AstGrep.SyntaxNode second)
+    {
+        int a = Containing(first.Start, first.End), b = Containing(second.Start, second.End);
+        for (int left = a; left >= 0; left = regions[left].Parent)
+            for (int right = b; right >= 0; right = regions[right].Parent)
+                if (left != right && regions[left].BranchGroup == regions[right].BranchGroup) return false;
+        return (a < 0 || regions[a].Value.State != "excluded") && (b < 0 || regions[b].Value.State != "excluded");
     }
 
     private int Containing(int start, int end)

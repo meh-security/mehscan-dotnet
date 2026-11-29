@@ -21,7 +21,8 @@ internal static partial class ReviewBundles
         var scan = cache["scan"]!.AsObject();
         if (scan["impact_scope"] is JsonObject scope) CheckSnapshot(scope, root);
         var languages = scan["coverage"]!["languages"]!;
-        Require(languages["cpp"] == null || Str(cache["cpp_effect_revision"]) == "exceptional-collection-cleanup-v3", "C++ inventory configuration changed");
+        Require(languages["cpp"] == null || Str(cache["cpp_effect_revision"]) is NativeEvidence.ReviewRevision or "exceptional-collection-cleanup-v3",
+            "C++ inventory configuration changed");
         string? rustRevision = Str(cache["rust_configuration_revision"]);
         Require(!HasAnalyzedRust(languages["rust"]) || rustRevision is "typed-source-and-raw-memory-v22" or
             "managed-rust-source-v1" or "managed-rust-source-v2" or "managed-rust-source-v3" or RustSourceScanner.ReviewRevision,

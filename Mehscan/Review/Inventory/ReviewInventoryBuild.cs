@@ -39,6 +39,8 @@ internal static partial class ReviewBundles
             ["source_fingerprint"] = fingerprint, ["include_review_material"] = material, ["scan"] = scan };
         if (HasAnalyzedRust(scan["coverage"]!["languages"]!["rust"]))
             cache["rust_configuration_revision"] = RustSourceScanner.ReviewRevision;
+        if (scan["coverage"]!["languages"]!["cpp"] != null)
+            cache["cpp_effect_revision"] = NativeEvidence.ReviewRevision;
         job?.Profile?.Finish("source_load");
         BuildReviewEntries(files, scan, catalog, cache, material, job);
         return FindingContract.ReadInventory(JsonSerializer.SerializeToElement(cache, OutputContext.Default.JsonObject));

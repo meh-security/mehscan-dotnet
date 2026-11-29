@@ -6,10 +6,13 @@ internal sealed partial class NativeDocument
     internal const string VectorPublicationRule = "cpp-vector-element-publication-review";
     internal const string ExceptionCleanupRule = "cpp-pending-collection-exception-review";
 
+    private readonly record struct VectorPublication(int Mutation, int Borrow, int Insertion, int Outward);
+    private readonly record struct CollectionInsertion(int Allocation, int Insertion);
+
     private void CollectContainerReviews()
     {
         if (!HasText("vector"u8)) return;
-        bool borrow = HasText("resize"u8) || HasText("reserve"u8) || HasText("push_back"u8);
+        bool borrow = HasText("resize"u8) || HasText("reserve"u8) || HasText("push_back"u8) || HasText("emplace_back"u8) || HasText("insert"u8);
         bool exception = HasText("throw"u8) && HasText("new"u8);
         if (!(borrow || exception)) return;
         foreach (var (function, sites) in Scopes())
@@ -25,14 +28,13 @@ internal sealed partial class NativeDocument
 
     private void CollectVectorElementCalls(int function, FunctionSites sites)
     {
-        var reported = new HashSet<(int Declaration, int Loop)>();
+        var groups = new Dictionary<(int Declaration, int Loop), List<VectorPublication>>();
         foreach (var publication in sites.Calls)
         {
-            if (!Member(publication, out int outward, out string method) || method is not ("insert" or "emplace" or "push_back" or "emplace_back") ||
-                Names.Macro(method, publication.Node) || !Applicable(publication.Node)) continue;
+            if (!OutwardInsertion(publication, out int outward)) continue;
             int loop = Loop(publication.Node);
             int outwardDeclaration = Declares(outward);
-            if (loop < 0 || outwardDeclaration < 0 || outwardDeclaration >= loop) continue;
+            if (loop < 0 || outwardDeclaration < 0 || outwardDeclaration >= loop || !Applicable(outwardDeclaration)) continue;
             foreach (int argument in publication.Args)
             {
                 int node = Unwrap(argument);
@@ -43,33 +45,30 @@ internal sealed partial class NativeDocument
                     SameLocal(vector, outward)) continue;
                 int declaration = Declares(vector), type = Field(declaration, "type");
                 if (declaration < 0 || declaration >= loop || !Applicable(declaration) || type < 0 ||
-                    !Names.StandardTemplate(type, "vector") || reported.Contains((declaration, loop))) continue;
+                    !Names.StandardTemplate(type, "vector") || !Compatible(declaration, outwardDeclaration, publication.Node)) continue;
 
-                var growth = sites.Calls.FindLastIndex(c => c.Node < publication.Node && Loop(c.Node) == loop &&
-                    Member(c, out int target, out string change) && change is "resize" or "reserve" or "push_back" or "emplace_back" or "insert" &&
-                    SameLocal(target, vector) && !Names.Macro(change, c.Node) && Applicable(c.Node) &&
-                    Dominates(c.Node, publication.Node) && Unchanged(sites, vector, c.Node, node));
-                if (growth < 0) continue;
-                int mutation = sites.Calls[growth].Node;
-                var availability = Available(mutation);
-                if (availability.State == "always") availability = Available(node);
-                Observe(node, VectorPublicationRule, "sensitive_operation", "container_borrow_lifetime", ["CWE-416"],
-                    ["native-container-borrow-review", "loop-carried-reference-publication", "storage-effect-and-later-use-require-review"],
-                    "bounded C++ persistent-vector borrow relationship", [("container_binding", declaration), ("mutation_0", mutation),
-                        ("borrow_0", node), ("outward_call_0", publication.Node), ("outward_storage_0", outwardDeclaration),
-                        ("iteration", Bounded(loop)), ("operation_definition", Bounded(function))], confidence: "medium", availability: availability);
-                reported.Add((declaration, loop));
+                foreach (var change in sites.Calls)
+                {
+                    if (change.Node >= publication.Node) break;
+                    if (Loop(change.Node) != loop || !Growth(change, out int target) || !SameLocal(target, vector) ||
+                        !Dominates(change.Node, publication.Node) || !Unchanged(sites, vector, change.Node, node) ||
+                        !Compatible(declaration, outwardDeclaration, change.Node, publication.Node)) continue;
+                    AddPublication(groups, (declaration, loop), new(change.Node, node, publication.Node, outwardDeclaration));
+                }
             }
         }
+        foreach (var (key, publications) in groups)
+            EmitVector(function, key.Declaration, key.Loop, -1, true, publications);
     }
 
     private void CollectVectorPublications(int function, FunctionSites sites)
     {
+        var groups = new Dictionary<(int Declaration, int Loop, int Storage, bool ReferenceCall), List<VectorPublication>>();
         for (int i = 0; i < sites.Calls.Count; i++)
         {
             var mutation = sites.Calls[i];
-            if (!Member(mutation, out int vector, out string method) || method is not ("resize" or "reserve" or "push_back" or "emplace_back") ||
-                Kind(vector) != "identifier" || !Applicable(mutation.Node) || LocalInitializer(sites, vector) is not (>= 0 and var initializer)) continue;
+            if (!Growth(mutation, out int vector) || Kind(vector) != "identifier" ||
+                LocalInitializer(sites, vector, coversUse: false) is not (>= 0 and var initializer)) continue;
             int declaration = Parent(initializer), type = Field(declaration, "type");
             if (type < 0 || !Names.StandardTemplate(type, "vector")) continue;
             int loop = Loop(mutation.Node);
@@ -77,29 +76,61 @@ internal sealed partial class NativeDocument
             bool referenceCall = Kind(storage) == "call_expression";
             int receiver = Kind(storage) == "subscript_expression" ? Field(storage, "argument") : -1;
             if (loop < 0 || Kind(Field(initializer, "declarator")) != "reference_declarator" ||
+                !Compatible(declaration, mutation.Node) ||
                 !(PersistentContainer(receiver, loop) || referenceCall && SourceOwnedVectorReference(storage))) continue;
             for (int j = i + 1; j < sites.Calls.Count; j++)
             {
                 var publication = sites.Calls[j];
                 if (publication.Node >= tree[loop].Next) break;
-                if (!Member(publication, out int outward, out string insert) || insert is not ("insert" or "emplace" or "push_back" or "emplace_back") ||
-                    SameLocal(outward, vector) || !PersistentContainer(outward, loop) ||
-                    !Applicable(publication.Node) || !Dominates(mutation.Node, publication.Node) ||
-                    !Covers(mutation.Node, publication.Node) || !Unchanged(sites, vector, mutation.Node, publication.Node)) continue;
-
+                if (!OutwardInsertion(publication, out int outward) || SameLocal(outward, vector) ||
+                    !PersistentContainer(outward, loop) || !Dominates(mutation.Node, publication.Node) ||
+                    !Compatible(declaration, mutation.Node, publication.Node, Declares(outward)) ||
+                    !Unchanged(sites, vector, mutation.Node, publication.Node)) continue;
                 int address = Within(publication.Node, "pointer_expression").FirstOrDefault(candidate =>
                     Is(Field(candidate, "operator"), "&"u8) && Field(candidate, "argument") is >= 0 and var access &&
                     Kind(access) == "subscript_expression" && SameLocal(Field(access, "argument"), vector), -1);
-                if (address < 0) continue;
-                Observe(address, referenceCall ? VectorPublicationRule : VectorBorrowRule, "sensitive_operation", "container_borrow_lifetime", ["CWE-416"],
-                    ["native-container-borrow-review", referenceCall ? "loop-carried-reference-publication" : "loop-carried-pointer-stability",
-                     "storage-effect-and-later-use-require-review"], "bounded C++ persistent-vector borrow relationship",
-                    [("container_binding", declaration), ("persistent_storage", storage), ("mutation_0", mutation.Node),
-                     ("borrow_0", address), ("outward_call_0", publication.Node), ("outward_storage_0", Declares(outward)),
-                     ("iteration", Bounded(loop)), ("operation_definition", Bounded(function))], confidence: "medium");
-                break;
+                if (address >= 0)
+                    AddPublication(groups, (declaration, loop, storage, referenceCall),
+                        new(mutation.Node, address, publication.Node, Declares(outward)));
             }
         }
+        foreach (var (key, publications) in groups)
+            EmitVector(function, key.Declaration, key.Loop, key.Storage, key.ReferenceCall, publications);
+    }
+
+    private bool Growth(Call call, out int receiver) => Member(call, out receiver, out string method) &&
+        method is "resize" or "reserve" or "push_back" or "emplace_back" or "insert" &&
+        !Names.Macro(method, call.Node) && Applicable(call.Node);
+
+    private bool OutwardInsertion(Call call, out int receiver) => Member(call, out receiver, out string method) &&
+        method is "insert" or "emplace" or "push_back" or "emplace_back" &&
+        !Names.Macro(method, call.Node) && Applicable(call.Node);
+
+    private static void AddPublication<TKey>(Dictionary<TKey, List<VectorPublication>> groups, TKey key, VectorPublication value)
+        where TKey : notnull
+    {
+        if (!groups.TryGetValue(key, out var captures)) groups.Add(key, captures = []);
+        if (!captures.Contains(value)) captures.Add(value);
+    }
+
+    private void EmitVector(int function, int declaration, int loop, int storage, bool reference, List<VectorPublication> publications)
+    {
+        publications.Sort((a, b) => a.Borrow.CompareTo(b.Borrow));
+        var captures = new List<(string Role, int Node)> { ("container_binding", declaration), ("persistent_storage", storage),
+            ("iteration", Bounded(loop)), ("operation_definition", Bounded(function)) };
+        var alternatives = new List<Availability>(publications.Count);
+        for (int i = 0; i < publications.Count; i++)
+        {
+            var item = publications[i];
+            captures.AddRange([($"mutation_{i}", item.Mutation), ($"borrow_{i}", item.Borrow),
+                ($"outward_call_{i}", item.Insertion), ($"outward_storage_{i}", item.Outward)]);
+            alternatives.Add(AllAvailable([Available(item.Mutation), Available(item.Insertion), Available(item.Outward)]));
+        }
+        Observe(publications[0].Borrow, reference ? VectorPublicationRule : VectorBorrowRule, "sensitive_operation",
+            "container_borrow_lifetime", ["CWE-416"],
+            ["native-container-borrow-review", reference ? "loop-carried-reference-publication" : "loop-carried-pointer-stability",
+                "storage-effect-and-later-use-require-review"], "bounded C++ persistent-vector borrow relationship", [.. captures],
+            confidence: "medium", availability: AllAvailable([Available(declaration), AnyAvailable(alternatives)]));
     }
 
     private bool SourceOwnedVectorReference(int call)
@@ -114,33 +145,67 @@ internal sealed partial class NativeDocument
 
     private void CollectExceptionalCollection(int function, FunctionSites sites)
     {
-        int body = Field(function, "body");
+        var groups = new Dictionary<(int Declaration, int Loop, int Exit), List<CollectionInsertion>>();
         foreach (var publication in sites.Calls)
         {
             if (!Member(publication, out int receiver, out string method) || method is not ("push_back" or "emplace_back") ||
-                publication.Args.Length != 1 || !Applicable(publication.Node)) continue;
+                Names.Macro(method, publication.Node) || publication.Args.Length != 1 || !Applicable(publication.Node)) continue;
             int allocation = Unwrap(publication.Arg(0));
             if (Kind(allocation) != "new_expression" || !OrdinaryNew(allocation)) continue;
             int declaration = Declares(receiver), type = Field(declaration, "type");
             if (type < 0 || !Names.StandardTemplate(type, "vector") || Kind(declaration) != "declaration" ||
                 !Within(type, "abstract_pointer_declarator").Any() || Function(declaration) != function) continue;
             int loop = Loop(publication.Node);
-            if (loop < 0 || declaration >= loop || !Applicable(declaration) || !Covers(declaration, publication.Node)) continue;
-            int local = DeclaratorNode(Field(declaration, "declarator"));
-            if (local < 0) continue;
+            if (loop < 0 || declaration >= loop || !Applicable(declaration) ||
+                !Compatible(declaration, publication.Node) || DeclaratorNode(Field(declaration, "declarator")) < 0) continue;
             foreach (int exit in Within(loop, "throw_statement"))
             {
                 if (exit >= publication.Node) break;
-                if (Function(exit) != function || !Applicable(exit) || !Covers(exit, publication.Node) ||
-                    !Unchanged(sites, receiver, declaration, publication.Node)) continue;
-                Observe(exit, ExceptionCleanupRule, "sensitive_operation", "exceptional_ownership_cleanup", ["CWE-401"],
-                    ["pending-raw-pointer-collection", "explicit-exception-cleanup-review", "ownership-transfer-and-handlers-require-review"],
-                    "bounded C++ pending collection ownership relationship",
-                    [("collection_binding", declaration), ("exceptional_exit", exit), ("allocation_0", allocation),
-                     ("collection_insert_0", publication.Node), ("iteration", Bounded(loop)), ("operation_definition", Bounded(function))],
-                    confidence: "medium", identity: $"{ExceptionCleanupRule}:{tree[Field(declaration, "declarator")].Start}");
+                if (Function(exit) != function || !Applicable(exit) || Names.Macro("throw", exit) ||
+                    !Compatible(declaration, exit, publication.Node) || !Unchanged(sites, receiver, declaration, publication.Node)) continue;
+                var key = (declaration, loop, exit);
+                if (!groups.TryGetValue(key, out var insertions)) groups.Add(key, insertions = []);
+                insertions.Add(new(allocation, publication.Node));
             }
         }
+        foreach (var (key, insertions) in groups)
+        {
+            var captures = new List<(string Role, int Node)> { ("collection_binding", key.Declaration), ("exceptional_exit", key.Exit),
+                ("iteration", Bounded(key.Loop)), ("operation_definition", Bounded(function)) };
+            for (int i = 0; i < insertions.Count; i++)
+                captures.AddRange([($"allocation_{i}", insertions[i].Allocation), ($"collection_insert_{i}", insertions[i].Insertion)]);
+            Observe(key.Exit, ExceptionCleanupRule, "sensitive_operation", "exceptional_ownership_cleanup", ["CWE-401"],
+                ["pending-raw-pointer-collection", "explicit-exception-cleanup-review", "ownership-transfer-and-handlers-require-review"],
+                "bounded C++ pending collection ownership relationship", [.. captures], confidence: "medium",
+                identity: $"{ExceptionCleanupRule}:{tree[Field(key.Declaration, "declarator")].Start}",
+                availability: AllAvailable([Available(key.Declaration), Available(key.Exit),
+                    AnyAvailable(insertions.Select(i => Available(i.Insertion)))]));
+        }
+    }
+
+    private bool Compatible(params ReadOnlySpan<int> nodes)
+    {
+        for (int i = 0; i < nodes.Length; i++)
+            for (int j = i + 1; j < nodes.Length; j++)
+                if (!Conditions.CanCoexist(tree[nodes[i]], tree[nodes[j]])) return false;
+        return true;
+    }
+
+    private static Availability AllAvailable(Availability[] values)
+    {
+        string[] terms = values.Where(v => v.State != "always").Select(v => v.Condition).OfType<string>()
+            .Distinct(StringComparer.Ordinal).ToArray();
+        string state = values.Any(v => v.State == "unknown") ? "unknown" : values.Any(v => v.State == "conditional") ? "conditional" : "always";
+        return new(state, terms.Length switch { 0 => null, 1 => terms[0], _ => string.Join(" && ", terms.Select(t => $"({t})")) });
+    }
+
+    private static Availability AnyAvailable(IEnumerable<Availability> values)
+    {
+        var alternatives = values.Distinct().ToArray();
+        if (alternatives.Any(v => v.State == "always")) return new("always");
+        var terms = alternatives.Select(v => v.Condition).OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
+        return new(alternatives.All(v => v.State == "unknown") ? "unknown" : "conditional",
+            terms.Length switch { 0 => null, 1 => terms[0], _ => "(" + string.Join(" || ", terms.Select(t => $"({t})")) + ")" });
     }
 
     private int Bounded(int node) => node >= 0 && tree[node].End - tree[node].Start <= 32768 ? node : -1;

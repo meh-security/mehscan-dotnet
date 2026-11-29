@@ -26,7 +26,8 @@ internal sealed partial class NativeDocument
                     !Is(Field(Unwrap(Field(Unwrap(alignment), "left")), "operator"), "+"u8) ||
                     !NoCallCanChange(sites, use, aligned, macro)) continue;
                 int member = Within(alignment, "field_expression").FirstOrDefault(n => TryStateMember(n, out _), -1);
-                if (member >= 0) EmitArchitectureExtent(allocation, use, aligned, member, computation, macro);
+                if (member >= 0)
+                    EmitArchitectureExtent(allocation, operand, use, aligned, member, computation, value, macro, sites);
             }
         }
     }
@@ -39,18 +40,28 @@ internal sealed partial class NativeDocument
             Field(definition, "value") is >= 0 and var expansion && tree.Text(expansion).Contains((byte)'*');
     }
 
-    private void EmitArchitectureExtent(Call allocation, int use, int aligned, int member, int computation, int macro)
+    private void EmitArchitectureExtent(Call allocation, int operand, int use, int aligned, int member,
+        int computation, int value, int macro, FunctionSites sites)
     {
         var origin = Observe(aligned, "c-family-architecture-sized-input", "source", "architecture_size_input",
             AllocationExtentCwes, ["native", "architecture-width-sensitive"], AllocationExtentEngine,
             [("input_member", Field(member, "field")), ("aligned_input", aligned)]);
+        var guard = FindArchitectureGuard(sites, use, aligned, computation);
+        bool protectedExtent = guard != null && ProvesArchitectureExtent(guard.Value.Maximum, macro, use, value, operand);
+        var validation = guard is {} check ? Observe(check.Rejection, "c-family-architecture-size-validation", "validation",
+            "architecture_size_validation", AllocationExtentCwes,
+            ["native", protectedExtent ? "architecture-limit:validated" : "architecture-limit:partial"], AllocationExtentEngine,
+            [("architecture_bound", check.Bound), ("rejecting_use", check.Rejection), ("error_flag", check.Flag)], [origin.Id]) : null;
         var sink = Observe(computation, "c-family-allocation-size-computation", "sink", "allocation_size_computation",
             AllocationExtentCwes, ["native", "macro-derived-allocation-size", "value-handoff:same-size-local"], AllocationExtentEngine,
             [("allocation_size", use), ("input_member", Field(member, "field")), ("aligned_input", aligned),
-                ("size_macro", macro), ("size_computation", computation), ("allocation", allocation.Node)], [origin.Id]);
-        PathStep[] steps = [Step("source", origin), Step("sink", sink)];
-        Paths.Add(new(FlowId(origin, sink, "Unknown", steps), origin.Id, sink.Id, sink.Capability, AllocationExtentCwes,
-            "unknown", steps, ["macro_expansion_and_target_size_width_require_confirmation"],
-            new("mehscan c-family allocation-size relationship 1", 1)));
+                ("size_macro", macro), ("size_computation", computation), ("allocation", allocation.Node)],
+            validation == null ? [origin.Id] : [origin.Id, validation.Id]);
+        PathStep[] steps = validation == null ? [Step("source", origin), Step("sink", sink)] :
+            [Step("source", origin), Step(protectedExtent ? "protection" : "ineffective_protection", validation), Step("sink", sink)];
+        Paths.Add(new(FlowId(origin, sink, protectedExtent ? "Protected" : "Unknown", steps), origin.Id, sink.Id, sink.Capability,
+            AllocationExtentCwes, protectedExtent ? "protected" : "unknown", steps,
+            protectedExtent ? null : ["macro_expansion_and_target_size_width_require_confirmation"],
+            new("mehscan c-family allocation-size relationship 1", 1), protectedExtent ? [validation!.Id] : null));
     }
 }

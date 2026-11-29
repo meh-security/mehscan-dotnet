@@ -89,24 +89,33 @@ internal sealed partial class NativeDocument
         return ScalarType(type, ref volatileRead);
     }
 
-    private bool ScalarType(int type, ref bool volatileRead, int depth = 0)
+    private bool ScalarType(int type, ref bool volatileRead) => ScalarIntegerSignedness(type, ref volatileRead).HasValue;
+
+    private bool? ScalarIntegerSignedness(int type, ref bool volatileRead, int depth = 0)
     {
-        if (type < 0 || depth >= 6) return false;
-        string spelling = Text(type);
+        if (type < 0 || depth >= 6) return null;
+        string spelling = string.Join(' ', Text(type).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         int separator = spelling.LastIndexOf("::", StringComparison.Ordinal);
         string terminal = separator < 0 ? spelling : spelling[(separator + 2)..];
+        if (separator > 0 && (spelling[..separator] is not ("std" or "::std") ||
+            Names.BindingDeclaration(type, "std") >= 0 || Names.Macro("std", type))) return null;
         int localType = Names.BindingDeclaration(type, terminal);
-        if (separator < 0 && Kind(localType) is "class_specifier" or "struct_specifier" or "enum_specifier") return false;
+        if (separator < 0 && Kind(localType) is "class_specifier" or "struct_specifier" or "enum_specifier") return null;
         if (separator < 0 && Kind(localType) is "type_definition" or "alias_declaration")
         {
             if (Field(localType, "declarator") is >= 0 and var declarator &&
-                Kind(declarator) is not ("type_identifier" or "identifier")) return false;
+                Kind(declarator) is not ("type_identifier" or "identifier")) return null;
             volatileRead |= Flag(localType, "volatile"u8);
-            return ScalarType(Field(localType, "type"), ref volatileRead, depth + 1);
+            return ScalarIntegerSignedness(Field(localType, "type"), ref volatileRead, depth + 1);
         }
-        return spelling is "int" or "unsigned" or "unsigned int" or "long" or "long int" or "unsigned long" or
-            "long long" or "unsigned long long" or "short" or "unsigned short" or "ssize_t" or "ptrdiff_t" ||
-            terminal is "size_t" or "int8_t" or "uint8_t" or "int16_t" or "uint16_t" or "int32_t" or "uint32_t" or "int64_t" or "uint64_t";
+        if (spelling is "unsigned" or "unsigned int" or "unsigned short" or "unsigned short int" or
+            "unsigned long" or "unsigned long int" or "unsigned long long" or "unsigned long long int" or "unsigned char" ||
+            terminal is "size_t" or "uint8_t" or "uint16_t" or "uint32_t" or "uint64_t") return false;
+        if (spelling is "signed" or "signed int" or "int" or "signed short" or "short" or "short int" or "signed short int" or
+            "long" or "long int" or "signed long" or "signed long int" or "long long" or "long long int" or "signed long long" or
+            "signed long long int" or "signed char" ||
+            terminal is "ssize_t" or "ptrdiff_t" or "int8_t" or "int16_t" or "int32_t" or "int64_t") return true;
+        return null;
     }
 
     private bool PlainCopyOperand(int operand)
@@ -129,12 +138,15 @@ internal sealed partial class NativeDocument
         if (Kind(count) != "binary_expression" || !Is(Field(count, "operator"), "-"u8) ||
             !Unsigned(Unwrap(Field(count, "right")), out ulong amount) || amount == 0 || !Applicable(site)) return;
         int input = Unwrap(Field(count, "left"));
-        if (!ScalarInteger(input, out int declaration, out bool volatileRead) || !Covers(declaration, site)) return;
+        bool volatileRead = false;
+        if (!IntegerType(input, out int type, out int declaration) || !Covers(declaration, site) ||
+            ScalarIntegerSignedness(type, ref volatileRead) is not bool signed) return;
+        volatileRead |= Flag(declaration, "volatile"u8);
         bool stable = !volatileRead && operands.All(a => Unwrap(a) == count || PlainCopyOperand(a));
-        int guard = stable ? FindRejectingGuard(sites, body, input, declaration, site, amount) : -1;
+        int guard = stable ? FindCopyGuard(sites, body, input, declaration, site, amount, signed) : -1;
         SourceMatch[]? rejectionDefinitions = null;
         if (stable && guard < 0 && tree.Language == AstGrep.Language.Cpp)
-            (guard, rejectionDefinitions) = FindCallGuard(project, sites, input, site, amount);
+            (guard, rejectionDefinitions) = FindCallGuard(project, sites, input, site, amount, signed);
         EmitCopy(site, from, count, input, declaration, effect, guard, stable, rejectionDefinitions);
     }
 

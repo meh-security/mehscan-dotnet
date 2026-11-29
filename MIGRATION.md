@@ -248,6 +248,25 @@ Median fresh-process JSON scan times were measured over five rounds with rotated
 | curl 8.14.1 | 5,579.4 ms | 1,069.1 ms | 1,196.2 ms |
 | JsonCpp 1.9.6 | 366.6 ms | 171.6 ms | 161.2 ms |
 
+### Native review and build-profile parity
+
+C++ inventories now record the analysis revision and reopen for source review. Regenerate older C++ inventories that lack the revision. Copy-count proofs use C-family integer bases and signedness, accept effective positive-branch and unsigned nonzero checks, and account for changes on a loop back edge. Vector publication and exceptional cleanup keep compatible conditional alternatives in one observation and exclude macro-rewritten operations. Explicit frees before an early return remain visible when a borrowing call intervenes. A stored ownership transfer bounds that local cleanup relationship. [Inventory writer](Mehscan/Review/Inventory/ReviewInventoryBuild.cs) · [Integer guards](Mehscan/Languages/Cpp/NativeIntegerGuards.cs) · [Container reviews](Mehscan/Languages/Cpp/CppContainerReviews.cs)
+
+The compilation database takes precedence over static metadata. A source file without its own command can inherit consistent symbols from the nearest command directory. Literal CMake, Meson and Bazel scopes and targets contribute build facts and respect repository ignore rules. Malformed compilation databases emit a warning. [Compilation database](Mehscan/Languages/Cpp/NativeBuildProfiles.cs) · [Static profiles](Mehscan/Languages/Cpp/NativeStaticBuildProfiles.cs)
+
+Required-state evidence follows exact visible declarations to an indexed consumer in a second source file. A terminating guard on the exact member can protect the handoff. Architecture guards can close a local allocation extent when the selected rejecting branch bounds the actual macro multiplier and additive overhead. Opaque comparators and runtime macro operands leave the arithmetic question open. Remaining-input and loaded-extent reviews carry scalar declarations, exact caller argument locations and boundaries for mutation or ambiguous callers. [Required state](Mehscan/Languages/Cpp/NativeRequiredState.cs) · [Allocation proof](Mehscan/Languages/Cpp/NativeArchitectureGuards.cs) · [Operand facts](Mehscan/Languages/Cpp/NativeOperandFacts.cs)
+
+All 248 Release tests passed. Native AOT matched both languages' targeted copy-count path states and 38 operand facts per language. The 49-snippet corpus retained all 121 reference path IDs and 431 of 434 evidence IDs. A saved C++ inventory reopened through the source-review command.
+
+On curl, evidence matches rose from 574 to 595 of 598 and path matches from 21 to 34 of 36. The remaining evidence IDs are reference reads for explicit write opens. The two reference-only paths are a signed-size site closed by an exact guard and an alternate allocation origin at a heap site already in review. Both .NET builds returned 26 sites in each review mode, with 24 of 30 reference sites in common. Five reference-only review sites already have a protected path in both scanners. JsonCpp retained all 20 evidence IDs, its one path, and zero review sites.
+
+Median wall times for five four-worker JSON scans on Linux x64, with warmed inputs and a fresh CLI process for each scan.
+
+| Source | Rust v0.19.0 | Previous .NET AOT (`15f2403`) | Current .NET AOT |
+| --- | ---: | ---: | ---: |
+| curl 8.14.1 | 5,668.2 ms | 1,190.1 ms | 1,491.9 ms |
+| JsonCpp 1.9.6 | 350.4 ms | 146.8 ms | 174.4 ms |
+
 ## Shared investigation and publication
 
 Publication interoperability was checked against v0.19.0 on Linux x64 with a local Turso 0.8.4 server. Each CLI pushed reviews staged by the other. A refresh preserved offline changes while incorporating another writer’s publication. Checkpointed replicas retained their pending changes across later pulls. A dropped commit acknowledgement was reconciled against seven complete upstream publications, and a retry advanced the local watermark and cleared the pending count. The C# CLI also recovered an interrupted replica file replacement before reopening it to the reference CLI.

@@ -1,151 +1,238 @@
-using System.Text.RegularExpressions;
 using AstGrep;
 
 namespace Mehscan;
 
 internal sealed partial class NativeBuildProfiles
 {
-    private sealed record StaticTarget(Language? Language, string[] Sources, Dictionary<string, BuildSymbol> Symbols);
-    private readonly Dictionary<string, StaticTarget[]> staticProfiles = new(PathComparer);
+    private enum BuildSystem { CMake, Meson, Bazel }
+    private sealed record StaticTarget(BuildSystem System, Language? Language, string[]? Sources, Dictionary<string, BuildSymbol> Symbols);
+    private sealed record StaticDirectory(StaticTarget[] Scopes)
+    {
+        internal Dictionary<Language, IReadOnlyDictionary<string, BuildSymbol>?> Defaults { get; } = [];
+    }
+
+    private readonly Dictionary<string, StaticDirectory> staticDirectories = new(PathComparer);
+    private readonly Dictionary<string, List<StaticTarget>> staticVariants = new(PathComparer);
 
     private IReadOnlyDictionary<string, BuildSymbol>? StaticSymbols(string file, Language language)
     {
-        for (string? directory = Path.GetDirectoryName(file); directory != null; directory = Path.GetDirectoryName(directory))
-        {
-            var relative = Path.GetRelativePath(directory, file).Replace('\\', '/');
-            if (!staticProfiles.TryGetValue(directory, out var targets))
-                staticProfiles.Add(directory, targets = ReadStaticBuild(directory));
-            Dictionary<string, BuildSymbol>? symbols = null;
-            foreach (var target in targets)
-            {
-                if (target.Language != null && target.Language != language ||
-                    target.Sources.Length > 0 && !target.Sources.Contains(relative, StringComparer.Ordinal)) continue;
-                if (symbols == null) symbols = new(target.Symbols, StringComparer.Ordinal);
-                else Intersect(symbols, target.Symbols);
-            }
-            if (symbols != null) return symbols.Count == 0 ? null : symbols;
-            if (PathComparer.Equals(directory, root) || PathComparer.Equals(file, root)) break;
-        }
-        return null;
+        var directory = StaticContext(Path.GetDirectoryName(file)!);
+        if (staticVariants.TryGetValue(file, out var variants)) return ResolveStaticSymbols(directory.Scopes, variants, language);
+        if (directory.Scopes.Length == 0) return null;
+        if (!directory.Defaults.TryGetValue(language, out var result))
+            directory.Defaults.Add(language, result = ResolveStaticSymbols(directory.Scopes, [], language));
+        return result;
     }
 
-    private static StaticTarget[] ReadStaticBuild(string directory)
+    private StaticDirectory StaticContext(string directory)
+    {
+        if (staticDirectories.TryGetValue(directory, out var existing)) return existing;
+        StaticTarget[] inherited = PathComparer.Equals(directory, root) ? [] : StaticContext(Path.GetDirectoryName(directory)!).Scopes;
+        var local = ReadStaticBuild(directory);
+        foreach (var target in local)
+        {
+            if (target.Sources == null) continue;
+            foreach (string source in target.Sources)
+            {
+                string path = Path.GetFullPath(source, directory);
+                if (!staticVariants.TryGetValue(path, out var variants)) staticVariants.Add(path, variants = []);
+                variants.Add(target);
+            }
+        }
+        var context = new StaticDirectory(local.Any(t => t.Sources == null)
+            ? [.. inherited, .. local.Where(t => t.Sources == null)] : inherited);
+        staticDirectories.Add(directory, context);
+        return context;
+    }
+
+    private static IReadOnlyDictionary<string, BuildSymbol>? ResolveStaticSymbols(
+        StaticTarget[] scopes, List<StaticTarget> variants, Language language)
+    {
+        Dictionary<string, BuildSymbol>? result = null;
+        foreach (var system in scopes.Concat(variants).Where(t => t.Language == null || t.Language == language).GroupBy(t => t.System))
+        {
+            var inherited = system.Where(t => t.Sources == null).Select(t => t.Symbols).ToArray();
+            var targets = system.Where(t => t.Sources != null).Select(t => t.Symbols).ToArray();
+            if (targets.Length == 0) targets = [new(StringComparer.Ordinal)];
+            Dictionary<string, BuildSymbol>? common = null;
+            foreach (var target in targets)
+            {
+                var current = ConsistentSymbols(inherited.Append(target).SelectMany(s => s));
+                if (common == null) common = current;
+                else Intersect(common, current);
+            }
+            if (result == null) result = common;
+            else Intersect(result, common!);
+        }
+        return result is { Count: > 0 } ? result : null;
+    }
+
+    private StaticTarget[] ReadStaticBuild(string directory)
     {
         List<StaticTarget> targets = [];
-        Parse("CMakeLists.txt", ParseCMake);
-        Parse("meson.build", ParseMeson);
-        Parse("BUILD.bazel", ParseBazel);
-        Parse("BUILD", ParseBazel);
+        Read("CMakeLists.txt", ParseCMake);
+        Read("meson.build", ParseMeson);
+        Read("BUILD.bazel", ParseBazel);
+        Read("BUILD", ParseBazel);
         return [.. targets];
 
-        void Parse(string name, Func<string, IEnumerable<StaticTarget>> reader)
+        void Read(string file, Func<string, IEnumerable<StaticTarget>> parser)
         {
-            string path = Path.Combine(directory, name);
-            if (ChangedPaths.Kind(path) != PathKind.File) return;
+            string path = Path.Combine(directory, file);
+            if (ChangedPaths.Kind(path) != PathKind.File || ignoredBuildFile(path)) return;
             try
             {
-                if (new FileInfo(path).Length > 65536) return;
-                targets.AddRange(reader(WholeLineComment().Replace(File.ReadAllText(path), "")));
+                if (new FileInfo(path).Length <= 65536)
+                    targets.AddRange(parser(File.ReadAllText(path)));
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or RegexMatchTimeoutException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
     }
 
     private static IEnumerable<StaticTarget> ParseCMake(string text)
     {
-        if (!TopLevelCalls(text, out var calls) || calls.Any(c => c.Name is not
-            ("project" or "cmake_minimum_required" or "add_executable" or "add_library" or "target_compile_definitions"))) yield break;
-        var definitions = calls.Where(c => c.Name == "target_compile_definitions")
-            .Select(c => CommandArguments(c.Body).ToArray()).Where(parts => parts.Length >= 3 &&
-                parts[1] is "PRIVATE" or "PUBLIC").ToArray();
-        foreach (var (name, body) in calls)
+        // Bracket arguments can contain arbitrary script text. Leave files with these arguments unresolved.
+        if (text.Contains("[[", StringComparison.Ordinal) || text.Contains("[=", StringComparison.Ordinal)) yield break;
+        var sources = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        var definitions = new Dictionary<string, List<KeyValuePair<string, BuildSymbol>>>(StringComparer.Ordinal);
+        List<KeyValuePair<string, BuildSymbol>> global = [];
+        int depth = 0;
+        foreach (var (call, body, _) in BuildCalls(text))
         {
-            if (name is not ("add_executable" or "add_library")) continue;
-            var parts = CommandArguments(body).ToArray();
-            if (parts.Length < 2) continue;
-            var sources = parts[1..].Where(IsSource).ToArray();
-            if (sources.Length == 0) continue;
-            var symbols = new Dictionary<string, BuildSymbol>(StringComparer.Ordinal);
-            foreach (var define in definitions.Where(d => d[0] == parts[0]).SelectMany(d => d.Skip(2)))
-                AddStaticSymbol(symbols, define);
-            yield return new(null, sources, symbols);
+            string name = call.ToLowerInvariant();
+            if (name is "if" or "foreach" or "while" or "function" or "macro" or "block") { depth++; continue; }
+            if (name is "endif" or "endforeach" or "endwhile" or "endfunction" or "endmacro" or "endblock")
+            {
+                depth = Math.Max(0, depth - 1);
+                continue;
+            }
+            if (depth != 0 || name is not ("add_compile_definitions" or "add_definitions" or "add_executable" or
+                "add_library" or "target_compile_definitions")) continue;
+            var args = CommandArguments(body).ToArray();
+            if (name is "add_compile_definitions" or "add_definitions")
+            {
+                global.AddRange(ParseSymbols(args, allowBare: name == "add_compile_definitions"));
+                continue;
+            }
+            if (args.Length == 0 || !NativeCallIndex.Identifier(args[0])) continue;
+            if (name is "add_executable" or "add_library")
+                sources[args[0]] = args.Skip(1).Where(IsSource).ToArray();
+            if (name != "target_compile_definitions") continue;
+            if (!definitions.TryGetValue(args[0], out var facts)) definitions[args[0]] = facts = [];
+            bool active = false;
+            foreach (string arg in args.Skip(1))
+            {
+                if (arg is "INTERFACE" or "PRIVATE" or "PUBLIC") active = arg != "INTERFACE";
+                else if (active && BuildFact(arg, allowBare: true) is {} fact) facts.Add(fact);
+            }
         }
+        if (global.Count > 0) yield return new(BuildSystem.CMake, null, null, ConsistentSymbols(global));
+        foreach (var (target, files) in sources)
+            if (files.Length > 0) yield return new(BuildSystem.CMake, null, files, ConsistentSymbols(definitions.GetValueOrDefault(target) ?? []));
     }
 
     private static IEnumerable<StaticTarget> ParseMeson(string text)
     {
-        if (!TopLevelCalls(text, out var calls) || calls.Any(c => c.Name is not ("project" or "add_project_arguments"))) yield break;
-        var byLanguage = new Dictionary<Language, Dictionary<string, BuildSymbol>>();
-        foreach (var (name, body) in calls)
+        var starts = new List<(int Start, int End)>();
+        int depth = 0, offset = 0;
+        foreach (var line in text.AsSpan().Split('\n'))
         {
-            if (name != "add_project_arguments") continue;
-            var match = MesonArguments().Match(body);
-            if (!match.Success) yield break;
-            var language = match.Groups["language"].Value == "c" ? Language.C : Language.Cpp;
-            if (!byLanguage.TryGetValue(language, out var current)) byLanguage[language] = current = new(StringComparer.Ordinal);
-            foreach (Match item in QuotedValue().Matches(match.Groups["flags"].Value))
+            var value = text.AsSpan()[line].TrimStart();
+            int comment = value.IndexOf('#');
+            if (comment >= 0) value = value[..comment];
+            if (StartsWord(value, "if") || StartsWord(value, "foreach")) depth++;
+            if (depth == 0) starts.Add((offset, line.End.Value));
+            if (value.TrimEnd() is "endif" or "endforeach") depth = Math.Max(0, depth - 1);
+            offset = line.End.Value + 1;
+        }
+        int range = 0;
+        foreach (var (name, body, start) in BuildCalls(text))
+        {
+            while (range < starts.Count && starts[range].End < start) range++;
+            if (range >= starts.Count || starts[range].Start > start) continue;
+            if (name is not ("add_project_arguments" or "add_global_arguments" or "executable" or "library" or
+                "shared_library" or "static_library" or "both_libraries")) continue;
+            var parts = BuildArguments(body);
+            if (name is "add_project_arguments" or "add_global_arguments")
             {
-                string flag = item.Groups["value"].Value;
-                if (flag.StartsWith("-D", StringComparison.Ordinal)) AddStaticSymbol(current, flag[2..]);
+                if (parts.Any(p => p.StartsWith("native:", StringComparison.Ordinal) || p.StartsWith("native ", StringComparison.Ordinal))) continue;
+                var symbols = ConsistentSymbols(ParseSymbols(parts.TakeWhile(p => !p.Contains(':')).SelectMany(LiteralStrings), false));
+                foreach (string language in LiteralStrings(Attribute(parts, "language", ':')))
+                    if (language is "c" or "cpp" && symbols.Count != 0)
+                        yield return new(BuildSystem.Meson, language == "c" ? Language.C : Language.Cpp, null, symbols);
+                continue;
+            }
+            var files = parts.Skip(1).TakeWhile(p => !p.Contains(':')).SelectMany(LiteralStrings).Where(IsSource);
+            foreach (var group in files.GroupBy(Repository.LanguageFor))
+            {
+                string key = group.Key == Language.C ? "c_args" : "cpp_args";
+                var symbols = ConsistentSymbols(ParseSymbols(LiteralStrings(Attribute(parts, key, ':')), false));
+                yield return new(BuildSystem.Meson, group.Key, [.. group], symbols);
             }
         }
-        foreach (var (language, symbols) in byLanguage) yield return new(language, [], symbols);
     }
+
+    private static bool StartsWord(ReadOnlySpan<char> text, ReadOnlySpan<char> word) =>
+        text.StartsWith(word, StringComparison.Ordinal) && (text.Length == word.Length || char.IsWhiteSpace(text[word.Length]));
 
     private static IEnumerable<StaticTarget> ParseBazel(string text)
     {
-        if (!TopLevelCalls(text, out var calls) || calls.Any(c => c.Name is not ("cc_binary" or "cc_library" or "cc_test" or "load" or "package"))) yield break;
-        foreach (var (name, body) in calls)
+        foreach (var (name, body, start) in BuildCalls(text))
         {
-            if (name is not ("cc_binary" or "cc_library" or "cc_test")) continue;
-            if (body.Contains("copts", StringComparison.Ordinal)) continue;
-            var match = BazelSources().Match(body);
-            var sources = QuotedValue().Matches(match.Groups["items"].Value).Select(m => m.Groups["value"].Value).Where(IsSource).ToArray();
-            if (sources.Length == 0) continue;
-            var symbols = new Dictionary<string, BuildSymbol>(StringComparer.Ordinal);
-            foreach (Match list in BazelDefines().Matches(body))
-                foreach (Match value in QuotedValue().Matches(list.Groups["items"].Value))
-                    AddStaticSymbol(symbols, value.Groups["value"].Value);
-            yield return new(null, sources, symbols);
+            if (name is not ("cc_binary" or "cc_library" or "cc_test") || start > 0 && text[start - 1] != '\n') continue;
+            var parts = BuildArguments(body);
+            var files = LiteralStrings(Attribute(parts, "srcs", '=')).Where(IsSource);
+            var definitions = ParseSymbols(LiteralStrings(Attribute(parts, "defines", '=')).Concat(
+                LiteralStrings(Attribute(parts, "local_defines", '='))), true).ToArray();
+            foreach (var group in files.GroupBy(Repository.LanguageFor))
+            {
+                string key = group.Key == Language.C ? "conlyopts" : "cxxopts";
+                var flags = LiteralStrings(Attribute(parts, "copts", '=')).Concat(LiteralStrings(Attribute(parts, key, '=')));
+                yield return new(BuildSystem.Bazel, group.Key, [.. group], ConsistentSymbols(definitions.Concat(ParseSymbols(flags, false))));
+            }
         }
     }
 
-    private static bool TopLevelCalls(string text, out List<(string Name, string Body)> calls)
+    private static string Attribute(string[] parts, string name, char assignment)
     {
-        calls = [];
-        if (text.Contains('$') || text.Contains('\\') || text.Contains(';')) return false;
-        int position = 0;
-        foreach (Match match in StaticCall().Matches(text))
+        foreach (string part in parts)
         {
-            if (!text.AsSpan(position, match.Index - position).Trim().IsEmpty) return false;
-            calls.Add((match.Groups["name"].Value, match.Groups["body"].Value));
-            position = match.Index + match.Length;
+            int delimiter = part.IndexOf(assignment);
+            if (delimiter > 0 && part.AsSpan(0, delimiter).Trim().SequenceEqual(name)) return part[(delimiter + 1)..].Trim();
         }
-        return text.AsSpan(position).Trim().IsEmpty;
+        return "";
     }
 
     private static bool IsSource(string text) => !Path.IsPathRooted(text) && !text.Split('/').Any(p => p is "" or "." or "..") &&
+        text.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.' or '/' or '+') &&
         Repository.LanguageFor(text) is Language.C or Language.Cpp;
 
-    private static void AddStaticSymbol(Dictionary<string, BuildSymbol> symbols, string text)
+    private static IEnumerable<KeyValuePair<string, BuildSymbol>> ParseSymbols(IEnumerable<string> values, bool allowBare)
     {
-        int at = text.IndexOf('=');
-        string name = at < 0 ? text : text[..at];
-        string value = at < 0 ? "1" : text[(at + 1)..];
-        if (NativeCallIndex.Identifier(name) && (value is "true" or "false" || long.TryParse(value, out _)))
-            symbols[name] = new(true, value);
+        foreach (string value in values)
+            if (BuildFact(value, allowBare) is {} fact) yield return fact;
     }
 
-    [GeneratedRegex(@"(?m)^\s*#[^\r\n]*", RegexOptions.CultureInvariant, 500)]
-    private static partial Regex WholeLineComment();
-    [GeneratedRegex(@"(?<name>[A-Za-z_]\w*)\s*\((?<body>[^()]*)\)", RegexOptions.CultureInvariant, 500)]
-    private static partial Regex StaticCall();
-    [GeneratedRegex("""^\s*(?<flags>(?:['"][^'"]+['"]\s*,\s*)+)language\s*:\s*['"](?<language>c|cpp)['"]\s*,?\s*$""", RegexOptions.CultureInvariant, 500)]
-    private static partial Regex MesonArguments();
-    [GeneratedRegex("""['"](?<value>[^'"]+)['"]""", RegexOptions.CultureInvariant, 500)]
-    private static partial Regex QuotedValue();
-    [GeneratedRegex("""\bsrcs\s*=\s*\[(?<items>(?:\s*['"][^'"]+['"]\s*,?\s*)+)\]""", RegexOptions.CultureInvariant, 500)]
-    private static partial Regex BazelSources();
-    [GeneratedRegex("""\b(?:defines|local_defines)\s*=\s*\[(?<items>(?:\s*['"][^'"]+['"]\s*,?\s*)+)\]""", RegexOptions.CultureInvariant, 500)]
-    private static partial Regex BazelDefines();
+    private static KeyValuePair<string, BuildSymbol>? BuildFact(string text, bool allowBare)
+    {
+        bool defined = !text.StartsWith("-U", StringComparison.Ordinal);
+        if (!defined || text.StartsWith("-D", StringComparison.Ordinal)) text = text[2..];
+        else if (!allowBare) return null;
+        int eq = text.IndexOf('=');
+        string name = eq < 0 ? text : text[..eq];
+        string value = eq < 0 ? "1" : text[(eq + 1)..];
+        if (!NativeCallIndex.Identifier(name) || !defined && eq >= 0 ||
+            !(value is "true" or "false" || long.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out _))) return null;
+        return new(name, new(defined, defined ? value : null));
+    }
+
+    private static Dictionary<string, BuildSymbol> ConsistentSymbols(IEnumerable<KeyValuePair<string, BuildSymbol>> facts)
+    {
+        var symbols = new Dictionary<string, BuildSymbol>(StringComparer.Ordinal);
+        var conflicts = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (name, value) in facts)
+            if (!symbols.TryAdd(name, value) && symbols[name] != value) conflicts.Add(name);
+        foreach (string conflict in conflicts) symbols.Remove(conflict);
+        return symbols;
+    }
 }

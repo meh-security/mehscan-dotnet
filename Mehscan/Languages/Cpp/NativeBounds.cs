@@ -236,7 +236,8 @@ internal sealed partial class NativeDocument
             [("decoded_extent", length), ("cursor", cursor), ("authoritative_extent", total), ("rejection", guard)], [source.Id]);
         var sink = Observe(call.Node, "c-family-remaining-input-read", "sink", "remaining_input_read", RemainingCwes,
             ["native", "remaining-input-sensitive-read", effective ? "remaining-input:validated" : "remaining-input:wrapping-check"],
-            RemainingEngine, [("decoded_extent", length), ("source_cursor", cursor), ("buffer_operation", call.Node)], [source.Id, validation.Id]);
+            RemainingEngine, [("decoded_extent", length), ("source_cursor", cursor), ("buffer_operation", call.Node)], [source.Id, validation.Id],
+            operandFacts: DescribeExtentOperands(call.Node, [("decoded_extent", length), ("source_cursor", cursor), ("authoritative_extent", total)]));
         Relationship(source, sink, RemainingCwes, RemainingPathEngine,
             wrapping ? "offset_plus_extent_check_can_wrap_before_comparison" : "cursor_lower_bound_for_remaining_extent_unproven",
             effective ? validation : null, effective ? null : [Step("ineffective_protection", validation)], keySuffix: "\0CWE-125", depth: 1);

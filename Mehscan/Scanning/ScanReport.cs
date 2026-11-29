@@ -22,6 +22,8 @@ internal static class ScanReport
         }
         var diagnostics = new JsonArray();
         foreach (string message in result.Diagnostics) diagnostics.Add((JsonNode)new JsonObject { ["level"] = "warning", ["message"] = message });
+        if (repo.NativeBuildDiagnostic is {} buildDiagnostic)
+            diagnostics.Add((JsonNode)new JsonObject { ["level"] = "warning", ["message"] = buildDiagnostic, ["path"] = "compile_commands.json" });
         var coverage = Coverage(files, result, evidence, excluded, !Directory.Exists(repo.Root), diagnostics, profile);
         if (result.Configurations is { Count: > 0 } configurations)
             coverage["source_configurations"] = JsonSerializer.SerializeToNode(configurations, OutputContext.Default.DictionaryStringSourceConfiguration);

@@ -4,18 +4,22 @@ namespace Mehscan;
 
 internal sealed record Callee(SourceMatch Observed, string Resolution, string? Canonical);
 internal sealed record NativeEvidenceContext(bool Comment, Availability Availability, Reachability Reachability,
-    Dictionary<string, LiteralFact> Literals, NativeHttpRoute[]? HttpRoutes = null, ResourcePolicy? ResourcePolicy = null);
+    Dictionary<string, LiteralFact> Literals, NativeHttpRoute[]? HttpRoutes = null, ResourcePolicy? ResourcePolicy = null,
+    OperandFact[]? OperandFacts = null);
 internal sealed record CallEvidence(string Id, string RuleId, string Kind, string Capability, string Confidence, string[] CweCandidates,
     Location Location, string? EnclosingSymbol, Callee Callee, Dictionary<string, SourceMatch> Captures, Availability Availability,
     Reachability Reachability, Dictionary<string, LiteralFact> Literals, EvidenceProvenance Provenance, string[] Tags, string[]? RelatedEvidence = null,
     [property: System.Text.Json.Serialization.JsonIgnore] NativeHttpRoute[]? HttpRoutes = null,
-    [property: System.Text.Json.Serialization.JsonIgnore] ResourcePolicy? Policy = null) : EvidenceItem
+    [property: System.Text.Json.Serialization.JsonIgnore] ResourcePolicy? Policy = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] OperandFact[]? OperandFacts = null) : EvidenceItem
 {
-    public NativeEvidenceContext Context => new(false, Availability, Reachability, Literals, HttpRoutes, Policy);
+    public NativeEvidenceContext Context => new(false, Availability, Reachability, Literals, HttpRoutes, Policy, OperandFacts);
 }
 
 internal static class NativeEvidence
 {
+    internal const string ReviewRevision = "managed-native-effects-v1";
+
     public static readonly string[] RuleIds = [
         "c-native-buffer-write", "cpp-native-buffer-write", "c-native-external-input", "cpp-native-external-input",
         "c-format-string-output", "cpp-format-string-output", LocalBufferCapacity.CapacityRule, LocalBufferCapacity.TerminationRule
@@ -75,7 +79,7 @@ internal static class NativeEvidence
             doc.Collect(catalog, project);
         });
         var recordTypes = NativeDocument.HeaderRecordResolver(documents, project);
-        foreach (var doc in documents) doc?.CollectRequiredState(recordTypes);
+        NativeDocument.LinkRequiredState(documents, project, recordTypes);
         NativeDocument.LinkPersistentOwnership(documents, recordTypes);
         NativeDocument.LinkCallbackLifetimes(documents, project, recordTypes);
         NativeDocument.LinkDrogonRoutes(documents);

@@ -51,8 +51,7 @@ internal sealed partial class NativeDocument
             int body = Field(function, "body");
             var releases = sites.Calls.Where(c => c.Node > binding.Site && c.Name.TrimStart(':') == "free" && c.Args.Length == 1 &&
                 SameLocal(binding.Local, c.Arg(0)) && GlobalApi(c).Length != 0 && Applicable(c.Node)).ToArray();
-            var normal = releases.LastOrDefault(c => Ancestor(c.Node, "compound_statement") == body &&
-                IsStraightStatement(c.Node, body) && Covers(allocation.Node, c.Node));
+            var normal = releases.LastOrDefault(c => IsFunctionCleanup(c.Node, body) && Covers(allocation.Node, c.Node));
             if (normal.Args == null || sites.Changes.Any(update => update > binding.Site && update < normal.Node &&
                 !OppositeBranches(allocation.Node, update) && Applicable(update) &&
                 SameLocal(binding.Local, Field(update, Kind(update) == "update_expression" ? "argument" : "left")))) continue;
@@ -63,6 +62,14 @@ internal sealed partial class NativeDocument
                     !Covers(allocation.Node, exit) || OppositeBranches(allocation.Node, exit) || GuardedNullExit(exit, binding.Local) ||
                     SameLocal(Children(exit).FirstOrDefault(-1), binding.Local) ||
                     !tree.Ancestors(exit).TakeWhile(n => n != body).Any(n => Kind(n) is "if_statement" or "switch_statement")) continue;
+                int block = Ancestor(exit, "compound_statement");
+                var before = releases.LastOrDefault(c => c.Node < exit && Ancestor(c.Node, "compound_statement") == block &&
+                    IsStraightStatement(c.Node, block) && Dominates(c.Node, exit) && Covers(c.Node, exit) &&
+                    !OppositeBranches(allocation.Node, c.Node));
+                if (sites.Changes.Any(n => n > binding.Site && n < exit && Applicable(n) && !OppositeBranches(allocation.Node, n) &&
+                    !OppositeBranches(n, exit) && Kind(Field(n, "left")) is "field_expression" or "subscript_expression" &&
+                    SameLocal(Field(n, "right"), binding.Local))) continue;
+
                 int failingCall = -1;
                 bool escaped = false;
                 foreach (var c in sites.Calls.Where(c => c.Node > binding.Site && c.Node < exit && !OppositeBranches(allocation.Node, c.Node) &&
@@ -73,7 +80,7 @@ internal sealed partial class NativeDocument
                         GuardedNullExit(exit, result.Local) && Dominates(c.Node, exit) && Covers(c.Node, exit) &&
                         Unchanged(sites, result.Local, result.Site, exit))
                         failingCall = c.Node;
-                    else { escaped = true; break; }
+                    else if (before.Args == null) { escaped = true; break; }
                 }
                 if (escaped) continue;
 
@@ -81,9 +88,6 @@ internal sealed partial class NativeDocument
                     ["native", "local-heap-allocation"], HeapEngine, [("local", binding.Local), ("allocation", allocation.Node)]);
                 var release = Observe(normal.Node, "c-family-local-heap-deallocation", "sink", "local_heap_deallocation", HeapCwe,
                     ["native", "same-function-release-contract"], HeapEngine, [("local", normal.Arg(0)), ("contract_release", normal.Node)], [origin.Id]);
-                int block = Ancestor(exit, "compound_statement");
-                var before = releases.LastOrDefault(c => c.Node < exit && Ancestor(c.Node, "compound_statement") == block &&
-                    IsStraightStatement(c.Node, block) && Dominates(c.Node, exit) && Covers(c.Node, exit));
                 var protection = before.Args == null ? null : Observe(before.Node, "c-family-early-exit-deallocation", "validation",
                     "early_exit_deallocation", HeapCwe, ["native", "same-block-release-before-return"], HeapEngine,
                     [("local", before.Arg(0)), ("early_release", before.Node), ("early_exit", exit)], [release.Id]);
@@ -114,6 +118,14 @@ internal sealed partial class NativeDocument
     }
 
     private bool IsStraightStatement(int node, int block) => Kind(Parent(node)) == "expression_statement" && Parent(Parent(node)) == block;
+
+    private bool IsFunctionCleanup(int node, int body)
+    {
+        if (Kind(Parent(node)) != "expression_statement") return false;
+        int statement = Parent(Parent(node));
+        while (Kind(statement) == "labeled_statement") statement = Parent(statement);
+        return statement == body;
+    }
 
     private bool GuardedNullExit(int exit, int local)
     {

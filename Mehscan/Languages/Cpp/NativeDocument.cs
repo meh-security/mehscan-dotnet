@@ -216,7 +216,7 @@ internal sealed partial class NativeDocument(SourceFile file, SourceText source,
 
     private CallEvidence Observe(int node, string rule, string kind, string capability, string[] cwes, string[] tags, string engine,
         (string Role, int Node)[] operands, string[]? related = null, string confidence = "high", string? identity = null,
-        int locationNode = -1, Availability? availability = null)
+        int locationNode = -1, Availability? availability = null, OperandFact[]? operandFacts = null)
     {
         var captures = new Dictionary<string, SourceMatch>(operands.Length, StringComparer.Ordinal);
         var facts = new Dictionary<string, LiteralFact>(operands.Length, StringComparer.Ordinal);
@@ -232,6 +232,7 @@ internal sealed partial class NativeDocument(SourceFile file, SourceText source,
         if (identity != null) item = item with { Id = EvidenceId.For(file.Relative, identity, tree[node].Start, tree[node].End) };
         if (locationNode >= 0) item = item with { Location = Locate(locationNode) };
         if (availability != null) item = item with { Availability = availability };
+        if (operandFacts != null) item = item with { OperandFacts = operandFacts };
         return Record(item);
     }
 

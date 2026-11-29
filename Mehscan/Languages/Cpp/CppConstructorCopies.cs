@@ -178,15 +178,15 @@ internal sealed partial class NativeDocument
         return new(name, parameters.Length, Match(function), Names.QualifiedName(function, target), call.Args.Length);
     }
 
-    private (int Node, SourceMatch[]? Definitions) FindCallGuard(NativeSourceProject project, FunctionSites sites, int input, int use, ulong amount)
+    private (int Node, SourceMatch[]? Definitions) FindCallGuard(NativeSourceProject project, FunctionSites sites, int input, int use, ulong amount, bool signed)
     {
         if (Flow.At(use).State != "reachable") return (-1, null);
         foreach (var call in sites.Calls)
         {
             if (call.Node >= use) break;
             if (!Applicable(call.Node) || !IsStraightStatement(call.Node, Ancestor(use, "compound_statement")) ||
-                !Covers(call.Node, use) || !Unchanged(sites, input, call.Node, use) || !NoCallCanChange(sites, input, call.Node, use) ||
-                !MinimumTest(call.Arg(0), input, amount) || call.Args.Skip(1).Any(a => !PlainCopyOperand(a))) continue;
+                !CopyGuardStable(sites, input, call.Node, use) ||
+                !MinimumTest(call.Arg(0), input, amount, signed, positive: true) || call.Args.Skip(1).Any(a => !PlainCopyOperand(a))) continue;
             string? name = Names.OwnedProjectName(call.Node, call.Name.Split('<', 2)[0], project.HasGuard, types: false);
             if (name == null) continue;
             if (project.ProvesRejection(file.FullPath, name, call.Args.Length, NativeSourceProject.NamespaceOf(name)) is {} definitions)
@@ -195,13 +195,4 @@ internal sealed partial class NativeDocument
         return (-1, null);
     }
 
-    private bool MinimumTest(int node, int input, ulong amount, int depth = 0)
-    {
-        node = Unwrap(node);
-        if (depth >= 6 || Kind(node) != "binary_expression") return false;
-        int left = Unwrap(Field(node, "left")), right = Unwrap(Field(node, "right")), op = Field(node, "operator");
-        if (Is(op, "&&"u8)) return MinimumTest(left, input, amount, depth + 1) || MinimumTest(right, input, amount, depth + 1);
-        return SameLocal(left, input) && Unsigned(right, out ulong bound) &&
-            (Is(op, ">="u8) && bound >= amount || Is(op, ">"u8) && (amount == 0 || bound >= amount - 1));
-    }
 }

@@ -60,7 +60,7 @@ internal sealed partial class NativeDocument
             ["native", "arithmetic"], ArithmeticEngine, [("result", local), ("source_type", from), ("target_type", type), ("value", operand)]);
         var use = Observe(division, "c-family-narrowed-divisor", "sink", "arithmetic_division", DivideCwe,
             ["native", "arithmetic"], ArithmeticEngine, [("divisor", right), ("narrowed_result", right)], [value.Id]);
-        int guard = FindRejectingGuard(sites, body, local, binding, division, 0, zero: true);
+        int guard = FindNonzeroGuard(sites, body, local, binding, division);
         var check = guard < 0 ? null : Observe(guard, "c-family-narrowed-divisor-nonzero-validation", "validation", "nonzero_validation",
             DivideCwe, ["native", "exact-local-nonzero-guard"], ArithmeticEngine, [("divisor", right)], [use.Id]);
         string state = check == null ? "Unknown" : "Protected";
@@ -72,7 +72,7 @@ internal sealed partial class NativeDocument
             state.ToLowerInvariant(), steps, reasons, new("mehscan c-family arithmetic relationship 1", 1), check == null ? null : [check.Id]));
     }
 
-    private int FindRejectingGuard(FunctionSites sites, int body, int local, int after, int use, ulong minimum, bool zero = false)
+    private int FindNonzeroGuard(FunctionSites sites, int body, int local, int after, int use)
     {
         foreach (int branch in Within(body, "if_statement"))
         {
@@ -80,18 +80,12 @@ internal sealed partial class NativeDocument
                 !NoCallCanChange(sites, local, branch, use)) continue;
             int raw = Field(branch, "condition");
             int condition = Unwrap(raw);
-            if (zero && Kind(condition) == "unary_expression" && Is(Field(condition, "operator"), "!"u8) &&
+            if (Kind(condition) == "unary_expression" && Is(Field(condition, "operator"), "!"u8) &&
                 SameLocal(Field(condition, "argument"), local)) return raw;
-            if (Kind(condition) != "binary_expression") continue;
+            if (Kind(condition) != "binary_expression" || !Is(Field(condition, "operator"), "=="u8)) continue;
             int left = Unwrap(Field(condition, "left")), right = Unwrap(Field(condition, "right"));
-            string op = Text(Field(condition, "operator"));
-            if (SameLocal(right, local))
-            {
-                (left, right) = (right, left);
-                op = op switch { ">" => "<", ">=" => "<=", _ => op };
-            }
-            if (!SameLocal(left, local) || !Unsigned(right, out ulong bound)) continue;
-            if (zero && op == "==" && bound == 0 || !zero && (op == "<" && bound >= minimum || op == "<=" && bound >= minimum - 1)) return raw;
+            if (SameLocal(right, local)) (left, right) = (right, left);
+            if (SameLocal(left, local) && Unsigned(right, out ulong bound) && bound == 0) return raw;
         }
         return -1;
     }
@@ -102,6 +96,4 @@ internal sealed partial class NativeDocument
         return Kind(node) is "return_statement" or "throw_statement";
     }
 
-    private bool Unsigned(int node, out ulong result) => ulong.TryParse(Text(node).AsSpan().Trim().TrimEnd("uU"),
-        System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out result);
 }

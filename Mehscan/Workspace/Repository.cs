@@ -10,11 +10,12 @@ internal sealed class Repository
 {
     private sealed record IgnoreFile(int Priority, string Directory, IgnorePattern[] Rules);
     private readonly Lazy<NativeBuildProfiles> nativeProfiles;
+    private readonly Dictionary<string, List<IgnoreFile>> buildIgnores = new(StringComparer.Ordinal);
     public string Root { get; }
     public Repository(string root)
     {
         Root = Path.GetFullPath(root);
-        nativeProfiles = new(() => new NativeBuildProfiles(Root));
+        nativeProfiles = new(() => new NativeBuildProfiles(Root, IsIgnoredBuildFile));
         if (!Path.Exists(Root)) throw new DirectoryNotFoundException($"Cannot access scan root {Root}");
     }
 
@@ -64,16 +65,7 @@ internal sealed class Repository
     private void Walk(string dir, string prefix, List<IgnoreFile> inherited, List<SourceFile> files, string? selected, bool includeTests, bool listLinks, List<string>? excluded = null, List<string>? ignoredSubtrees = null)
     {
         var ignores = new List<IgnoreFile>(inherited);
-        if (IsPlainDirectory(Path.Combine(dir, ".git")) && IsPlainDirectory(Path.Combine(dir, ".git/info")))
-            AddIgnore(".git/info/exclude", 0);
-        AddIgnore(".gitignore", 1);
-        AddIgnore(".ignore", 2);
-        void AddIgnore(string name, int priority)
-        {
-            var file = Path.Combine(dir, name);
-            if (ChangedPaths.Kind(file) == PathKind.File)
-                ignores.Add(new(priority, prefix, File.ReadLines(file).Select(s => new IgnorePattern(s)).ToArray()));
-        }
+        AddIgnoreFiles(ignores, dir, prefix);
 
         foreach (var entry in new DirectoryInfo(dir).EnumerateFileSystemInfos())
         {
@@ -83,16 +75,7 @@ internal sealed class Repository
             bool Selected() => selected == null || selected == relative ||
                 directory && selected.StartsWith(relative + "/", StringComparison.Ordinal);
             if (excluded == null && !Selected()) continue;
-            int priority = -1;
-            bool ignored = false;
-            foreach (var ignore in ignores)
-            {
-                if (ignore.Priority < priority) continue;
-                var local = relative.AsSpan(ignore.Directory.Length);
-                foreach (var rule in ignore.Rules)
-                    if (rule.Matches(local, directory)) { ignored = !rule.Negate; priority = ignore.Priority; }
-            }
-            if (ignored) continue;
+            if (Ignored(ignores, relative, directory)) continue;
             if (excluded == null && directory && !entry.Attributes.HasFlag(FileAttributes.ReparsePoint) && IsExcludedDirectory(relative, entry.Name))
             {
                 ignoredSubtrees?.Add(relative + "/");
@@ -117,6 +100,52 @@ internal sealed class Repository
             else if (ChangedPaths.Kind(entry.FullName) == PathKind.File) files.Add(new(entry.FullName, relative, null));
         }
     }
+
+    private static void AddIgnoreFiles(List<IgnoreFile> ignores, string directory, string prefix)
+    {
+        if (IsPlainDirectory(Path.Combine(directory, ".git")) && IsPlainDirectory(Path.Combine(directory, ".git/info")))
+            Add(".git/info/exclude", 0);
+        Add(".gitignore", 1);
+        Add(".ignore", 2);
+
+        void Add(string name, int priority)
+        {
+            var path = Path.Combine(directory, name);
+            if (ChangedPaths.Kind(path) == PathKind.File)
+                ignores.Add(new(priority, prefix, File.ReadLines(path).Select(s => new IgnorePattern(s)).ToArray()));
+        }
+    }
+
+    private static bool Ignored(List<IgnoreFile> ignores, string relative, bool directory)
+    {
+        int priority = -1;
+        bool ignored = false;
+        foreach (var ignore in ignores)
+        {
+            if (ignore.Priority < priority) continue;
+            var local = relative.AsSpan(ignore.Directory.Length);
+            foreach (var rule in ignore.Rules)
+                if (rule.Matches(local, directory)) { ignored = !rule.Negate; priority = ignore.Priority; }
+        }
+        return ignored;
+    }
+
+    private bool IsIgnoredBuildFile(string path)
+    {
+        string relative = Path.GetRelativePath(Root, path).Replace('\\', '/');
+        return Ignored(DirectoryIgnores(Path.GetDirectoryName(path)!), relative, false);
+
+        List<IgnoreFile> DirectoryIgnores(string directory)
+        {
+            if (buildIgnores.TryGetValue(directory, out var cached)) return cached;
+            string parent = Path.GetRelativePath(Root, directory).Replace('\\', '/');
+            var ignores = parent == "." ? new List<IgnoreFile>() : new(DirectoryIgnores(Path.GetDirectoryName(directory)!));
+            AddIgnoreFiles(ignores, directory, parent == "." ? "" : parent + "/");
+            return buildIgnores[directory] = ignores;
+        }
+    }
+
+    internal string? NativeBuildDiagnostic => nativeProfiles.IsValueCreated ? nativeProfiles.Value.Diagnostic : null;
 
     private static bool IsPlainDirectory(string path) =>
         Directory.Exists(path) && !File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint);

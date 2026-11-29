@@ -1,6 +1,7 @@
 namespace Mehscan;
 
-internal sealed record NativeSourceIndex(string Path, string[] Headers, Dictionary<string, NativeCopyEffect?> Effects,
+internal sealed record NativeSourceIndex(string Path, AstGrep.Language Language, string[] Headers, Dictionary<string, NativeCopyEffect?> Effects,
+    HashSet<string>? AmbiguousFunctions,
     NativeConstructor[] Constructors, Dictionary<string, NativeRejectEffect?> Guards, HashSet<(string Name, int Arity)> GuardDeclarations,
     NativeInvalidationContract[] Invalidations);
 
@@ -20,6 +21,13 @@ internal sealed partial class NativeSourceProject(IEnumerable<NativeSourceIndex>
     }
 
     internal IEnumerable<string> IncludedPaths(string path) => Included(path).Select(file => file.Path);
+
+    internal bool HasUniqueExternalStateDefinition(string name, string caller, string definition) =>
+        documents.TryGetValue(caller, out var source) && documents.Values.All(file =>
+            file.Language != source.Language || documents.Comparer.Equals(file.Path, definition) || !file.Effects.ContainsKey(name));
+
+    internal bool AmbiguousDefinition(string path, string name) =>
+        documents.TryGetValue(path, out var file) && file.AmbiguousFunctions?.Contains(name) == true;
 
     internal void IndexInvalidationPrototypes(NativeDocument?[] sources, ParallelOptions workers)
     {
@@ -73,6 +81,7 @@ internal sealed partial class NativeDocument
             catch (ArgumentException) { }
         }
         var effects = new Dictionary<string, NativeCopyEffect?>(StringComparer.Ordinal);
+        HashSet<string>? ambiguous = null;
         var constructors = new List<NativeConstructor>();
         var guards = new Dictionary<string, NativeRejectEffect?>(StringComparer.Ordinal);
         var invalidations = new List<NativeInvalidationContract>();
@@ -86,7 +95,11 @@ internal sealed partial class NativeDocument
             if (tree.Language == AstGrep.Language.Cpp && candidate) IndexConstructorDefinition(function, constructors);
             if (!Names.FreeFunctionName(function, out string name)) continue;
             var effect = candidate ? SummarizeCopy(function) : null;
-            if (!effects.TryAdd(name, effect)) effects[name] = null;
+            if (!effects.TryAdd(name, effect))
+            {
+                effects[name] = null;
+                (ambiguous ??= new(StringComparer.Ordinal)).Add(name);
+            }
             if (tree.Language == AstGrep.Language.Cpp)
             {
                 var guard = RejectionSummary(function, name);
@@ -102,6 +115,6 @@ internal sealed partial class NativeDocument
                 if (parameters.Length != 0 && Is(Field(parameters[0], "type"), "bool"u8))
                     declarations.Add((name, parameters.Length));
             }
-        return new(file.FullPath, [..includes], effects, [..constructors], guards, declarations, [..invalidations]);
+        return new(file.FullPath, tree.Language, [..includes], effects, ambiguous, [..constructors], guards, declarations, [..invalidations]);
     }
 }

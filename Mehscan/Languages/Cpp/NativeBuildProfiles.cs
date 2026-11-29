@@ -10,16 +10,23 @@ internal sealed partial class NativeBuildProfiles
 {
     private sealed record Profile(Language? Language, Dictionary<string, BuildSymbol> Symbols);
     private static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-    private readonly Dictionary<string, Language?> directories = new(PathComparer);
+    private readonly Dictionary<string, Profile> directories = new(PathComparer);
     private readonly Dictionary<string, Profile> profiles = new(PathComparer);
     private readonly string root;
+    private readonly Func<string, bool> ignoredBuildFile;
+    private readonly bool projectDirectory;
+    private readonly bool hasCompilationDatabase;
     private Language fallback = Language.Cpp;
+    internal string? Diagnostic { get; }
 
-    public NativeBuildProfiles(string root)
+    public NativeBuildProfiles(string root, Func<string, bool> ignoredBuildFile)
     {
+        root = Path.TrimEndingDirectorySeparator(root);
         this.root = root;
+        this.ignoredBuildFile = ignoredBuildFile;
+        if (!(projectDirectory = Directory.Exists(root))) return;
         string database = Path.Combine(root, "compile_commands.json");
-        if (ChangedPaths.Kind(database) != PathKind.File) return;
+        if (!(hasCompilationDatabase = ChangedPaths.Kind(database) == PathKind.File)) return;
         try
         {
             using var input = File.OpenRead(database);
@@ -33,34 +40,56 @@ internal sealed partial class NativeBuildProfiles
                 string[] arguments = command.Arguments is { Length: > 0 } args ? args : CommandArguments(command.Command).ToArray();
                 var (language, symbols) = ReadFlags(file, arguments);
                 if (language == null) continue;
-                if (profiles.TryGetValue(file, out var prior))
-                {
-                    Intersect(symbols, prior.Symbols);
-                    profiles[file] = new(prior.Language == language ? language : null, symbols);
-                }
-                else profiles.Add(file, new(language, symbols));
-                directories[directory] = directories.TryGetValue(directory, out var old) && old != language ? null : language;
+                AddProfile(profiles, file, language.Value, symbols);
+                AddProfile(directories, directory, language.Value, symbols);
             }
-            if (directories.Count > 0 && directories.Values.All(l => l == Language.C)) fallback = Language.C;
+            if (directories.Count > 0 && directories.Values.All(p => p.Language == Language.C)) fallback = Language.C;
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or ArgumentException)
         {
             directories.Clear();
             profiles.Clear();
+            Diagnostic = "compile_commands.json could not be read or parsed: " + e.Message;
         }
+    }
+
+    private static void AddProfile(Dictionary<string, Profile> index, string path, Language language, Dictionary<string, BuildSymbol> symbols)
+    {
+        if (!index.TryGetValue(path, out var prior))
+        {
+            index.Add(path, new(language, new(symbols, StringComparer.Ordinal)));
+            return;
+        }
+        Intersect(prior.Symbols, symbols);
+        if (prior.Language != language && prior.Language != null) index[path] = prior with { Language = null };
     }
 
     internal (Language Language, IReadOnlyDictionary<string, BuildSymbol>? Symbols) Resolve(string file, Language inferred)
     {
+        if (!projectDirectory) return (inferred, null);
         if (profiles.TryGetValue(file, out var profile))
             return (profile.Language ?? inferred, profile.Symbols.Count == 0 ? null : profile.Symbols);
-        if (!Path.GetExtension(file).Equals(".h", StringComparison.OrdinalIgnoreCase)) return (inferred, StaticSymbols(file, inferred));
+        bool header = Path.GetExtension(file).Equals(".h", StringComparison.OrdinalIgnoreCase);
+        if (!hasCompilationDatabase)
+        {
+            if (!header) return (inferred, StaticSymbols(file, inferred));
+            var c = StaticSymbols(file, Language.C);
+            var cpp = StaticSymbols(file, Language.Cpp);
+            if (c == null || cpp == null) return (inferred, null);
+            var common = new Dictionary<string, BuildSymbol>(c, StringComparer.Ordinal);
+            Intersect(common, cpp);
+            return (inferred, common.Count == 0 ? null : common);
+        }
         for (string? parent = Path.GetDirectoryName(file); parent != null; parent = Path.GetDirectoryName(parent))
-            if (directories.TryGetValue(parent, out var language)) return (language ?? fallback, null);
-        return (fallback, null);
+        {
+            if (directories.TryGetValue(parent, out var directory))
+                return (header ? directory.Language ?? fallback : inferred, directory.Symbols.Count == 0 ? null : directory.Symbols);
+            if (PathComparer.Equals(parent, root)) break;
+        }
+        return (header ? fallback : inferred, null);
     }
 
-    private static void Intersect(Dictionary<string, BuildSymbol> keep, Dictionary<string, BuildSymbol> other)
+    private static void Intersect(Dictionary<string, BuildSymbol> keep, IReadOnlyDictionary<string, BuildSymbol> other)
     {
         foreach (string key in keep.Keys.Where(key => !other.TryGetValue(key, out var value) || keep[key] != value).ToArray())
             keep.Remove(key);

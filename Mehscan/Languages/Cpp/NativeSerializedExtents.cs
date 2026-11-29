@@ -130,7 +130,9 @@ internal sealed partial class NativeDocument
                 [("rejecting_checks", guard), ("loaded_scalar", scalar), ("extent_operands", formula)], [source.Id]);
             var sink = Observe(Parent(binding), "c-family-loaded-memory-extent", "sink", "loaded_memory_extent", LoadedCwes,
                 ["native", "same-allocation-and-copy-extent"], LoadedEngine, [("allocation", allocation.Node), ("extent", extent),
-                 ("extent_computation", formula), ("memory_operation", copy.Node)], proof == null ? [source.Id] : [source.Id, proof.Id]);
+                 ("extent_computation", formula), ("memory_operation", copy.Node)], proof == null ? [source.Id] : [source.Id, proof.Id],
+                operandFacts: DescribeExtentOperands(Parent(binding),
+                    [("extent", extent), ("loaded_scalar", scalar), ("extent_computation", formula)]));
             string state = proof == null ? "unknown" : "protected";
             string key = proof == null ? "Unknown" : "Protected";
             string reason = "effective_operand_types_and_input_control_require_confirmation";

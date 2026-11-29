@@ -153,14 +153,15 @@ internal sealed partial class NativeDocument
 
     private void CollectCppOwnership()
     {
-        if (!HasText("new"u8) && !HasText("make_unique"u8)) return;
+        if (HasText("make_unique"u8)) CollectCppFactoryOwners();
+        if (!HasText("new"u8)) return;
         foreach (var (function, sites) in Scopes())
         {
             int body = Field(function, "body");
             var allocations = new Dictionary<int, List<RawAllocation>>();
             for (int n = body + 1; body >= 0 && n < tree[body].Next; n++)
             {
-                if (Kind(n) is not ("new_expression" or "delete_expression" or "init_declarator" or "declaration" or "call_expression") ||
+                if (Kind(n) is not ("new_expression" or "delete_expression" or "init_declarator" or "declaration") ||
                     Function(n) != function || !Applicable(n)) continue;
                 switch (Kind(n))
                 {
@@ -206,17 +207,63 @@ internal sealed partial class NativeDocument
                             FindRawAllocation(allocations, sites, operand, n) is {} direct)
                             EmitCppOwner(direct, n, name, directFamily, operand);
                         break;
-                    default:
-                        int callee = Field(n, "function");
-                        if (callee < 0 || !tree.Text(callee).StartsWith("std::make_unique<"u8) ||
-                            AssignedLocal(n) is not {} made || Kind(Parent(made.Site)) != "declaration") break;
-                        int ownerNode = made.Site;
-                        bool madeArray = Text(callee).AsSpan().Contains("[]>", StringComparison.Ordinal);
-                        EmitCppOwner(new(n, made.Site, made.Local, madeArray), ownerNode, made.Local, madeArray, -1);
-                        break;
                 }
             }
         }
+    }
+
+    private void CollectCppFactoryOwners()
+    {
+        foreach (int call in Within(0, "call_expression"))
+        {
+            int callee = Field(call, "function");
+            int template = callee;
+            while (Kind(template) == "qualified_identifier") template = Field(template, "name");
+            if (Kind(template) != "template_function" || !Is(Field(template, "name"), "make_unique"u8) ||
+                !ApplicableFactoryCall(call, callee) || !Names.StandardTemplate(callee, "make_unique")) continue;
+            int type = Children(Field(template, "arguments")).FirstOrDefault(-1);
+            if (Kind(type) != "type_descriptor") continue;
+            bool array = Kind(Field(type, "declarator")) == "abstract_array_declarator";
+            var (site, owner) = FactoryOwner(call, callee);
+            EmitCppOwner(new(call, site, owner, array), site, owner, array, -1);
+        }
+    }
+
+    private bool ApplicableFactoryCall(int call, int callee)
+    {
+        if (!WellFormed(call))
+        {
+            // The template determines the allocation family. Preprocessor arms
+            // inside the arguments can leave an error in an otherwise bounded call.
+            if (!recovered || tree[callee].HasError || tree[callee].Missing || Function(call) < 0) return false;
+            int arguments = Field(call, "arguments");
+            if (Kind(arguments) != "argument_list") return false;
+            var text = tree.Text(arguments);
+            if (text.Length < 2 || text[0] != '(' || text[^1] != ')') return false;
+        }
+        return Available(call).State != "excluded" && Flow.At(call).State != "unreachable";
+    }
+
+    private (int Site, int Owner) FactoryOwner(int call, int callee)
+    {
+        int value = call;
+        for (int parent = Parent(value); parent >= 0; parent = Parent(value))
+        {
+            string kind = Kind(parent);
+            if (kind == "init_declarator" && Field(parent, "value") == value &&
+                DeclaratorNode(Field(parent, "declarator")) is >= 0 and var local) return (parent, local);
+            if (kind == "assignment_expression" && Is(Field(parent, "operator"), "="u8) && Field(parent, "right") == value)
+            {
+                int owner = Unwrap(Field(parent, "left"));
+                if (Kind(owner) is "identifier" or "field_expression" or "subscript_expression") return (parent, owner);
+            }
+            if (kind != "parenthesized_expression" &&
+                !(kind == "conditional_expression" && (Field(parent, "consequence") == value || Field(parent, "alternative") == value)) &&
+                !(kind is "argument_list" or "initializer_list" && Kind(Parent(parent)) == "init_declarator" && SingleOperand(parent) == value)) break;
+            value = parent;
+        }
+        // The factory creates a unique owner even when its result is consumed by another call.
+        return (call, callee);
     }
 
     private bool OrdinaryNew(int node)
@@ -228,10 +275,12 @@ internal sealed partial class NativeDocument
     private bool? UniqueOwner(int declaration)
     {
         if (Kind(declaration) != "declaration") return null;
-        var type = Text(Field(declaration, "type")).AsSpan().Trim();
-        if (!type.StartsWith("std::unique_ptr<", StringComparison.Ordinal)) return null;
+        int node = Field(declaration, "type");
+        if (node < 0 || tree.Text(node).IndexOf("unique_ptr"u8) < 0 || !Names.StandardTemplate(node, "unique_ptr")) return null;
+        var type = Text(node).AsSpan().Trim();
+        int start = type.IndexOf('<');
         int depth = 0;
-        for (int i = "std::unique_ptr".Length; i < type.Length; i++)
+        for (int i = start; i < type.Length; i++)
         {
             if (type[i] == '<') depth++;
             else if (type[i] == '>') depth--;

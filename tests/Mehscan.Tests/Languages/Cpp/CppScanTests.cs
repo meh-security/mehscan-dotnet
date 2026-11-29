@@ -5,6 +5,47 @@ namespace Mehscan.Cpp.Tests;
 public sealed class CppScanTests
 {
     [Fact]
+    public void UniqueFactoriesTrackAssignmentsAndTemporariesWithoutClaimingAnOuterOwner()
+    {
+        using var repo = new TestRepository();
+        repo.Write("owners.cpp", """
+            #include <memory>
+            struct Record { Record(int = 0, int = 0); };
+            namespace library = ::std;
+            auto shared = std::make_unique<Record>();
+            struct Session {
+                std::unique_ptr<Record> owner;
+                void reset() {
+                    this->owner = library::make_unique<Record>();
+                    auto array = ::std::make_unique<Record [ ]>(2);
+                    auto handle = registry.emplace(1, std::make_unique<Record>());
+                    auto configured = std::make_unique<Record>(
+                        1
+            #if defined(EXTRA_FIELDS)
+                        , 2
+            #endif
+                    );
+                }
+            };
+            namespace example {
+                namespace std { template<class T> T make_unique(); }
+                auto custom = std::make_unique<Record>();
+            }
+            #define make_unique another_factory
+            auto rewritten = std::make_unique<Record>();
+            """);
+
+        var report = repo.Evidence();
+        var owners = report.Evidence.OfType<CallEvidence>().Where(e => e.RuleId == "cpp-standard-unique-owner").ToArray();
+        Assert.Equal(["shared", "this->owner", "array", "std::make_unique<Record>", "configured"], owners.Select(e => e.Captures["owner"].Text));
+        Assert.Equal("array", owners[2].Captures["owner_family"].Text);
+        var temporary = owners[3];
+        Assert.Equal("std::make_unique<Record>()", temporary.Captures["owner_declaration"].Text);
+        Assert.Equal(5, report.SecurityPaths!.Length);
+        Assert.All(report.SecurityPaths, path => Assert.Equal("protected", path.State));
+    }
+
+    [Fact]
     public void FileStreamsCaptureThePathAndEffectiveOpenMode()
     {
         using var repo = new TestRepository();

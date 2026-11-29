@@ -446,18 +446,9 @@ internal sealed class NativeCallIndex
 
     internal bool StandardTemplate(int node, string name)
     {
-        EnsureIndexed();
         string spelling = Compact(node);
         int angle = spelling.IndexOf('<');
-        if (angle < 0 || Macro(name, node)) return false;
-        string head = spelling[..angle];
-        if (head == "::std::" + name) return true;
-        if (head == "std::" + name)
-            return Lookup(node, "std") is null or { Namespace: true, Target: "std" };
-        if (head == name) return Lookup(node, name) is { Namespace: false, Target: var imported } &&
-            (imported == "std::" + name || imported == "::std::" + name);
-        int split = head.LastIndexOf("::", StringComparison.Ordinal);
-        return split > 0 && head[(split + 2)..] == name && Lookup(node, head[..split]) is { Namespace: true, Target: "std" or "::std" };
+        return angle > 0 && StandardName(node, spelling[..angle], name);
     }
 
     internal string? StandardFileStream(int node) => StandardStreamType(node) is ("ifstream" or "ofstream" or "fstream") and var stream ? stream : null;
@@ -518,10 +509,11 @@ internal sealed class NativeCallIndex
         return count > 0 && StandardFileStream(Field(declaration, "type")) != null;
     }
 
-    internal bool StandardApi(int node, string name)
+    internal bool StandardApi(int node, string name) => node >= 0 && StandardName(node, Compact(node), name);
+
+    private bool StandardName(int node, string spelling, string name)
     {
-        if (node < 0 || Macro(name, node)) return false;
-        string spelling = Compact(node);
+        if (Macro(name, node)) return false;
         if (spelling == name && Lookup(node, name) is { Namespace: false, Target: {} target } binding && Kind(binding.Node) == "using_declaration")
         {
             spelling = target;

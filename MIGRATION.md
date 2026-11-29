@@ -296,6 +296,23 @@ Rust v0.19.0 recognized basic stdio and descriptor opens, `fread`, and direct C+
 
 Native AOT added 11 observations and one path on nghttp2. Value and Comprehensive each returned two review sites, including the file write whose path comes from an environment setting. The `fdopen` observation retains its descriptor while its conditional origin remains unresolved. Memcached added eight read observations and returned 46 sites in each mode. The two scans retained all previous observations and paths. Median four-worker scans over five warmed runs changed from 658.0 to 702.8 ms on nghttp2 and from 400.4 to 367.3 ms on Memcached.
 
+### C and C++ reference recheck
+
+The 31 C and C++ rules in 12 catalog files match the v0.19.0 release source byte for byte. The procedural review compared the reference's registered native passes with the managed source passes. C++ `make_unique` now records owners created by direct assignments and records a factory temporary when the enclosing call consumes it. Standard namespace binding and the complete template argument determine the allocation family. This also covers bounded calls with preprocessor alternatives in the arguments. [C++ ownership](Mehscan/Languages/Cpp/NativeOwnership.cs)
+
+All 255 Release tests passed. The final Native AOT build matched all 121 reference path IDs and 431 of 434 evidence IDs across 49 standalone snippets. The three evidence ID differences are explicitly writable opens classified as reads in the reference.
+
+| Application | Matching evidence IDs / reference | Matching path IDs / reference | Review sites per mode, Rust / .NET |
+| --- | ---: | ---: | ---: |
+| curl 8.14.1 | 595 / 598 | 34 / 36 | 30 / 26 |
+| JsonCpp 1.9.6 | 20 / 20 | 1 / 1 | 0 / 0 |
+| Memcached 1.6.39 | 591 / 591 | 49 / 49 | 47 / 46 |
+| nghttp2 1.67.1 | 357 / 359 | 67 / 68 | 0 / 2 |
+
+All 68 reference nghttp2 ownership paths match by protected allocation origin. The remaining ID difference anchors the owner at the factory passed to the container. Curl's two reference-only paths represent a size guarded before allocation and an alternate allocation origin at an existing cleanup review. All eight reference-only review sites across the four applications had protected paths in .NET. Native AOT reopened the nghttp2 inventory for source review.
+
+The four apps retained every preceding .NET evidence ID, path ID and review site. Median five-run Native AOT scan times with four workers changed from 693.0 to 688.6 ms on nghttp2 and from 228.7 to 203.6 ms on JsonCpp.
+
 ## Shared investigation and publication
 
 Publication interoperability was checked against v0.19.0 on Linux x64 with a local Turso 0.8.4 server. Each CLI pushed reviews staged by the other. A refresh preserved offline changes while incorporating another writer’s publication. Checkpointed replicas retained their pending changes across later pulls. A dropped commit acknowledgement was reconciled against seven complete upstream publications, and a retry advanced the local watermark and cleared the pending count. The C# CLI also recovered an interrupted replica file replacement before reopening it to the reference CLI.

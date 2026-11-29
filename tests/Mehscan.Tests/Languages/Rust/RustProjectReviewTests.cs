@@ -126,6 +126,70 @@ public sealed class RustProjectReviewTests
     }
 
     [Fact]
+    public void DeliversMacroBackedRowUpdatesWithSourceOwnedReviewContext()
+    {
+        using var repo = new TestRepository();
+        repo.Write("Cargo.toml", "[package]\nname = \"metering\"\n");
+        repo.Write("src/request.rs", """
+            pub struct Request { pub user_id: u64 }
+            impl Request {
+                pub fn can_reserve(&self) -> bool { self.user_id > 0 }
+            }
+            """);
+        repo.Write("src/lib.rs", """
+            mod storage;
+            mod request;
+            use storage::{Counter, Connection};
+            use request::Request;
+
+            fn reserve(request: Request, conn: &mut Connection) {
+                if !request.can_reserve() { return; }
+                let mut row = Counter::load(conn).unwrap();
+                if row.used >= row.limit { return; }
+                row.used += 1;
+                row.commit(conn);
+            }
+            """);
+        const string storage = """
+            macro_rules! save { ($expr:expr) => {{ let _guard = guard(); $expr }} }
+            pub struct Connection;
+            pub struct Counter { pub used: u64, pub limit: u64 }
+            impl Counter {
+                pub fn load(conn: &mut Connection) -> Option<Self> {
+                    counters::table.first::<Self>(conn).ok()
+                }
+                pub fn commit(&mut self, conn: &mut Connection) {
+                    save!(diesel::update(counters::table).set(self).execute(conn));
+                }
+            }
+            """;
+        repo.Write("src/storage.rs", storage);
+
+        const string marker = "rust-shared-state-limit-review-marker";
+        var job = Assert.Single(repo.Reviews()["observation_reviews"]!.AsArray().OfType<JsonObject>(),
+            item => item["evidence"]!.AsArray().Any(e => (string?)e?["rule_id"] == marker));
+        var evidence = Assert.Single(job["evidence"]!.AsArray().OfType<JsonObject>(), e => (string?)e["rule_id"] == marker);
+        Assert.Contains(evidence["tags"]!.AsArray(), tag => (string?)tag == "macro-persistence-semantics-unresolved");
+        var facts = job["facts"]!.AsArray().OfType<JsonObject>().ToArray();
+        Assert.Contains(facts, fact => (string?)fact["location"]?["path"] == "src/storage.rs" &&
+            ((string?)fact["excerpt"])?.Contains("macro_rules! save", StringComparison.Ordinal) == true);
+        Assert.Contains(facts, fact => (string?)fact["location"]?["path"] == "src/request.rs" &&
+            ((string?)fact["excerpt"])?.Contains("fn can_reserve", StringComparison.Ordinal) == true);
+
+        foreach (string unrelated in new[]
+        {
+            storage.Replace("update(counters::table)", "update(other::table)", StringComparison.Ordinal),
+            storage.Replace("save!(diesel", "#[cfg(any())] save!(diesel", StringComparison.Ordinal),
+            "mod diesel {}\n" + storage
+        })
+        {
+            repo.Write("src/storage.rs", unrelated);
+            var scan = ScanReport.Read(repo.Repository, false, 1, null, includeReviewQuestions: true);
+            Assert.DoesNotContain(scan["evidence"]!.AsArray(), e => (string?)e?["rule_id"] == marker);
+        }
+    }
+
+    [Fact]
     public void BindsRenewalToAConsumerOfTheSameClaimsType()
     {
         using var repo = new TestRepository();

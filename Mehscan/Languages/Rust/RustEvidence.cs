@@ -7,7 +7,8 @@ internal sealed record RustEvidence(string Id, string RuleId, string Kind, strin
     RustEvidenceContext Context, string[]? RelatedEvidence = null) : EvidenceItem;
 
 internal sealed record RustEvidenceContext(bool Comment, Reachability Reachability, Availability Availability,
-    Dictionary<string, LiteralFact>? Literals = null, OperandFact[]? OperandFacts = null);
+    Dictionary<string, LiteralFact>? Literals = null, OperandFact[]? OperandFacts = null,
+    ConfigurationDependency[]? ConfigurationDependencies = null);
 
 internal sealed partial class RustDocument
 {
@@ -100,7 +101,7 @@ internal sealed partial class RustDocument
         Location location = Location(node);
         var evidence = new RustEvidence(EvidenceId.For(Path, id, tree[node].Start, tree[node].End), id, kind, capability, location,
             Enclosing(node), captures, cwes.Length == 0 ? null : cwes, tags, confidence, new("ast", engine, version),
-            new(false, Reachable(node), Available(node), literals, facts?.ToArray()), related);
+            new(false, Reachable(node), Available(node), literals, facts?.ToArray(), FileConfiguration?.Dependencies), related);
         observations.Add((id, node), new(node, evidence, operands));
     }
 

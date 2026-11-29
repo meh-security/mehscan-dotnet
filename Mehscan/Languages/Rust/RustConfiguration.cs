@@ -2,10 +2,18 @@ namespace Mehscan;
 
 internal sealed partial class RustDocument
 {
-    private Availability? fileAvailability;
-    internal void SetFileAvailability(Availability? value) => fileAvailability = value;
+    internal SourceConfiguration? FileConfiguration { get; private set; }
+    internal void SetFileConfiguration(SourceConfiguration? value) => FileConfiguration = value;
     internal Availability AvailabilityAt(int node) => Available(node);
+    internal Availability OwnAvailabilityAt(int node) => availability.GetValueOrDefault(node, Always);
+    internal int ApplicabilityAttribute(int node) => applicabilityAttributes?.GetValueOrDefault(node, node) ?? node;
     private static readonly Availability Always = new("always");
+    private Dictionary<int, int>? applicabilityAttributes;
+    internal const string UnresolvedModule = "unresolved source-module alternatives";
+
+    private static bool TransparentModuleAttribute(string name) => name is
+        "cfg" or "path" or "doc" or "allow" or "deny" or "forbid" or "warn" or
+        "deprecated" or "macro_use" or "no_implicit_prelude";
 
     private void IndexAttributes()
     {
@@ -26,10 +34,12 @@ internal sealed partial class RustDocument
                 condition = condition[1..^1].Trim();
                 bool? enabled = EvaluateCfg(condition, 0);
                 if (enabled == true) continue;
-                Merge(target, new(enabled == false ? "excluded" : "conditional", condition));
+                Merge(target, new(enabled == false ? "excluded" : "conditional", condition), n);
             }
             else if (!includeTests && name is "test" or "bench" or "tokio::test" or "async_std::test" or "actix_web::test")
-                Merge(target, new("excluded", name));
+                Merge(target, new("excluded", name), n);
+            else if (kind == "attribute_item" && Kind(target) == "mod_item" && !TransparentModuleAttribute(name))
+                Merge(target, new("unknown", UnresolvedModule), n);
         }
     }
 
@@ -41,29 +51,35 @@ internal sealed partial class RustDocument
         return -1;
     }
 
-    private void Merge(int target, Availability next)
+    private void Merge(int target, Availability next, int attribute)
     {
-        if (!availability.TryGetValue(target, out var prior)) availability[target] = next;
-        else availability[target] = new(prior.State == "excluded" || next.State == "excluded" ? "excluded" : "conditional",
-            $"all({prior.Condition}, {next.Condition})");
+        var prior = OwnAvailabilityAt(target);
+        if (prior.State == "always" || next.State == "excluded" && prior.State != "excluded")
+            (applicabilityAttributes ??= [])[target] = attribute;
+        availability[target] = CombineAvailability(prior, next);
+    }
+
+    internal static Availability CombineAvailability(Availability first, Availability second)
+    {
+        if (first.State == "excluded" || second.State == "always" || first == second) return first;
+        if (second.State == "excluded" || first.State == "always") return second;
+        if (first.State == "unknown") return first;
+        if (second.State == "unknown") return second;
+        return new("conditional", $"all({first.Condition}, {second.Condition})");
     }
 
     private Availability Available(int n)
     {
-        if (availability.Count == 0) return fileAvailability ?? Always;
-        Availability? result = null;
-        for (int i = n; i >= 0; i = Parent(i))
+        var result = FileConfiguration?.Availability ?? Always;
+        if (availability.Count == 0 || result.State == "excluded") return result;
+        int outermost = FileConfiguration == null ? 0 : 1;
+        for (int i = n; i >= outermost; i = Parent(i))
         {
             if (!availability.TryGetValue(i, out var value)) continue;
             if (value.State == "excluded") return value;
-            result = result == null ? value : new("conditional", $"all({value.Condition}, {result.Condition})");
+            result = CombineAvailability(value, result);
         }
-        if (fileAvailability is {} file)
-        {
-            if (result == null || file.State == "excluded") return file;
-            if (result != file) return new("conditional", $"all({file.Condition}, {result.Condition})");
-        }
-        return result ?? Always;
+        return result;
     }
 
     private bool? EvaluateCfg(ReadOnlySpan<char> text, int depth)

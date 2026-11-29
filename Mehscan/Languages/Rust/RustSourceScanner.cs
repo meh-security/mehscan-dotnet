@@ -4,7 +4,7 @@ namespace Mehscan;
 
 internal static class RustSourceScanner
 {
-    internal const string ReviewRevision = "managed-rust-source-v3";
+    internal const string ReviewRevision = "managed-rust-source-v4";
 
     private sealed record Catalog(PatternSet<RulePattern> Patterns, IReadOnlyDictionary<string, RuleDefinition> Definitions);
     private static readonly Lazy<Catalog> Rules = new(() =>
@@ -49,7 +49,7 @@ internal static class RustSourceScanner
         var configurations = new Dictionary<string, SourceConfiguration>(StringComparer.Ordinal);
         foreach (var document in parsed)
         {
-            if (project.ReportConfiguration(document) is not {} configuration) continue;
+            if (document.FileConfiguration is not {} configuration) continue;
             if (selected == null || selected.Contains(document.Path)) configurations.Add(document.Path, configuration);
         }
         Parallel.For(0, documents.Length, context.Workers, i =>

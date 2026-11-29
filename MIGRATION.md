@@ -215,6 +215,12 @@ The app comparison counted Rust source observations and reviews on the same revi
 
 The ripgrep difference comes from a fixed Git command in the build script, which the port closes. Additional Vaultwarden reviews include Reqwest dispatches with unresolved destinations and allocation size calculations. The measured parity covers these workloads and the upstream snippets. General dynamic dispatch, generic substitution and macro expansion still have partial coverage.
 
+Rust module discovery resolves raw identifiers to their conventional filenames and retains plausible paths from unresolved module attributes. The module walk bounds configuration detail and continues along deeper routes. A later false predicate still excludes the file and carries the deciding source span and hash. A definite live route makes the file available. [Module traversal](Mehscan/Languages/Rust/RustModuleTraversal.cs)
+
+Shared-state review accepts a typed row read tied to the same table as a macro-wrapped Diesel write. The review packet includes the row model, persistence method and any resolved source-owned macro and identity guard. It leaves macro execution and database atomicity open for review. [Shared-state scan](Mehscan/Languages/Rust/RustStateBoundaries.cs) · [Review context](Mehscan/Languages/Rust/Review/RustReviewContext.cs)
+
+Release Native AOT agreed with v0.19.0 on the six targeted module and persistence fixtures, including an 80-link module chain. It retained all 146 review sites across the 95-snippet corpus, all 65 reference observations and ten paths, and all 12 cross-file allocation review sites. Rust scan evidence was unchanged on Vaultwarden, ripgrep and Miniserve compared with the preceding .NET build.
+
 ## Shared investigation and publication
 
 Publication interoperability was checked against v0.19.0 on Linux x64 with a local Turso 0.8.4 server. Each CLI pushed reviews staged by the other. A refresh preserved offline changes while incorporating another writer’s publication. Checkpointed replicas retained their pending changes across later pulls. A dropped commit acknowledgement was reconciled against seven complete upstream publications, and a retry advanced the local watermark and cleared the pending count. The C# CLI also recovered an interrupted replica file replacement before reopening it to the reference CLI.

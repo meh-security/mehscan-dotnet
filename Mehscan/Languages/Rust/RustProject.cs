@@ -10,7 +10,6 @@ internal sealed partial class RustProject
     private readonly Dictionary<Module, List<(RustDocument Document, int Body)>> modules = [];
     private readonly Dictionary<string, Dictionary<string, string?>> dependencies = new(StringComparer.Ordinal);
     private readonly HashSet<Module> exportedModules = [];
-    private readonly Dictionary<RustDocument, List<(Availability Availability, RustDocument? Parent, int Declaration)>> configurations = [];
     private readonly Dictionary<string, SourceFile> inputs;
     private readonly ConcurrentDictionary<string, Included> includes = new(StringComparer.Ordinal);
     private sealed record Included(string? Value);
@@ -47,85 +46,17 @@ internal sealed partial class RustProject
             {
                 if (!sources.TryGetValue(target, out var document)) continue;
                 dependencies[target] = Dependencies(directory, manifest, manifests, target == library ? null : library);
-                Walk(document, 0, new(target, ""), Directory(target), new("always"), null, -1, 0, new(StringComparer.Ordinal));
+                IndexModules(document, sources);
             }
         }
         foreach (var document in documents)
         {
             document.BindProject(this);
-            document.SetFileAvailability(Configuration(document));
+            document.SetFileConfiguration(ReportConfiguration(document));
         }
         IndexMethods(documents);
         if (includeReviewQuestions) IndexCarrierEffects(documents);
 
-        void Walk(RustDocument document, int body, Module module, string directory, Availability inherited,
-            RustDocument? parent, int declarationSite, int depth, HashSet<string> visiting)
-        {
-            if (depth > 24 || !visiting.Add(document.Path + "\0" + body)) return;
-            var availability = Combine(inherited, document.AvailabilityAt(body));
-            if (availability.State == "always")
-            {
-                if (!modules.TryGetValue(module, out var sites)) modules.Add(module, sites = []);
-                if (!sites.Contains((document, body))) sites.Add((document, body));
-                if (parent == null || parent.IsExported(declarationSite) &&
-                    exportedModules.Contains(module with { Name = ParentModule(module.Name) }))
-                    exportedModules.Add(module);
-            }
-            if (body == 0)
-            {
-                if (!physical.TryGetValue(document, out var routes)) physical.Add(document, routes = []);
-                if (!routes.Contains(module)) routes.Add(module);
-                if (!configurations.TryGetValue(document, out var configurationsForFile))
-                    configurations.Add(document, configurationsForFile = []);
-                configurationsForFile.Add((availability, parent, declarationSite));
-            }
-            foreach (var declaration in document.ChildModules(body))
-            {
-                var child = new Module(module.Target, module.Name.Length == 0 ? declaration.Name : module.Name + "::" + declaration.Name);
-                var childAvailability = Combine(availability, document.AvailabilityAt(declaration.Node));
-                if (declaration.Body >= 0)
-                {
-                    Walk(document, declaration.Body, child, Join(directory, declaration.Name), childAvailability,
-                        document, declaration.Node, depth + 1, visiting);
-                    continue;
-                }
-                string? first = declaration.Path == null ? Join(directory, declaration.Name + ".rs") : ResolveRelative(directory, declaration.Path);
-                if (first == null) continue;
-                sources.TryGetValue(first, out var flat);
-                RustDocument? nested = null;
-                if (declaration.Path == null) sources.TryGetValue(Join(directory, declaration.Name + "/mod.rs"), out nested);
-                if ((flat == null) == (nested == null)) continue;
-                var next = flat ?? nested!;
-                string childDirectory = declaration.Path != null || nested != null ? Directory(next.Path) : Join(directory, declaration.Name);
-                Walk(next, 0, child, childDirectory, childAvailability, document, declaration.Node, depth + 1, visiting);
-            }
-            visiting.Remove(document.Path + "\0" + body);
-        }
-    }
-
-    private static Availability Combine(Availability parent, Availability child)
-    {
-        if (parent.State == "always") return child;
-        if (child.State == "always" || child == parent) return parent;
-        return new(parent.State == "excluded" || child.State == "excluded" ? "excluded" : "conditional",
-            $"all({parent.Condition}, {child.Condition})");
-    }
-
-    internal Availability? Configuration(RustDocument document)
-    {
-        if (!configurations.TryGetValue(document, out var routes) || routes.Any(route => route.Availability.State == "always")) return null;
-        var candidates = routes.Where(route => route.Availability.State == "conditional").ToArray();
-        var applicable = candidates.Length > 0 ? candidates.Select(route => route.Availability) : routes.Select(route => route.Availability);
-        var values = applicable.Distinct().ToArray();
-        return values.Length == 1 ? values[0] : new(values[0].State, $"any({string.Join(", ", values.Select(value => value.Condition))})");
-    }
-
-    internal SourceConfiguration? ReportConfiguration(RustDocument document)
-    {
-        if (Configuration(document) is not {} availability) return null;
-        var dependencies = configurations[document].Where(route => route.Parent != null)
-            .Select(route => route.Parent!.ModuleDependency(route.Declaration, document.Path)).Distinct().ToArray();
-        return new(availability, dependencies);
     }
 
     private static string? TargetPath(TomlTable? target) => target != null && target.TryGetValue("path", out object? path) ? path as string : null;
@@ -189,7 +120,7 @@ internal sealed partial class RustProject
         if (depth >= 8 || path.Length == 0) return null;
         int split = path.LastIndexOf("::", StringComparison.Ordinal);
         string name = split < 0 ? path : path[(split + 2)..];
-        string absolute = split < 0 ? origin.Name : path[..split];
+        string absolute = split < 0 ? origin.Name : path[..split].Replace("r#", "", StringComparison.Ordinal);
         if (split >= 0)
         {
             if (absolute == "crate") absolute = "";
@@ -237,47 +168,6 @@ internal sealed partial class RustProject
 
 internal sealed partial class RustDocument
 {
-    internal IEnumerable<(int Node, string Name, int Body, string? Path)> ChildModules(int body)
-    {
-        bool configured = false, ambiguous = false;
-        string? path = null;
-        foreach (int node in Children(body))
-        {
-            if (Kind(node) == "attribute_item")
-            {
-                int attribute = Children(node).FirstOrDefault(-1);
-                string id = Text(Children(attribute).FirstOrDefault(-1));
-                if (id == "cfg_attr") ambiguous = true;
-                if (id == "path")
-                {
-                    ambiguous |= configured;
-                    configured = true;
-                    path = String(Field(attribute, "value"));
-                }
-                continue;
-            }
-
-            if (Kind(node) == "mod_item" && WellFormed(node) && !ambiguous && (!configured || path != null))
-            {
-                string name = Named(node, "name");
-                if (name.Length > 0) yield return (node, name, Field(node, "body"), path);
-            }
-            (configured, ambiguous, path) = (false, false, null);
-        }
-    }
-
-    internal ConfigurationDependency ModuleDependency(int node, string target) =>
-        new(source.Match(tree[node].Start, tree[node].End), SourceHash(), target);
-
-    private string? sourceHash;
-    private string SourceHash() => sourceHash ??= Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(source.Bytes));
-
-    internal string InlineModule(int site, string prefix)
-    {
-        return string.Join("::", new[] { prefix }.Where(p => p.Length > 0)
-            .Concat(tree.Ancestors(site).Where(n => Kind(n) == "mod_item").Reverse().Select(n => Named(n, "name"))));
-    }
-
     internal int ModuleDeclaration(int body, string name, string kind, bool exported)
     {
         if (!declarations.TryGetValue(name, out var items)) return -1;

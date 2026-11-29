@@ -8,6 +8,23 @@ internal static partial class ReviewBundles
     {
         private readonly record struct RustReviewContract(string Relationship, string Title, string Question);
 
+        private bool RustObservationFacts(List<JsonObject> facts, JsonObject anchor)
+        {
+            bool limited = QueryProducerFacts(facts, anchor);
+            if (V(anchor, "rule_id") != RustDocument.SharedStateRule || anchor["captures"] is not JsonObject captures) return limited;
+            foreach (string role in new[]
+            {
+                "state_model_definition", "state_load_definition", "persistence_definition",
+                "rust_context_persistence_macro_definition", "rust_context_identity_type_definition", "rust_context_identity_guard_definition"
+            })
+            {
+                if (captures[role] is not {} capture || !input.Files.ContainsKey(EvidencePath(capture))) continue;
+                facts.Add(SourceFact("rust_dependency_definition_context", GroupSymbol(anchor), capture["location"]!,
+                    Start(capture), End(capture), V(anchor, "id"), "mehscan Rust source-owned definition 1", ref limited, margin: 0));
+            }
+            return limited;
+        }
+
         private static RustReviewContract? RustBoundaryContract(JsonObject evidence)
         {
             string rule = V(evidence, "rule_id");

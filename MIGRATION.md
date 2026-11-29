@@ -280,6 +280,12 @@ All 249 Release tests passed. Median wall times came from five four-worker JSON 
 | Memcached 1.6.39 | 1,927.5 ms | 381.9 ms |
 | nghttp2 1.67.1 | 3,348.7 ms | 651.0 ms |
 
+### C++ file-stream constructors
+
+Standard `ifstream`, `ofstream`, and `fstream` declarations supply filesystem observations for parenthesized and braced path operands. The scanner records the effective default or explicit open mode, retains unresolved mode operands, and uses visible bindings to distinguish file opens from prototypes and known stream moves. Unlinked stream operations remain available in the scan inventory. [C++ file streams](Mehscan/Languages/Cpp/CppFileStreams.cs)
+
+All 251 Release tests passed. Native AOT recovered all eight nghttp2 stream reads with matching reference IDs, captures, and mode facts. The nghttp2 and Memcached security paths and review sites were identical to the preceding .NET build. Over five fresh-process scans with four workers and warmed inputs, median nghttp2 time was 667.3 ms versus 705.1 ms previously. Memcached took 399.9 ms versus 392.8 ms previously.
+
 ## Shared investigation and publication
 
 Publication interoperability was checked against v0.19.0 on Linux x64 with a local Turso 0.8.4 server. Each CLI pushed reviews staged by the other. A refresh preserved offline changes while incorporating another writer’s publication. Checkpointed replicas retained their pending changes across later pulls. A dropped commit acknowledgement was reconciled against seven complete upstream publications, and a retry advanced the local watermark and cleared the pending count. The C# CLI also recovered an interrupted replica file replacement before reopening it to the reference CLI.

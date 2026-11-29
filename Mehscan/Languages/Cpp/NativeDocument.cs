@@ -84,6 +84,7 @@ internal sealed partial class NativeDocument(SourceFile file, SourceText source,
         CollectInvalidationContracts(project);
         if (tree.Language == Language.Cpp)
         {
+            CollectCppFileStreams();
             CollectCppOwnership();
             CollectContainerReviews();
         }

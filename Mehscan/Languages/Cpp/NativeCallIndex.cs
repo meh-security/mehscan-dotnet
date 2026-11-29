@@ -418,6 +418,55 @@ internal sealed class NativeCallIndex
         return split > 0 && head[(split + 2)..] == name && Lookup(node, head[..split]) is { Namespace: true, Target: "std" or "::std" };
     }
 
+    internal string? StandardFileStream(int node) => node < 0 ? null : StandardFileStream(node, Compact(node), 0);
+
+    private string? StandardFileStream(int node, string spelling, int depth)
+    {
+        if (depth >= 6) return null;
+        int split = spelling.LastIndexOf("::", StringComparison.Ordinal);
+        if (split >= 0)
+        {
+            string name = spelling[(split + 2)..];
+            return name is ("ifstream" or "ofstream" or "fstream") &&
+                StandardQualifiedName(node, spelling[..split], name) ? name : null;
+        }
+
+        if (!Identifier(spelling) || Macro(spelling, node) || Lookup(node, spelling) is not { Namespace: false } binding) return null;
+        return Kind(binding.Node) switch
+        {
+            "using_declaration" when binding.Target is {} target => StandardFileStream(binding.Node, target, depth + 1),
+            "alias_declaration" => StandardFileStreamAlias(binding.Node, depth),
+            "type_definition" when Kind(Field(binding.Node, "declarator")) == "type_identifier" =>
+                StandardFileStreamAlias(binding.Node, depth),
+            _ => null
+        };
+    }
+
+    private string? StandardFileStreamAlias(int binding, int depth)
+    {
+        int type = Field(binding, "type");
+        return type < 0 ? null : StandardFileStream(type, Compact(type), depth + 1);
+    }
+
+    internal bool StandardQualifiedName(int node, string qualifier, string name) =>
+        !Macro(name, node) && !definitions.Contains("std::" + name) && StandardNamespace(node, qualifier);
+
+    private bool StandardNamespace(int node, string qualifier)
+    {
+        for (int depth = 0; depth < 6; depth++)
+        {
+            bool absolute = qualifier.StartsWith("::", StringComparison.Ordinal);
+            string name = absolute ? qualifier[2..] : qualifier;
+            if (!Identifier(name) || Macro(name, node)) return false;
+            var binding = absolute ? InScope(0, name, tree[node].Start) : Lookup(node, name);
+            if (name == "std" && binding is null or { Namespace: true, Target: "std" }) return true;
+            if (binding is not { Namespace: true, Target: {} target }) return false;
+            qualifier = target;
+            node = binding.Node;
+        }
+        return false;
+    }
+
     internal bool CopyTarget(int call, string spelling, Dictionary<string, NativeCopyEffect?> visible, out NativeCopyEffect? effect)
     {
         effect = null;

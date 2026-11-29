@@ -23,8 +23,8 @@ public sealed class JavaPolicyTests
         ReviewBundles.CreateInventory(source.Root, inventory, false, null, null, null, out _);
         var evidence = source.Evidence().Evidence.OfType<JavaEvidence>().Where(e => e.RuleId == "java-database-query").ToArray();
         Assert.Equal(2, evidence.Length);
-        var value = ReviewBundles.InventoryList(inventory, new() { ["--selection"] = "value" });
-        var deferred = ReviewBundles.InventoryList(inventory, new() { ["--selection"] = "deferred" });
+        var value = ReviewBundles.InventoryList(inventory, new(Selection: "value"));
+        var deferred = ReviewBundles.InventoryList(inventory, new(Selection: "deferred"));
         Assert.DoesNotContain(value["entries"]!.AsArray(), entry => (string?)entry?["rule_id"] == "java-database-query");
         Assert.Equal("deferred", (string?)Assert.Single(deferred["entries"]!.AsArray())?["symbol"]);
     }
@@ -54,9 +54,7 @@ public sealed class JavaPolicyTests
 
         JsonObject List(string selection, string? grouping = null)
         {
-            Dictionary<string, string> options = new() { ["--selection"] = selection, ["--cwe"] = "CWE-89" };
-            if (grouping != null) options["--group-by"] = grouping;
-            return ReviewBundles.InventoryList(inventory, options);
+            return ReviewBundles.InventoryList(inventory, new(Selection: selection, Grouping: grouping, Cwe: "CWE-89"));
         }
         var value = Assert.Single(List("value")["entries"]!.AsArray())!;
         Assert.Equal("path", (string?)value["review_kind"]);

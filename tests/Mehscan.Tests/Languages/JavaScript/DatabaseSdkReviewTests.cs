@@ -159,7 +159,7 @@ public sealed class DatabaseSdkReviewTests
     }
 
     private static JsonObject[] ReadEntries(string inventory, string rule, string selection) =>
-        ReviewBundles.InventoryList(inventory, new() { ["--selection"] = selection })["entries"]!
+        ReviewBundles.InventoryList(inventory, new(Selection: selection))["entries"]!
             .AsArray().OfType<JsonObject>().Where(e => (string?)e["rule_id"] == rule).ToArray();
 
     private static void AssertQueues(TestRepository source, string rule, string valueSymbol, string deferredSymbol)

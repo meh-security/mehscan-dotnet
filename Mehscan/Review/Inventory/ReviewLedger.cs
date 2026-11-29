@@ -47,7 +47,7 @@ internal static partial class ReviewBundles
         foreach (var (id, decision) in reviewed) decisions[id] = decision;
         var ledger = new JsonObject { ["schema_version"] = "2", ["source_fingerprint"] = fingerprint, ["input_fingerprint"] = input,
             ["inventory_count"] = entries.GetArrayLength(), ["reviewed"] = decisions, ["conflicts"] = ScanReport.Strings(conflicts) };
-        JsonOutput.WriteResult(ledger, OutputContext.Default.JsonObject, output);
+        JsonOutput.WriteFile(ledger, OutputContext.Default.JsonObject, output);
         return new() { ["source_fingerprint"] = fingerprint, ["inventory_count"] = entries.GetArrayLength(), ["reviewed_count"] = reviewed.Count,
             ["conflicts"] = ScanReport.Strings(conflicts), ["output"] = output };
 

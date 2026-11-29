@@ -5,7 +5,7 @@ namespace Mehscan.Reporting;
 
 internal static partial class ClosedReport
 {
-    private static string Markdown(JsonObject report)
+    internal static string Markdown(JsonObject report)
     {
         var text = new StringBuilder("# Mehscan security report\n\n");
         var scan = report["scan"]!;

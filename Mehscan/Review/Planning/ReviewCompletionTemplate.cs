@@ -105,7 +105,7 @@ internal static partial class ReviewBundles
         if (!RuntimeFeature.IsDynamicCodeSupported)
             return FileSha256(Environment.ProcessPath ?? throw new IOException("Could not locate the running scanner"));
         var parts = new JsonArray();
-        foreach (string file in new[] { "mehscan.dll", "AstGrep.dll", "YamlDotNet.dll", "Tomlyn.dll", "Microsoft.Data.Sqlite.dll" })
+        foreach (string file in new[] { "Mehscan.Core.dll", "AstGrep.dll", "YamlDotNet.dll", "Tomlyn.dll", "Microsoft.Data.Sqlite.dll" })
             parts.Add((JsonNode)new JsonArray((JsonNode)file, (JsonNode)FileSha256(Path.Combine(AppContext.BaseDirectory, file))));
         return Digest(WireJson(parts));
     }

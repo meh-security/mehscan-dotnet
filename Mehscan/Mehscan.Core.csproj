@@ -1,8 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <OutputType>Exe</OutputType>
-    <AssemblyName>mehscan</AssemblyName>
     <NativeDir>$(MSBuildProjectDirectory)/obj/native</NativeDir>
     <SyntaxLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))">mehscan_syntax.dll</SyntaxLibrary>
     <SyntaxLibrary Condition="$([MSBuild]::IsOSPlatform('Linux'))">libmehscan_syntax.so</SyntaxLibrary>
@@ -22,6 +20,7 @@
     <EmbeddedResource Include="Contracts/review-inventory.schema.json" LogicalName="review-inventory.schema.json" />
     <EmbeddedResource Include="Contracts/review-bundle.schema.json" LogicalName="review-bundle.schema.json" />
     <ProjectReference Include="../AstGrep/AstGrep.csproj" />
+    <InternalsVisibleTo Include="mehscan" />
     <InternalsVisibleTo Include="Mehscan.Tests" />
     <None Include="../LICENSE;../THIRD-PARTY-NOTICES.txt" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="$(NativeDir)/install/$(SyntaxLibrary)" Link="$(SyntaxLibrary)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

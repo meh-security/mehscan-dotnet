@@ -10,7 +10,7 @@ internal static partial class ClosedReport
     private static JsonArray Values(IEnumerable<string> values) => new(values.Select(s => (JsonNode?)s).ToArray());
     private static string Level(JsonNode finding) => S(finding["severity"]!, "level") is "low" or "note" ? "note" : "warning";
 
-    private static JsonObject Sarif(JsonObject report)
+    internal static JsonObject Sarif(JsonObject report)
     {
         var findings = Items(report, "findings");
         var rules = new JsonArray();

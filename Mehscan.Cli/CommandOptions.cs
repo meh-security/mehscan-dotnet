@@ -1,7 +1,35 @@
+using System.Globalization;
+
 namespace Mehscan;
 
 internal static partial class Program
 {
+    private static ChangeRequest? ReadChanges(Repository repo, Dictionary<string, string> options, string defaultMode) =>
+        ChangeRequest.Read(repo, options.GetValueOrDefault("--changed-from"), options.GetValueOrDefault("--files-from"),
+            options.GetValueOrDefault("--target"), options.ContainsKey("--merge-base"), options.GetValueOrDefault("--diff-mode"), defaultMode);
+
+    private static BundleOptions ReadBundleOptions(Dictionary<string, string> options) => new(
+        Inventory: options.GetValueOrDefault("--inventory"),
+        ReviewIds: options.GetValueOrDefault("--review-ids")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+        Ledger: options.GetValueOrDefault("--ledger"),
+        RepositoryKey: options.GetValueOrDefault("--repository-key"),
+        SourceRepositoryKey: options.GetValueOrDefault("--source-repository-key"),
+        ScopeLabel: options.GetValueOrDefault("--scope-label"),
+        Project: options.GetValueOrDefault("--project"),
+        Revision: options.GetValueOrDefault("--revision"));
+
+    private static InventoryQuery ReadInventoryQuery(Dictionary<string, string> options)
+    {
+        ulong? Count(string key) => options.GetValueOrDefault(key) is not {} text ? null :
+            ulong.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out ulong result) ? result :
+            throw new ArgumentException($"Expected a nonnegative integer for {key}");
+        return new(Selection: options.GetValueOrDefault("--selection"), Grouping: options.GetValueOrDefault("--group-by"),
+            OperandKind: options.GetValueOrDefault("--operand-kind"), Capability: options.GetValueOrDefault("--capability"),
+            PathPrefix: options.GetValueOrDefault("--path-prefix"), Cwe: options.GetValueOrDefault("--cwe"),
+            Contract: options.GetValueOrDefault("--contract"), Ledger: options.GetValueOrDefault("--ledger"),
+            Offset: Count("--offset") ?? 0, Limit: Count("--limit"));
+    }
+
     private static string[] AllowedOptions(string command) => command switch
     {
         "scan" => ["--timings", "--format", "--include-tests", "--jobs", "--changed-from", "--files-from", "--diff-mode", "--target", "--merge-base"],

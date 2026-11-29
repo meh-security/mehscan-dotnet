@@ -53,7 +53,7 @@ public sealed class JavaFixedSqlTests
             fact.Value == item.Captures["query"].Text));
         string inventory = Path.Combine(artifacts.Root, "inventory");
         ReviewBundles.CreateInventory(source.Root, inventory, false, null, null, null, out _);
-        Assert.Empty(ReviewBundles.InventoryList(inventory, new() { ["--selection"] = "comprehensive" })["entries"]!.AsArray());
+        Assert.Empty(ReviewBundles.InventoryList(inventory, new(Selection: "comprehensive"))["entries"]!.AsArray());
         var audit = JsonNode.Parse(File.ReadAllText(Path.Combine(inventory, "inventory.json")))!["admission_audit"];
         Assert.Equal(5, audit!["closed_operands"]!.AsArray().Count);
     }
@@ -113,7 +113,7 @@ public sealed class JavaFixedSqlTests
 
         string inventory = Path.Combine(artifacts.Root, "inventory");
         ReviewBundles.CreateInventory(source.Root, inventory, false, null, null, null, out _);
-        var queued = ReviewBundles.InventoryList(inventory, new() { ["--selection"] = "deferred" });
+        var queued = ReviewBundles.InventoryList(inventory, new(Selection: "deferred"));
         Assert.Equal(["choice", "escaped", "lambdaShadow", "mutable", "nextIteration", "overridden", "patternShadow", "virtualCall"],
             queued["entries"]!.AsArray().Select(item => (string)item!["symbol"]!).Order(StringComparer.Ordinal));
         var loop = Assert.Single(source.Evidence().Evidence.OfType<JavaEvidence>(), e => e.RuleId == "java-database-query" && e.EnclosingSymbol == "nextIteration");

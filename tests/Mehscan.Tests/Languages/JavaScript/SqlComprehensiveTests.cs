@@ -132,8 +132,6 @@ public sealed class SqlComprehensiveTests
 
     private static JsonObject List(string inventory, string selection, string? grouping = null)
     {
-        Dictionary<string, string> options = new() { ["--selection"] = selection, ["--cwe"] = "CWE-89" };
-        if (grouping != null) options["--group-by"] = grouping;
-        return ReviewBundles.InventoryList(inventory, options);
+        return ReviewBundles.InventoryList(inventory, new(Selection: selection, Grouping: grouping, Cwe: "CWE-89"));
     }
 }

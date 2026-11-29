@@ -5,27 +5,32 @@ using Mehscan.Reporting;
 
 namespace Mehscan;
 
+internal readonly record struct BundleOptions(
+    string? Inventory = null, string[]? ReviewIds = null, string? Ledger = null,
+    string? RepositoryKey = null, string? SourceRepositoryKey = null,
+    string? ScopeLabel = null, string? Project = null, string? Revision = null);
+
 internal static partial class ReviewBundles
 {
     private sealed record BundleItem(string Id, string Capability, bool Path, string[] Cwes, JsonNode Anchor, JsonObject Playbook, JsonObject Review);
     private sealed record JobSelection(JsonObject Cache, HashSet<string> Ids, string Fingerprint);
 
-    private static JobSelection? SelectJobReviews(string root, Dictionary<string, string> options)
+    private static JobSelection? SelectJobReviews(string root, BundleOptions options, int? total)
     {
-        string? directory = options.GetValueOrDefault("--inventory"), raw = options.GetValueOrDefault("--review-ids");
-        Require((directory == null) == (raw == null), "--inventory and --review-ids must be used together");
+        string? directory = options.Inventory;
+        Require((directory == null) == (options.ReviewIds == null), "--inventory and --review-ids must be used together");
         if (directory == null)
         {
-            Require(!options.ContainsKey("--ledger"), "--ledger requires a selected inventory");
+            Require(options.Ledger == null, "--ledger requires a selected inventory");
             return null;
         }
-        Require(!options.ContainsKey("--repository-key") && !options.ContainsKey("--source-repository-key") && !options.ContainsKey("--max-total-reviews"),
+        Require(options.RepositoryKey == null && options.SourceRepositoryKey == null && total == null,
             "Selected reviews inherit their inventory identity and review budget");
         var cache = ReadInventoryCache(directory, root, out var fingerprint);
-        var ids = raw!.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
+        var ids = options.ReviewIds!.ToHashSet(StringComparer.Ordinal);
         var entries = Objects(cache["entries"]).ToArray();
         Require(ids.IsSubsetOf(entries.Select(e => Str(e["review_id"])!)), "Unknown review ID in inventory");
-        if (options.TryGetValue("--ledger", out var path))
+        if (options.Ledger is {} path)
         {
             var summary = new JsonObject { ["source_fingerprint"] = Copy(cache["source_fingerprint"]), ["input_fingerprint"] = fingerprint };
             var ledger = LoadLedger(path, summary, entries);
@@ -36,14 +41,14 @@ internal static partial class ReviewBundles
 
     private sealed record PackedBundle(string Name, string Wire, JsonObject Entry);
 
-    public static JsonObject BuildRun(string root, string output, int context, bool material, int bytes, int count, int? total, Dictionary<string, string> options, bool timings)
+    public static JsonObject BuildRun(string root, string output, int context, bool material, int bytes, int count, int? total, BundleOptions options, TextWriter? timings)
     {
         Require(bytes is >= 16384 and <= 4194304 && count is >= 1 and <= 100 && total is null or >= 1 and <= 10000, "Invalid review bundle byte, item or run limit");
-        var profile = timings ? new ReviewBuildProfile() : null;
-        var selection = SelectJobReviews(root, options);
+        var profile = timings == null ? null : new ReviewBuildProfile();
+        var selection = SelectJobReviews(root, options, total);
         if (selection != null) profile?.Finish("inventory_validation");
-        var job = BuildJobs(root, null, 0, context, material, options.GetValueOrDefault("--repository-key"),
-            options.GetValueOrDefault("--source-repository-key"), false, out string source, selection, profile);
+        var job = BuildJobs(root, null, 0, context, material, options.RepositoryKey,
+            options.SourceRepositoryKey, false, out string source, selection, profile);
         long jobsMs = profile?.ElapsedMilliseconds ?? 0;
         var items = Objects(job["reviews"]).Concat(Objects(job["observation_reviews"])).Select(BundleReview).ToArray();
         var deferred = new HashSet<string>();
@@ -62,8 +67,9 @@ internal static partial class ReviewBundles
             packed.AddRange(PackGroup(job, group.ToArray(), bytes, count));
         packed.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
         var scope = BundleScope(job);
-        foreach (var (flag, label) in new[] { ("--scope-label", "Scope label"), ("--project", "Project label"), ("--revision", "Source revision label") })
-            if (options.TryGetValue(flag, out var value)) scope.Add((JsonNode)(label + ": " + value));
+        if (options.ScopeLabel is {} label) scope.Add((JsonNode)("Scope label: " + label));
+        if (options.Project is {} project) scope.Add((JsonNode)("Project label: " + project));
+        if (options.Revision is {} revision) scope.Add((JsonNode)("Source revision label: " + revision));
         var manifest = new JsonObject { ["schema_version"] = "1.0", ["root"] = ".", ["coverage"] = Copy(job["coverage"]!["totals"]), ["scope"] = scope };
         if (job["impact_scope"] != null) manifest["impact_scope"] = Copy(job["impact_scope"]);
         manifest["operation"] = "build_path_review_bundles"; manifest["job_fingerprint"] = Copy(job["fingerprint"]);
@@ -74,7 +80,7 @@ internal static partial class ReviewBundles
         manifest["bundles"] = MapObjects(packed.Select(p => p.Entry));
         long bundleMs = (profile?.ElapsedMilliseconds ?? 0) - jobsMs;
         WriteRun(output, manifest, packed, source, selection?.Fingerprint);
-        if (profile != null) Console.Error.WriteLine(WireJson(profile.Result(jobsMs, bundleMs)));
+        if (profile != null) timings!.WriteLine(WireJson(profile.Result(jobsMs, bundleMs)));
         return manifest;
     }
 

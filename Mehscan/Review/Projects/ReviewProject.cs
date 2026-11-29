@@ -34,7 +34,7 @@ internal static partial class ReviewBundles
         string staged = Path.Combine(directory, ".mehscan-project-" + Guid.NewGuid().ToString("N"));
         try
         {
-            JsonOutput.WriteResult(receipt, OutputContext.Default.JsonObject, staged);
+            JsonOutput.WriteFile(receipt, OutputContext.Default.JsonObject, staged);
             File.Move(staged, output);
         }
         finally { File.Delete(staged); }
@@ -125,8 +125,8 @@ internal static partial class ReviewBundles
                 receipt["upstream"] = new JsonObject { ["remote"] = remote, ["replica"] = replica, ["sync"] = sync };
             }
             WriteNewInventory(staged, root, cache, input, allowExisting: true);
-            JsonOutput.WriteResult(project, OutputContext.Default.JsonObject, Path.Combine(staged, "project-run.json"));
-            JsonOutput.WriteResult(receipt, OutputContext.Default.JsonObject, Path.Combine(staged, "project.json"));
+            JsonOutput.WriteFile(project, OutputContext.Default.JsonObject, Path.Combine(staged, "project-run.json"));
+            JsonOutput.WriteFile(receipt, OutputContext.Default.JsonObject, Path.Combine(staged, "project.json"));
             Directory.Move(staged, output);
             return receipt;
         }

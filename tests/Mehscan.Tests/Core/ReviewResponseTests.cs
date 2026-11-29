@@ -14,7 +14,7 @@ public sealed class ReviewResponseTests
         using var artifacts = new TestRepository();
         source.Write("preview.ts", "export function preview(text: string) { document.body.innerHTML = text; }");
         string output = Path.Combine(artifacts.Root, "run");
-        ReviewBundles.BuildRun(source.Root, output, 6, false, 128_000, 5, null, [], false);
+        ReviewBundles.BuildRun(source.Root, output, 6, false, 128_000, 5, null, default, null);
         string requestPath = Assert.Single(Directory.GetFiles(Path.Combine(output, "requests"), "*.json"));
         var request = JsonNode.Parse(File.ReadAllText(requestPath))!;
         var review = Assert.Single(request["reviews"]!.AsArray())!;

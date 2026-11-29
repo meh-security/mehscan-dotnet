@@ -1,7 +1,6 @@
 using System.Text.Json.Nodes;
 using AstGrep;
 using System.Text.Json;
-using static Mehscan.JsonOutput;
 
 namespace Mehscan;
 
@@ -15,9 +14,9 @@ internal static partial class Program
                 Console.WriteLine(Help);
             else if (args is ["version" or "--version" or "-V"])
                 Console.WriteLine("mehscan 0.19.0 (C# port)");
-            else if (args[0] == "evaluate") Evaluation.Run(args.AsSpan(1));
-            else if (args[0] == "benchmark") ScanBenchmark.Run(args.AsSpan(1));
-            else if (args[0] == "report" && !args.Skip(1).Any(a => a is "--help" or "-h")) Reporting.ClosedReport.Export(args.AsSpan(1));
+            else if (args[0] == "evaluate") Evaluate(args.AsSpan(1));
+            else if (args[0] == "benchmark") Benchmark(args.AsSpan(1));
+            else if (args[0] == "report" && !args.Skip(1).Any(a => a is "--help" or "-h")) Report(args.AsSpan(1));
             else if (args[0] == "report") Console.WriteLine(Help);
             else Run(args);
             return 0;
@@ -103,7 +102,8 @@ internal static partial class Program
         if (command == "review-bundles")
         {
             Write(ReviewBundles.BuildRun(root, Required("--output"), Setting("--context-lines", 8), ReviewFlag("--include-review-material"),
-                Setting("--max-bytes", 512 * 1024), Setting("--max-reviews", 20), options.ContainsKey("--max-total-reviews") ? Number("--max-total-reviews") : null, options, ReviewFlag("--timings")), OutputContext.Default.JsonObject);
+                Setting("--max-bytes", 512 * 1024), Setting("--max-reviews", 20), options.ContainsKey("--max-total-reviews") ? Number("--max-total-reviews") : null,
+                ReadBundleOptions(options), ReviewFlag("--timings") ? Console.Error : null), OutputContext.Default.JsonObject);
             return;
         }
         if (command is "review-jobs" or "review-tasks")
@@ -233,7 +233,7 @@ internal static partial class Program
             TimeSpan scanTime = TimeSpan.Zero;
             string output = Required("--output");
             string? key = options.GetValueOrDefault("--repository-key"), sourceKey = options.GetValueOrDefault("--source-repository-key");
-            var changes = ChangeRequest.Read(new Repository(root), options, "files");
+            var changes = ReadChanges(new Repository(root), options, "files");
             JsonObject result;
             if (options.TryGetValue("--continue-from", out var previous))
             {
@@ -246,7 +246,7 @@ internal static partial class Program
                 result = ReviewBundles.CreateInventory(root, output, material ?? false, changes, key, sourceKey, out scanTime, timing);
             }
             if (timing != null)
-                ScanProfile.Write(new() { ["scan"] = timing.Result(), ["native_milliseconds"] = 0,
+                WriteTimings(new() { ["scan"] = timing.Result(), ["native_milliseconds"] = 0,
                     ["inventory_milliseconds"] = (started.Elapsed - scanTime).Ticks / TimeSpan.TicksPerMillisecond });
             Write(result, OutputContext.Default.JsonObject);
             return;
@@ -258,7 +258,7 @@ internal static partial class Program
         }
         if (command == "review-inventory-list")
         {
-            Write(ReviewBundles.InventoryList(Required("--inventory"), options), OutputContext.Default.JsonObject);
+            Write(ReviewBundles.InventoryList(Required("--inventory"), ReadInventoryQuery(options)), OutputContext.Default.JsonObject);
             return;
         }
         if (command is "review-sweep" or "review-card")
@@ -319,7 +319,7 @@ internal static partial class Program
             bool includeTests = options.ContainsKey("--include-tests");
             int jobs = Number("--jobs", Math.Min(32, Environment.ProcessorCount));
             ScanProfile? profile = options.ContainsKey("--timings") ? new() : null;
-            var changes = ChangeRequest.Read(repo, options);
+            var changes = ReadChanges(repo, options, "full");
             if (format is "text" or "json" or "candidates" or "sarif" or "sarif-candidates")
             {
                 var report = ScanReport.Read(repo, includeTests, jobs, changes, profile);
@@ -330,18 +330,18 @@ internal static partial class Program
                     if (format is "sarif" or "sarif-candidates") report = Reporting.CandidateSarif.Build(report);
                     using (profile?.Measure("report_serialization")) Write(report, OutputContext.Default.JsonObject);
                 }
-                if (profile != null) ScanProfile.Write(profile.Result());
+                if (profile != null) WriteTimings(profile.Result());
                 return;
             }
             if (format == "evidence")
             {
                 var report = Scanner.Evidence(repo, includeTests, jobs, changes, profile);
-                if (profile != null) ScanProfile.Write(profile.Result());
+                if (profile != null) WriteTimings(profile.Result());
                 Write(report, OutputContext.Default.EvidenceReport);
                 return;
             }
             var result = Scanner.Run(repo, includeTests, jobs, changes, profile);
-            if (profile != null) ScanProfile.Write(profile.Result());
+            if (profile != null) WriteTimings(profile.Result());
             if (format == "matches") Write(result, OutputContext.Default.MatchReport);
             else
             {
@@ -360,7 +360,8 @@ internal static partial class Program
         {
             Emit(() =>
             {
-                var filter = ScanInvestigation.Filter(options, options.TryGetValue("--language", out var lang) ? ParseLanguage(lang).ToString().ToLowerInvariant() : null);
+                var filter = ScanInvestigation.Filter(options.TryGetValue("--language", out var lang) ? ParseLanguage(lang).ToString().ToLowerInvariant() : null,
+                    options.GetValueOrDefault("--kind"), options.GetValueOrDefault("--capability"), options.GetValueOrDefault("--path"));
                 var index = new ScanInvestigation(repo);
                 if (command == "evidence") return index.Evidence(filter, Number("--limit", 200));
                 int context = options.TryGetValue("--context-lines", out var value) ? int.TryParse(value, out int n) ? n : -1 : 20;

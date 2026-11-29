@@ -10,20 +10,17 @@ internal sealed record ImpactScope(string Mode, string? Base, ChangeComparison? 
 
 internal sealed record ChangeRequest(ChangedSnapshot Snapshot, string DiffMode)
 {
-    public static ChangeRequest? Read(Repository repo, Dictionary<string, string> options, string defaultMode = "full")
+    public static ChangeRequest? Read(Repository repo, string? revision, string? list, string? target, bool mergeBase,
+        string? diffMode, string defaultMode)
     {
-        string? revision = options.GetValueOrDefault("--changed-from");
-        string? list = options.GetValueOrDefault("--files-from");
-        string? target = options.GetValueOrDefault("--target");
-        bool mergeBase = options.ContainsKey("--merge-base");
         if (revision != null && list != null) throw new ArgumentException("--changed-from and --files-from cannot be used together");
         if ((target != null || mergeBase) && revision == null) throw new ArgumentException("--target and --merge-base require --changed-from");
         if (revision == null && list == null)
         {
-            if (options.ContainsKey("--diff-mode")) throw new ArgumentException("--diff-mode requires --changed-from or --files-from");
+            if (diffMode != null) throw new ArgumentException("--diff-mode requires --changed-from or --files-from");
             return null;
         }
-        string mode = options.GetValueOrDefault("--diff-mode", defaultMode);
+        string mode = diffMode ?? defaultMode;
         if (mode is not ("full" or "impact" or "files")) throw new ArgumentException("--diff-mode must be full, impact, or files");
         if (!Directory.Exists(repo.Root)) throw new ArgumentException("Impact-aware scans require a directory root");
         string root = ChangedPaths.Resolve(repo.Root);

@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Mehscan;
@@ -54,14 +53,5 @@ internal sealed class ScanProfile
         }
         scan["file_analysis"] = analysis;
         return scan;
-    }
-
-    internal static void Write(JsonObject result)
-    {
-        using var stderr = Console.OpenStandardError();
-        using var writer = new Utf8JsonWriter(stderr);
-        result.WriteTo(writer);
-        writer.Flush();
-        stderr.WriteByte((byte)'\n');
     }
 }

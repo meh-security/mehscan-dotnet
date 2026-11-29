@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
-    <ProjectReference Include="../../Mehscan/Mehscan.csproj" />
+    <ProjectReference Include="../../Mehscan/Mehscan.Core.csproj" />
   </ItemGroup>
 </Project>

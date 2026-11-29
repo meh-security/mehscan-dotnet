@@ -32,9 +32,7 @@ public sealed class NoSqlResearchTests
         ReviewBundles.CreateInventory(source.Root, inventory, false, null, null, null, out _);
         JsonObject List(string selection, string? grouping = null)
         {
-            Dictionary<string, string> options = new() { ["--selection"] = selection, ["--cwe"] = "CWE-943" };
-            if (grouping != null) options["--group-by"] = grouping;
-            return ReviewBundles.InventoryList(inventory, options);
+            return ReviewBundles.InventoryList(inventory, new(Selection: selection, Grouping: grouping, Cwe: "CWE-943"));
         }
 
         var selected = List("comprehensive")["entries"]!.AsArray();

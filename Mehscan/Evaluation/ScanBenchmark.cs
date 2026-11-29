@@ -13,37 +13,9 @@ internal static partial class ScanBenchmark
     private sealed record Case(string Id, string Fixture, HashSet<string> Sources, HashSet<string> Sinks, string[] Cwes, ulong Depth,
         ulong Scanned, ulong Failed, bool Deterministic, JsonObject Languages, string[] Limits);
 
-    internal static void Run(ReadOnlySpan<string> args)
+    internal static JsonObject Run(string root, string? manifest, bool optional)
     {
-        if (args.Contains("--help") || args.Contains("-h"))
-        {
-            Console.WriteLine("mehscan benchmark [ROOT] [--manifest PATH] [--include-optional] [--format text|json]");
-            return;
-        }
-        string? root = null, manifest = null;
-        string format = "text";
-        bool optional = false;
-        for (int i = 0; i < args.Length; i++)
-        {
-            switch (args[i])
-            {
-                case "--include-optional": optional = true; break;
-                case "--manifest":
-                    if (++i == args.Length) throw new ArgumentException("Expected --manifest PATH");
-                    manifest = args[i];
-                    break;
-                case "--format":
-                    if (++i == args.Length) throw new ArgumentException("Expected --format text|json");
-                    format = args[i];
-                    if (format is not ("json" or "text")) throw new ArgumentException("Benchmark format must be text or json");
-                    break;
-                default:
-                    if (args[i].StartsWith('-') || root != null) throw new ArgumentException("Unexpected benchmark argument");
-                    root = args[i];
-                    break;
-            }
-        }
-        root = ChangedPaths.Resolve(Path.GetFullPath(root ?? "."));
+        root = ChangedPaths.Resolve(Path.GetFullPath(root));
         var data = Load(root, manifest ?? "benchmarks/v2-sast.yml");
         Require(data.Count("version") == 1, "Unsupported benchmark version");
         var cases = data.Seq("cases").Select(ReadCase).ToArray();
@@ -56,22 +28,8 @@ internal static partial class ScanBenchmark
         var additional = optional ? Rows(corpora.Select(c => Measure(root, c))) : new JsonArray();
         var unsupported = Strings(data.Strings("known_unsupported", true));
         bool passed = fixtures.Concat(additional).All(r => (bool)r!["passed"]!);
-        var report = new JsonObject { ["manifest_version"] = 1, ["passed"] = passed, ["optional_corpora_included"] = optional, ["cases"] = fixtures,
+        return new JsonObject { ["manifest_version"] = 1, ["passed"] = passed, ["optional_corpora_included"] = optional, ["cases"] = fixtures,
             ["optional_corpora"] = additional, ["known_unsupported"] = unsupported };
-        if (format == "json") JsonOutput.WriteResult(report, OutputContext.Default.JsonObject, null);
-        else
-        {
-            Console.WriteLine("benchmark manifest: v1");
-            Console.WriteLine($"passed: {passed.ToString().ToLowerInvariant()}");
-            foreach (var row in fixtures.Concat(additional))
-            {
-                Console.WriteLine($"{row!["id"]}: {((bool)row["passed"]! ? "passed" : "failed")} ({row["elapsed_milliseconds"]} ms)");
-                foreach (var error in row["mismatches"]!.AsArray()) Console.WriteLine($"  mismatch: {error}");
-                if (row["truth"] is {} truth) Console.WriteLine($"  truth: {truth["true_positives"]} TP, {truth["false_negatives"]} FN, {truth["false_positives"]} FP, {truth["true_negatives"]} TN ({truth["cases"]} cases; baseline {((bool)truth["baseline_matched"]! ? "matched" : "changed")})");
-            }
-            Console.WriteLine($"known unsupported cases: {unsupported.Count}");
-        }
-        if (!passed) throw new InvalidDataException("benchmark expectations did not match");
     }
 
     private static void Require(bool condition, string message)

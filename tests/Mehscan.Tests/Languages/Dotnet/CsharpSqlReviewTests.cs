@@ -153,9 +153,7 @@ public sealed class CsharpSqlReviewTests
 
         public JsonObject List(string selection, string? grouping = null)
         {
-            Dictionary<string, string> options = new() { ["--selection"] = selection, ["--cwe"] = "CWE-89" };
-            if (grouping != null) options["--group-by"] = grouping;
-            return ReviewBundles.InventoryList(Directory, options);
+            return ReviewBundles.InventoryList(Directory, new(Selection: selection, Grouping: grouping, Cwe: "CWE-89"));
         }
 
         public JsonObject Plan(string policy) => ReviewBundles.StateTemplate("state-plan-template", new()

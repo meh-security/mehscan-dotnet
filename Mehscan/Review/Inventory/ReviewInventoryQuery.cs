@@ -1,8 +1,12 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Mehscan;
+
+internal readonly record struct InventoryQuery(
+    string? Selection = null, string? Grouping = null, string? OperandKind = null,
+    string? Capability = null, string? PathPrefix = null, string? Cwe = null, string? Contract = null,
+    string? Ledger = null, ulong Offset = 0, ulong? Limit = null);
 
 internal static partial class ReviewBundles
 {
@@ -37,15 +41,11 @@ internal static partial class ReviewBundles
         Objects(entry["operand_facts"]).Select(Contract).OfType<(string Kind, string Value)>()
             .Distinct().Select(c => (Key: c.Kind + ":" + c.Value, c.Kind, c.Value)).OrderBy(c => c.Key, ChangedSnapshot.PathOrder);
 
-    public static JsonObject InventoryList(string directory, Dictionary<string, string> options)
+    public static JsonObject InventoryList(string directory, InventoryQuery query)
     {
-        string? Option(string key) => options.GetValueOrDefault(key);
-        ulong Count(string key, ulong fallback) => Option(key) is not {} text ? fallback :
-            ulong.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out ulong result) ? result :
-            throw new ArgumentException($"Expected a nonnegative integer for {key}");
-        string selection = Option("--selection") ?? "all";
+        string selection = query.Selection ?? "all";
         if (selection is not ("all" or "value" or "comprehensive" or "excluded" or "deferred")) throw new ArgumentException("Invalid --selection");
-        string? grouping = Option("--group-by"), operand = Option("--operand-kind");
+        string? grouping = query.Grouping, operand = query.OperandKind;
         if (grouping is not (null or "contract" or "implementation")) throw new ArgumentException("Invalid --group-by");
         if (operand is not (null or "fixed_code_relative_path" or "fixed_filesystem_path" or "temporary_filesystem_path" or
             "immutable_filesystem_operand" or "encoded_html_operand" or "shared_outbound_destination" or "shared_filesystem_producer" or
@@ -53,8 +53,8 @@ internal static partial class ReviewBundles
             "operand_boundary" or "query_structure" or "process_shell_mode" or "native_operand_declaration" or "prepared_statement_use" or
             "semantic_identity" or "semantic_definition" or "receiver_reference" or "local_call_argument" or "unclassified" or "browser_request_context"))
             throw new ArgumentException("Invalid --operand-kind");
-        ulong offset = Count("--offset", 0);
-        int limit = (int)Math.Min(200, Count("--limit", 50));
+        ulong offset = query.Offset;
+        int limit = (int)Math.Min(200, query.Limit ?? 50);
         var input = Read(Path.Combine(directory, "inventory.json"));
         if (Text(input, "schema_version") != "38") throw new InvalidDataException("unsupported review inventory version; regenerate it");
         var inventory = JsonObject.Create(input)!;
@@ -62,13 +62,13 @@ internal static partial class ReviewBundles
         var entries = Objects(items).ToArray();
         try
         {
-            var ledger = Option("--ledger") is {} path ? LoadLedger(path, inventory, entries) : null;
+            var ledger = query.Ledger is {} path ? LoadLedger(path, inventory, entries) : null;
             var surfaces = entries.Where(e => Str(e["review_id"]) is {} id && ledger?.Reopen.Contains(id) == true)
                 .Select(e => (Str(e["path"]), Str(e["rule_id"]))).ToHashSet();
             bool Reopened(JsonObject e) => Str(e["value_hint"]?["reason"]) is "php_relationship_research" or "medium_impact_relationship" &&
                 surfaces.Contains((Str(e["path"]), Str(e["rule_id"]))) ||
                 Str(e["value_hint"]?["depends_on"]) is {} id && ledger?.Reopen.Contains(id) == true;
-            string? capability = Option("--capability"), prefix = Option("--path-prefix"), cwe = Option("--cwe"), contract = Option("--contract");
+            string? capability = query.Capability, prefix = query.PathPrefix, cwe = query.Cwe, contract = query.Contract;
             bool Match(JsonObject e)
             {
                 if (ledger != null && (Str(e["review_id"]) is not {} id || ledger.Reviewed.ContainsKey(id))) return false;

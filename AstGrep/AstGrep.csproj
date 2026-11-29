@@ -3,7 +3,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
-    <InternalsVisibleTo Include="mehscan" />
+    <InternalsVisibleTo Include="Mehscan.Core" />
     <EmbeddedResource Include="Grammars/Generated/*.tables.gz" LogicalName="grammar/%(Filename)%(Extension)" />
     <PackageReference Include="YamlDotNet" Version="18.1.0" />
     <EmbeddedResource Include="Outlines/*.yml" LogicalName="outline/%(Filename).yml" />

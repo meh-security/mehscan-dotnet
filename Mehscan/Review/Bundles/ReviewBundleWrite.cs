@@ -23,8 +23,8 @@ internal static partial class ReviewBundles
                 digests[request.Name] = Digest(request.Wire);
             }
             var binding = new JsonObject { ["input_fingerprint"] = inventory, ["source_fingerprint"] = source, ["requests"] = digests };
-            JsonOutput.WriteResult(binding, OutputContext.Default.JsonObject, Path.Combine(staging, "input-binding.json"));
-            JsonOutput.WriteResult(manifest, OutputContext.Default.JsonObject, Path.Combine(staging, "manifest.json"));
+            JsonOutput.WriteFile(binding, OutputContext.Default.JsonObject, Path.Combine(staging, "input-binding.json"));
+            JsonOutput.WriteFile(manifest, OutputContext.Default.JsonObject, Path.Combine(staging, "manifest.json"));
             files.AddRange(["input-binding.json", "manifest.json"]);
             using var mutex = new Mutex(false, "mehscan-run-" + Digest(OperatingSystem.IsWindows() ? destination.ToUpperInvariant() : destination));
             try { mutex.WaitOne(); }

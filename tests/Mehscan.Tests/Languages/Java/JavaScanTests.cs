@@ -40,7 +40,7 @@ public sealed class JavaScanTests
         using var artifacts = new TestRepository();
         string inventory = Path.Combine(artifacts.Root, "inventory");
         ReviewBundles.CreateInventory(repo.Root, inventory, false, null, null, null, out _);
-        var value = ReviewBundles.InventoryList(inventory, new() { ["--selection"] = "value" });
+        var value = ReviewBundles.InventoryList(inventory, new(Selection: "value"));
         Assert.Contains(value["entries"]!.AsArray(), e => (string?)e?["rule_id"] == sink.RuleId && (string?)e?["review_kind"] == "path");
     }
 

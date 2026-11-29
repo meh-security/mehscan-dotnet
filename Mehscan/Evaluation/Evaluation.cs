@@ -11,42 +11,16 @@ internal static partial class Evaluation
     private static readonly string[] Confidence = ["low", "medium", "high"];
     private static readonly string[] Classes = ["standard", "advanced", "external_context"];
 
-    internal static void Run(ReadOnlySpan<string> args)
+    internal static JsonObject Run(string root, string? manifest, string? responsePath, bool review)
     {
-        if (args.Contains("--help") || args.Contains("-h"))
-        {
-            Console.WriteLine("mehscan evaluate prepare|score|review-prepare|review-score [ROOT] [--manifest PATH] [--responses PATH]");
-            return;
-        }
-        Require(!args.IsEmpty && args[0] is "prepare" or "score" or "review-prepare" or "review-score", "Expected an evaluation operation");
-        bool score = args[0].EndsWith("score", StringComparison.Ordinal);
-        bool review = args[0].StartsWith("review-", StringComparison.Ordinal);
-        string? root = null, manifest = null, responsePath = null;
-        for (int i = 1; i < args.Length; i++)
-        {
-            string arg = args[i];
-            if (arg is "--manifest" or "--responses")
-            {
-                Require(++i < args.Length, $"Expected path after {arg}");
-                if (arg == "--manifest") manifest = args[i];
-                else responsePath = args[i];
-            }
-            else
-            {
-                Require(root == null && !arg.StartsWith('-'), $"Unexpected evaluation argument {arg}");
-                root = arg;
-            }
-        }
-        Require(score == (responsePath != null), "Scoring requires --responses PATH and preparation accepts only a manifest");
-        root = ChangedPaths.Resolve(Path.GetFullPath(root ?? "."));
+        root = ChangedPaths.Resolve(Path.GetFullPath(root));
         manifest ??= review ? "benchmarks/cross-language-review-verdicts.yml" : "benchmarks/v2-ai-eval.yml";
         var data = BenchmarkManifest.Load(root, manifest);
         Require(data.Count("version") == 1, "Unsupported evaluation manifest version");
         Nonempty(data, "id");
         using var responses = responsePath == null ? null : JsonDocument.Parse(File.ReadAllBytes(responsePath),
             new JsonDocumentOptions { AllowDuplicateProperties = false });
-        var report = review ? Verdicts(root, data, responses?.RootElement) : Matched(root, data, responses?.RootElement);
-        JsonOutput.WriteResult(report, OutputContext.Default.JsonObject, null);
+        return review ? Verdicts(root, data, responses?.RootElement) : Matched(root, data, responses?.RootElement);
     }
 
     private static void Require(bool valid, string detail)

@@ -7,77 +7,23 @@ namespace Mehscan.Reporting;
 
 internal static partial class ClosedReport
 {
-    public static void Export(ReadOnlySpan<string> args)
+    internal static void ApplyPresentation(JsonObject report, string? category, string? runId,
+        string? scopeLabel, string? project, string? revision)
     {
-        var options = new Dictionary<string, string>(StringComparer.Ordinal);
-        for (int i = 0; i < args.Length; i += 2)
-        {
-            string key = args[i];
-            if (key is not ("--close-receipt" or "--project-run" or "--format" or "--output" or "--project" or "--revision" or "--scope-label" or "--sarif-category" or "--sarif-run-id" or "--run" or "--responses" or "--source-root" or "--allow-partial" or "--reviewer" or "--include-dismissed"))
-                throw new ArgumentException($"Unexpected report argument {key}");
-            if (i + 1 == args.Length || args[i + 1].StartsWith('-') || !options.TryAdd(key, args[i + 1])) throw new ArgumentException($"Missing or repeated report argument {key}");
-        }
-        string format = options.GetValueOrDefault("--format") ?? "json";
-        if (format is not ("json" or "json-sarif" or "sarif" or "markdown" or "md")) throw new ArgumentException($"Unsupported report format {format}");
-        string? category = options.GetValueOrDefault("--sarif-category"), runId = options.GetValueOrDefault("--sarif-run-id");
-        ValidateAutomation(category ?? "mehscan/triaged", runId);
-        JsonObject report;
-        if (options.TryGetValue("--close-receipt", out var receipt))
-        {
-            if (options.Keys.Any(key => key is "--run" or "--project-run" or "--responses" or "--allow-partial" or "--source-root" or "--reviewer" or "--include-dismissed"))
-                throw new ArgumentException("Run options require --run DIR");
-            report = ReadReceipt(ReadCloseBinding(receipt), format is "json" or "json-sarif");
-        }
-        else
-        {
-            string? sourceRoot = options.GetValueOrDefault("--source-root");
-            string? directory = options.GetValueOrDefault("--run");
-            if (options.TryGetValue("--project-run", out var projectRun))
-            {
-                if (sourceRoot != null || directory != null) throw new ArgumentException("--project-run supplies the source root and run directory");
-                var project = ProjectReceipt.Open(projectRun);
-                sourceRoot = project.SourceRoot;
-                directory = project.Run;
-            }
-            if (directory == null) throw new ArgumentException("Expected --run DIR, --project-run FILE or --close-receipt FILE");
-            report = ReviewBundles.FindingReport(directory, options.GetValueOrDefault("--responses"), sourceRoot,
-                BooleanOption("--allow-partial"), BooleanOption("--include-dismissed"), options.GetValueOrDefault("--reviewer"));
-        }
-        bool BooleanOption(string key) => options.GetValueOrDefault(key) switch
-        {
-            null or "false" => false, "true" => true, _ => throw new ArgumentException($"Expected true or false for {key}")
-        };
         var scan = report["scan"]!.AsObject();
         if (scan["sarif_automation"] is JsonObject recorded) ValidateAutomation(S(recorded, "category"), (string?)recorded["run_id"]);
         category ??= scan["impact_scope"] == null ? "mehscan/triaged" : "mehscan/triaged/changed";
         var automation = new JsonObject { ["category"] = category };
         if (runId != null) automation["run_id"] = runId;
         scan["sarif_automation"] = automation;
-        foreach (var (key, prefix) in new[] { ("--scope-label", "Scope label: "), ("--project", "Project label: "), ("--revision", "Source revision label: ") })
-            if (options.TryGetValue(key, out var label))
+        foreach (var (label, prefix) in new[] { (scopeLabel, "Scope label: "), (project, "Project label: "), (revision, "Source revision label: ") })
+            if (label != null)
             {
                 var scope = (JsonArray)(scan["scope"] ??= new JsonArray());
                 for (int i = scope.Count - 1; i >= 0; i--)
                     if (((string)scope[i]!).StartsWith(prefix, StringComparison.Ordinal)) scope.RemoveAt(i);
                 scope.Add((JsonNode)(prefix + label));
             }
-
-        string? output = options.GetValueOrDefault("--output");
-        if (format is "markdown" or "md")
-        {
-            string markdown = Markdown(report);
-            if (output == null) Console.Write(markdown);
-            else File.WriteAllText(output, markdown);
-            return;
-        }
-        JsonObject value = format switch
-        {
-            "sarif" => Sarif(report),
-            "json-sarif" => new JsonObject { ["report"] = report, ["sarif"] = Sarif(report) },
-            _ => report
-        };
-        ReviewBundles.MakePortable(value);
-        JsonOutput.WriteResult(value, OutputContext.Default.JsonObject, output);
     }
 
     internal static (string Run, string Digest, ulong Generation) ReadCloseBinding(string path)
@@ -124,7 +70,7 @@ internal static partial class ClosedReport
         catch (InvalidOperationException e) { throw new InvalidDataException("Invalid finding report value", e); }
     }
 
-    private static void ValidateAutomation(string category, string? id)
+    internal static void ValidateAutomation(string category, string? id)
     {
         static bool Segment(string s) => s.Length > 0 && s is not ("." or "..") &&
             s.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-');

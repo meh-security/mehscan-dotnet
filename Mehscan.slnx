@@ -1,6 +1,7 @@
 <Solution>
   <Project Path="AstGrep/AstGrep.csproj" />
-  <Project Path="Mehscan/Mehscan.csproj" />
+  <Project Path="Mehscan/Mehscan.Core.csproj" />
+  <Project Path="Mehscan.Cli/Mehscan.Cli.csproj" />
   <Folder Name="/tests/">
     <Project Path="tests/AstGrep.Tests/AstGrep.Tests.csproj" />
     <Project Path="tests/Mehscan.Tests/Mehscan.Tests.csproj" />

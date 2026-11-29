@@ -46,22 +46,22 @@ internal sealed class ScanInvestigation
         return new(".", "get_enclosing_symbol", new("ast", "ast-grep-outline 0.45.1"), false, new(id, Enclosing(LocationOf(item), true)));
     }
 
-    internal static JsonObject Filter(Dictionary<string, string> args, string? language)
+    internal static JsonObject Filter(string? language, string? kind, string? capability, string? path)
     {
         JsonObject filter = [];
         if (language != null) filter["language"] = language;
-        if (args.TryGetValue("--kind", out var kind))
+        if (kind != null)
         {
             if (kind is not ("entrypoint" or "source" or "sink" or "guard" or "sanitizer" or "validation" or "resource" or "sensitive_operation" or "security_configuration" or "literal" or "secret"))
                 throw new ArgumentException($"Unsupported evidence kind {kind}");
             filter["kind"] = kind;
         }
-        if (args.TryGetValue("--capability", out var capability))
+        if (capability != null)
         {
             if (!FindingContract.FamilyOrder.Value.ContainsKey(capability)) throw new ArgumentException($"Unsupported capability {capability}");
             filter["capability"] = capability;
         }
-        if (args.TryGetValue("--path", out var path))
+        if (path != null)
         {
             path = path.Replace('\\', '/');
             while (path.StartsWith("./", StringComparison.Ordinal)) path = path[2..];

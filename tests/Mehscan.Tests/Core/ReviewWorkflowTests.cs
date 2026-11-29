@@ -39,8 +39,8 @@ public sealed class ReviewWorkflowTests
         var receipt = ReviewBundles.CreateInventory(source.Root, inventory, false, null, null, null, out _);
         var stored = JsonNode.Parse(File.ReadAllText((string)receipt["inventory"]!))!;
         string id = (string)Assert.Single(stored["entries"]!.AsArray())!["review_id"]!;
-        Dictionary<string, string> options = new() { ["--inventory"] = inventory, ["--review-ids"] = id };
-        ReviewBundles.BuildRun(source.Root, output, 6, false, 128_000, 5, null, options, false);
+        BundleOptions options = new(Inventory: inventory, ReviewIds: [id]);
+        ReviewBundles.BuildRun(source.Root, output, 6, false, 128_000, 5, null, options, null);
 
         string request = Assert.Single(Directory.GetFiles(Path.Combine(output, "requests"), "*.json"));
         var list = ReviewBundles.List(request);
@@ -63,9 +63,9 @@ public sealed class ReviewWorkflowTests
         string id = (string)Assert.Single(stored["entries"]!.AsArray())!["review_id"]!;
 
         source.Write("preview.ts", "export function preview(text: string) { document.body.textContent = text; }");
-        Dictionary<string, string> options = new() { ["--inventory"] = inventory, ["--review-ids"] = id };
+        BundleOptions options = new(Inventory: inventory, ReviewIds: [id]);
         var error = Assert.Throws<InvalidDataException>(() =>
-            ReviewBundles.BuildRun(source.Root, output, 6, false, 128_000, 5, null, options, false));
+            ReviewBundles.BuildRun(source.Root, output, 6, false, 128_000, 5, null, options, null));
         Assert.Contains("source", error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.False(Directory.Exists(Path.Combine(output, "requests")));
     }

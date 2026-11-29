@@ -10,15 +10,15 @@ From the repository root, run
 
 ```sh
 dotnet build Mehscan.slnx -c Release
-dotnet run --no-build -c Release --project Mehscan -- scan ./Mehscan --format matches
-dotnet run --no-build -c Release --project Mehscan -- investigate structural ./Mehscan --language csharp --pattern 'Console.WriteLine($VALUE)'
-dotnet run --no-build -c Release --project Mehscan -- investigate --help
+dotnet run --no-build -c Release --project Mehscan.Cli -- scan ./Mehscan --format matches
+dotnet run --no-build -c Release --project Mehscan.Cli -- investigate structural ./Mehscan --language csharp --pattern 'Console.WriteLine($VALUE)'
+dotnet run --no-build -c Release --project Mehscan.Cli -- investigate --help
 ```
 
 For a Linux x64 host with GCC and the .NET Native AOT prerequisites, publish with
 
 ```sh
-dotnet publish Mehscan -c Release -r linux-x64 -p:PublishAot=true -p:CppCompilerAndLinker=gcc -o publish
+dotnet publish Mehscan.Cli -c Release -r linux-x64 -p:PublishAot=true -p:CppCompilerAndLinker=gcc -o publish
 ./publish/mehscan --help
 ```
 
@@ -38,11 +38,11 @@ Run the xUnit suites with `dotnet test --solution Mehscan.slnx -c Release`. [Tes
 
 ## Source layout
 
-`Mehscan` builds the CLI and scanner in one executable project. `AstGrep` supplies structural matching and the managed parser.
+`Mehscan.Cli` owns command parsing, dispatch and terminal output. It references `Mehscan.Core`, the scanner and workflow library in the `Mehscan/` directory. Core references `AstGrep` for structural matching and the managed parser. Native AOT publishes one `mehscan` executable with the native syntax library beside it.
 
-| Folder in `Mehscan` | Responsibility |
+| Location | Responsibility |
 | --- | --- |
-| [Cli](Mehscan/Cli) | Command dispatch, options and help |
+| [Mehscan.Cli](Mehscan.Cli) | Command dispatch, options and help |
 | [Workspace](Mehscan/Workspace) | Repository discovery, source ranges, ignore rules and changed-file scopes |
 | [Scanning](Mehscan/Scanning) and [Languages](Mehscan/Languages) | Scan orchestration, evidence, path candidates and language adapters |
 | [Queries](Mehscan/Queries) | Structural, symbol, text and evidence queries |

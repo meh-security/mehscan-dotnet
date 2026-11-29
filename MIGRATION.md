@@ -101,6 +101,12 @@ Across 38 Go-bearing reference fixture directories, Release Native AOT emitted 2
 
 Both builds scanned 54 files in chi v5.2.1 at `71307f9` with zero parse failures. The Rust v0.19.0 build reported 32 observations and the Native AOT port reported 15. Both produced zero paths. Median fresh-process scan times were 182.3 ms and 95.5 ms over 15 alternating pairs with four workers and a warm file cache. The Native AOT port produced identical reports with one or four workers, and its Juice Shop scan matched the previous .NET build byte for byte.
 
+### Go cross-file SQL receiver resolution
+
+The Go pass indexes named struct fields by package before collecting evidence and resolves each field type using the declaring file's imports. The same-field tests cover declarations in the caller's file and in a sibling file, nested selectors across packages, and ambiguous declarations. All 174 Release tests passed, and the updated Native AOT scan reports matched the previous port byte for byte on all 38 Go fixture directories.
+
+On Miniflux 2.2.7 at `f99dff5`, all three builds scanned 322 files with zero parse failures. The port went from 131 to 259 SQL sink sites and recovered 123 of the 128 sites previously seen only in Rust v0.19.0. Both .NET builds produced zero SQL Value reviews. The updated port retained 241 fixed SQL proofs in the audit and admitted 18 SQL reviews in Comprehensive, up from 129 proofs and two reviews. Rust produced 195 SQL Value reviews. Its five remaining unmatched raw sites are call summaries. Four refer to bound values in fixed queries. The fifth refers to a helper whose SQL operation is in the port's Comprehensive inventory. Median fresh-process scan times were 325.7 ms before the fix, 349.3 ms after the fix, and 1164.1 ms for Rust over nine rounds with four workers, rotating engine order, and a warm file cache.
+
 ## Shared investigation and publication
 
 Publication interoperability was checked against v0.19.0 on Linux x64 with a local Turso 0.8.4 server. Each CLI pushed reviews staged by the other. A refresh preserved offline changes while incorporating another writer’s publication. Checkpointed replicas retained their pending changes across later pulls. A dropped commit acknowledgement was reconciled against seven complete upstream publications, and a retry advanced the local watermark and cleared the pending count. The C# CLI also recovered an interrupted replica file replacement before reopening it to the reference CLI.

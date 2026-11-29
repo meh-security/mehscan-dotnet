@@ -14,10 +14,12 @@ internal sealed partial class GoDocument(string path, string fullPath, SourceTex
     private readonly Dictionary<int, Call> sites = [];
     private readonly List<int> calls = [], composites = [], methods = [];
     private readonly Dictionary<string, int> localTypes = new(StringComparer.Ordinal);
+    private readonly List<int> packageTypes = [];
     internal Dictionary<string, List<int>> Functions { get; } = new(StringComparer.Ordinal);
     internal string Package { get; private set; } = "";
     internal string Path { get; } = path;
     internal string FullPath { get; } = fullPath;
+    internal string Directory { get; } = System.IO.Path.GetDirectoryName(path) ?? "";
 
     private string Kind(int n) => n < 0 ? "" : tree.KindName(n);
     private string Text(int n) => n < 0 ? "" : Encoding.UTF8.GetString(tree.Text(n));
@@ -81,9 +83,13 @@ internal sealed partial class GoDocument(string path, string fullPath, SourceTex
                     foreach (int identifier in Children(decl).Where(i => tree.FieldName(i) == "name"))
                         Bind(identifier, n, decl, -1, Field(decl, "type"), 0);
                     break;
-                case "type_spec":
-                    string type = Name(n, "name");
-                    if (!localTypes.TryAdd(type, Field(n, "type"))) localTypes[type] = -1;
+                case "type_spec" or "type_alias":
+                    if (Scope(n) == 0) packageTypes.Add(n);
+                    else
+                    {
+                        string type = Name(n, "name");
+                        if (!localTypes.TryAdd(type, n)) localTypes[type] = -1;
+                    }
                     break;
                 case "unary_expression" when Name(n, "operator") == "&" && Kind(Field(n, "operand")) == "identifier":
                     addresses.Add(Name(n, "operand"));
@@ -262,12 +268,10 @@ internal sealed partial class GoDocument(string path, string fullPath, SourceTex
         string field = Name(n, "field");
         if (Imported(receiver) == "net/http" && field == "DefaultClient") return "net/http.Client";
         string? owner = Type(receiver, depth + 1);
-        if (owner != null && localTypes.TryGetValue(owner, out int structure) && Kind(structure) == "struct_type")
-        {
-            int declaration = Subtree(structure).FirstOrDefault(i => Kind(i) == "field_declaration" &&
-                Children(i).Any(name => tree.FieldName(name) == "name" && Text(name) == field), -1);
-            if (declaration >= 0) return DeclaredType(Field(declaration, "type"));
-        }
+        if (owner != null && localTypes.TryGetValue(owner, out int declaration))
+            return declaration >= 0 && declaration < n && Contains(Scope(declaration), n) && projectContext?.HasDeclaredType(this, owner) != true
+                ? ReadStructFields(declaration).GetValueOrDefault(field) : null;
+        if (owner != null && projectContext?.FieldType(this, owner, field) is {} type) return type;
         return (owner, field) switch
         {
             ("net/http.Request", "URL") => "net/url.URL",

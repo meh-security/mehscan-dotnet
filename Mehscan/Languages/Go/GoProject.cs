@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Mehscan;
 
 internal sealed class GoProject
@@ -5,10 +7,11 @@ internal sealed class GoProject
     private readonly record struct PackageKey(string Directory, string Name);
     internal readonly record struct Function(GoDocument Document, int Node);
     private readonly ILookup<(PackageKey Package, string? Receiver, string Name), Function> functions;
-    private readonly ILookup<string, PackageKey> importPaths;
+    private readonly Dictionary<string, PackageKey> importPaths;
     private readonly HashSet<PackageKey> modulePackages;
     private readonly HashSet<(PackageKey Package, string Name)> declared;
     private readonly ILookup<(PackageKey Package, string Name), string> globals;
+    private readonly Dictionary<(PackageKey Package, string Owner), IReadOnlyDictionary<string, string>?> types = [];
 
     internal GoProject(GoDocument[] documents)
     {
@@ -18,20 +21,27 @@ internal sealed class GoProject
         var modules = new Dictionary<string, string?>(StringComparer.Ordinal);
         var modulePaths = packages.Select(d => (Path: ImportPath(d, modules), Package: Package(d)))
             .Where(e => e.Path != null).ToArray();
-        importPaths = modulePaths.ToLookup(e => e.Path!, e => e.Package, StringComparer.Ordinal);
+        importPaths = modulePaths.GroupBy(e => e.Path!, StringComparer.Ordinal).Where(g => g.Count() == 1)
+            .ToDictionary(g => g.Key, g => g.Single().Package, StringComparer.Ordinal);
         modulePackages = modulePaths.Select(e => e.Package).ToHashSet();
         declared = documents.SelectMany(doc => doc.PackageNames().Select(name => (Package(doc), name))).ToHashSet();
         globals = documents.SelectMany(doc => doc.PackageTypes().Select(value => (Key: (Package(doc), value.Name), value.Type)))
             .ToLookup(x => x.Key, x => x.Type);
+        foreach (var doc in documents)
+        foreach (var (owner, fields) in doc.PackageFields())
+        {
+            var key = (Package(doc), owner);
+            if (!types.TryAdd(key, fields)) types[key] = null;
+        }
     }
 
-    private static PackageKey Package(GoDocument doc) => new(System.IO.Path.GetDirectoryName(doc.Path) ?? "", doc.Package);
+    private static PackageKey Package(GoDocument doc) => new(doc.Directory, doc.Package);
 
     private static string? ImportPath(GoDocument doc, Dictionary<string, string?> modules)
     {
         string? directory = System.IO.Path.GetDirectoryName(doc.FullPath);
         if (directory == null) return null;
-        string location = System.IO.Path.GetDirectoryName(doc.Path) ?? "";
+        string location = doc.Directory;
         string origin = directory;
         while (directory != null)
         {
@@ -60,12 +70,7 @@ internal sealed class GoProject
     internal Function? Resolve(GoDocument caller, string? module, string? receiver, string name)
     {
         var package = Package(caller);
-        if (module != null)
-        {
-            var matches = importPaths[module].ToArray();
-            if (matches is not [var scope]) return null;
-            package = scope;
-        }
+        if (module != null && !importPaths.TryGetValue(module, out package)) return null;
         var candidates = functions[(package, receiver, name)];
         using var iterator = candidates.GetEnumerator();
         if (!iterator.MoveNext()) return null;
@@ -82,6 +87,25 @@ internal sealed class GoProject
     internal string? GlobalType(GoDocument doc, string name) =>
         globals[(Package(doc), name)].Take(2).ToArray() is [var type] ? type : null;
 
+    internal bool HasDeclaredType(GoDocument doc, string name) => types.ContainsKey((Package(doc), name));
+
+    internal string? FieldType(GoDocument doc, string owner, string member)
+    {
+        var caller = Package(doc);
+        var package = caller;
+        string? module = null;
+        int separator = owner.LastIndexOf('.');
+        if (separator >= 0)
+        {
+            module = owner[..separator];
+            if (!importPaths.TryGetValue(module, out package)) return null;
+            if (package != caller && (member.Length == 0 || !Rune.IsUpper(Rune.GetRuneAt(member, 0)))) return null;
+            owner = owner[(separator + 1)..];
+        }
+        var type = types.GetValueOrDefault((package, owner))?.GetValueOrDefault(member);
+        return type != null && package != caller && types.ContainsKey((package, type)) ? module + "." + type : type;
+    }
+
     internal void LinkCalls(GoDocument[] documents)
     {
         var summaries = documents.SelectMany(doc => doc.Summarize()).ToLookup(summary => (summary.Document, summary.Function));
@@ -92,7 +116,29 @@ internal sealed class GoProject
 internal sealed partial class GoDocument
 {
     internal IEnumerable<string> PackageNames() =>
-        Functions.Keys.Concat(localTypes.Keys).Concat(bindings.Where(p => p.Value.Any(b => b.Scope == 0)).Select(p => p.Key));
+        Functions.Keys.Concat(packageTypes.Select(n => Name(n, "name"))).Concat(bindings.Where(p => p.Value.Any(b => b.Scope == 0)).Select(p => p.Key));
+
+    internal IEnumerable<(string Name, IReadOnlyDictionary<string, string> Fields)> PackageFields()
+    {
+        foreach (int declaration in packageTypes)
+        {
+            string name = Name(declaration, "name");
+            if (name.Length > 0) yield return (name, ReadStructFields(declaration));
+        }
+    }
+
+    private IReadOnlyDictionary<string, string> ReadStructFields(int declaration)
+    {
+        int structure = Field(declaration, "type");
+        if (Kind(structure) != "struct_type" || !Valid(structure)) return System.Collections.Frozen.FrozenDictionary<string, string>.Empty;
+        int fields = Children(structure).FirstOrDefault(n => Kind(n) == "field_declaration_list", -1);
+        return Children(fields).Where(n => Kind(n) == "field_declaration")
+            .SelectMany(n => Children(n).Where(id => tree.FieldName(id) == "name")
+                .Select(id => (Name: Text(id), Type: DeclaredType(Field(n, "type")))))
+            .GroupBy(f => f.Name, StringComparer.Ordinal)
+            .Where(g => g.Count() == 1 && g.Single().Type != null)
+            .ToDictionary(g => g.Key, g => g.Single().Type!, StringComparer.Ordinal);
+    }
 
     internal IEnumerable<(string Name, string Type)> PackageTypes()
     {

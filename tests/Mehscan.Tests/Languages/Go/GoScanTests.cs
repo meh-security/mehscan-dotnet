@@ -99,4 +99,83 @@ public sealed class GoScanTests
         Assert.Equal("route.go", summary.Location.Path);
         Assert.Contains(scan.SecurityPaths!, p => p.SinkEvidenceId == summary.Id);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ResolvesDatabaseFieldsWhenTheDeclarationMovesToAnotherFile(bool split)
+    {
+        using var source = new TestRepository();
+        source.Write("go.mod", "module example.test/books\n");
+        const string declaration = "type Store struct { db *pg.DB }\n";
+        if (split)
+            source.Write("store.go", "package books\nimport pg \"database/sql\"\n" + declaration);
+        string imports = split ? "import \"net/http\"\n" : "import (\"net/http\"; pg \"database/sql\")\n";
+        const string methods = """
+            func (s *Store) Titles(r *http.Request) {
+                query := "select title from books where author = $1"
+                s.db.Query(query, r.FormValue("author"))
+                s.db.Query(r.FormValue("order"))
+            }
+            """;
+        source.Write("queries.go", "package books\n" + imports + (split ? "" : declaration) + methods + "\n");
+
+        var scan = source.Evidence(workers: 2);
+        var queries = scan.Evidence.OfType<GoEvidence>().Where(e => e.RuleId == "go-database-query").ToArray();
+        Assert.Equal(2, queries.Length);
+        Assert.All(queries, query => Assert.Equal("queries.go", query.Location.Path));
+        Assert.Contains(queries[0].Context.OperandFacts!, fact => fact.RemainingChecks.Contains(GoDocument.FixedSqlProof));
+        Assert.Contains(scan.SecurityPaths!, path => path.SinkEvidenceId == queries[0].Id && path.State == "protected");
+        Assert.Contains(scan.SecurityPaths!, path => path.SinkEvidenceId == queries[1].Id && path.State == "direct");
+    }
+
+    [Fact]
+    public void ResolvesNestedStructFieldsInTheirDeclaringPackage()
+    {
+        using var source = new TestRepository();
+        source.Write("go.mod", "module example.test/books\n");
+        source.Write("library/store.go", """
+            package library
+            import pg "database/sql"
+            type Container struct { Store *store }
+            type store struct { DB *pg.DB }
+            """);
+        source.Write("catalogue.go", """
+            package books
+            import shelves "example.test/books/library"
+            type store struct { DB other }
+            type other struct{}
+            func (other) Query(_ string) {}
+            func catalogue(container *shelves.Container, local *store) {
+                container.Store.DB.Query("select title from books")
+                local.DB.Query("select title from books")
+            }
+            """);
+
+        var query = Assert.Single(source.Evidence().Evidence.OfType<GoEvidence>(), e => e.RuleId == "go-database-query");
+        Assert.Equal(7, query.Location.Start.Line);
+        Assert.Contains(query.Context.OperandFacts!, fact => fact.RemainingChecks.Contains(GoDocument.FixedSqlProof));
+    }
+
+    [Fact]
+    public void LeavesConflictingPackageDeclarationsUnresolved()
+    {
+        using var source = new TestRepository();
+        source.Write("go.mod", "module example.test/books\n");
+        source.Write("sql.go", "//go:build postgres\n\npackage books\nimport \"database/sql\"\ntype Store struct { db *sql.DB }\n");
+        source.Write("memory.go", """
+            //go:build !postgres
+
+            package books
+            type memory struct{}
+            func (memory) Query(_ string) {}
+            type Store struct { db memory }
+            """);
+        source.Write("catalogue.go", """
+            package books
+            func (s *Store) catalogue() { s.db.Query("select title from books") }
+            """);
+
+        Assert.DoesNotContain(source.Evidence().Evidence.OfType<GoEvidence>(), e => e.Capability == "database_query");
+    }
 }

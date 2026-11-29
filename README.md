@@ -59,6 +59,8 @@ The scanner discovers files and plans the changed-file scope once. It groups sel
 3. Use `context.Workers` for file-level parallelism. For cross-file rules, build the project index before collecting results. On an impact scan, `context.Discovered` supplies surrounding files for resolution and the input batch defines which files to report. The Ruby pass shows a small two-stage implementation. [Scan context](Mehscan/Scanning/ScanContext.cs) · [Ruby scanner](Mehscan/Languages/Ruby/RubyScanner.cs)
 4. If review packets need language-specific source context, keep the implementation under the family’s `Review/` directory and connect it through the review dispatcher. Embedded-language readers live under `Templates/`. [Review dispatch](Mehscan/Review/Context/LanguageReviewContext.cs) · [JavaScript review context](Mehscan/Languages/JavaScript/Review/JavaScriptReviewContext.cs)
 
+For each cross-file binding you add, exercise the rule with the declaration in the caller's file and in a sibling file, and include a same-name declaration from a different scope or package. Compare raw evidence, source paths, and review admission separately on a representative repository so a smaller review queue can be traced to either fixed-operand proofs or gaps in evidence.
+
 ## Scanning JavaScript and TypeScript
 
 Run `mehscan scan ./app --format json` to get evidence, bounded security paths and per-file coverage. The scanner recognizes JavaScript, JSX, TypeScript, TSX and the CommonJS and ES module extensions. It scans executable inline JavaScript in EJS templates and inspects scripts, template directives and DOM refs in Vue single-file components. Embedded evidence points to the original file. Use `mehscan investigate structural ./app --language tsx --pattern 'fetch($URL)'` to query a syntax pattern directly.
@@ -71,7 +73,7 @@ Run `mehscan scan ./service --format json` for Java evidence and bounded source 
 
 ## Scanning Go
 
-Run `mehscan scan ./service --format json` for Go evidence and paths. The Go pass resolves import aliases, local receiver types and unique helpers in the same package or a scanned `go.mod` module. It covers HTTP and gRPC inputs, `database/sql`, pgx, sqlx, GORM, MongoDB, LDAP, process launches, filesystem operations, templates, cookies and transport policy. Fixed SQL stays in evidence and its proof is available in the review inventory audit. Traced SQL inputs enter Value and unresolved query observations enter Comprehensive. [Go verification](MIGRATION.md#go)
+Run `mehscan scan ./service --format json` for Go evidence and paths. The Go pass resolves import aliases, receiver types, named struct fields, and unique helpers within a package or across scanned packages in a `go.mod` module. It covers HTTP and gRPC inputs, `database/sql`, pgx, sqlx, GORM, MongoDB, LDAP, process launches, filesystem operations, templates, cookies and transport policy. Fixed SQL stays in evidence and its proof is available in the review inventory audit. Traced SQL inputs enter Value and unresolved query observations enter Comprehensive. [Go verification](MIGRATION.md#go)
 
 ## Repository investigation
 

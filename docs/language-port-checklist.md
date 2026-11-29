@@ -1,5 +1,7 @@
 # Language-port checklist
 
+See [cross-file coverage by language and check type](cross-file-coverage.md) for the current implementation and gaps.
+
 ## Resolve declarations before collecting evidence
 
 - Build the language's project index before running rules that depend on cross-file binding. Resolve each declaration with its own imports and lexical scope. Key the index by the language's package, module, or namespace identity as appropriate. Leave ambiguous bindings unresolved.

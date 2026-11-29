@@ -54,6 +54,8 @@ internal static partial class ReviewBundles
     {
         var order = ChangedSnapshot.PathOrder;
         var observations = Objects(scan["evidence"]).ToArray();
+        var sourceFiles = new Lazy<HashSet<string>>(() => observations.Where(e => Str(e["kind"]) == "source")
+            .Select(EvidencePath).ToHashSet(StringComparer.Ordinal));
         var byId = observations.ToDictionary(e => Str(e["id"])!);
         var groups = observations.Where(e => Str(e["kind"]) != "secret").ToLookup(e => (EvidencePath(e), GroupSymbol(e)));
         var candidates = Objects(ScanCandidates.Build(scan)["candidates"]).ToArray();
@@ -79,6 +81,29 @@ internal static partial class ReviewBundles
         SourceText Source(string path) => sources.TryGetValue(path, out var text) ? text : sources[path] = new(files[path]);
 
         var jsReview = new Lazy<JavaScriptReviewOperands>(() => new(files, Source));
+        var yamlManifests = new Dictionary<string, bool>(StringComparer.Ordinal);
+        bool DefaultDataYaml(JsonObject anchor)
+        {
+            if (!Tagged(anchor, "js-yaml:default-schema")) return false;
+            string? directory = Path.GetDirectoryName(EvidencePath(anchor));
+            while (directory != null)
+            {
+                string manifest = directory.Length == 0 ? "package.json" : directory + "/package.json";
+                if (files.ContainsKey(manifest))
+                {
+                    if (!yamlManifests.TryGetValue(manifest, out bool dataOnly))
+                    {
+                        try { dataOnly = NodeYamlReview.DeclaresVersionFour(Source(manifest).Bytes); }
+                        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { dataOnly = false; }
+                        yamlManifests[manifest] = dataOnly;
+                    }
+                    return dataOnly;
+                }
+                directory = directory.Length == 0 ? null : Path.GetDirectoryName(directory);
+            }
+            return false;
+        }
+
         bool FixedJavaScriptOperand(JsonObject anchor)
         {
             string? role = Str(anchor["capability"]) switch
@@ -102,7 +127,7 @@ internal static partial class ReviewBundles
             allUsed.UnionWith(used);
             var anchor = byId[sink];
             if ((!material && IsReviewMaterial(EvidencePath(anchor))) || NativeInventoryOnly(anchor, linkedPath: true) ||
-                OnlyInventory(anchor, true, connected.Contains(sink), Source) ||
+                DefaultDataYaml(anchor) || OnlyInventory(anchor, true, connected.Contains(sink), Source) ||
                 ClosedOperand(anchor) != null || IsNativeRule(Str(anchor["rule_id"])) && Str(candidate["state"]) == "protected")
             {
                 if (job != null) job.Excluded++;
@@ -137,7 +162,7 @@ internal static partial class ReviewBundles
                     Str(anchor["capability"]) is ("filesystem_read" or "filesystem_write") && JavaScriptAnalysis.Supports(files[EvidencePath(anchor)].Language);
                 bool standalone = !suppressed && !requiresPath;
                 bool selected = pathOwned.Contains(id) || standalone && sink && source;
-                bool onlyInventory = NativeInventoryOnly(anchor, pathOwned.Contains(id)) ||
+                bool onlyInventory = NativeInventoryOnly(anchor, pathOwned.Contains(id)) || DefaultDataYaml(anchor) ||
                     OnlyInventory(anchor, selected || pathSinks[EvidencePath(anchor)].Any(c => Str(c["sink"]!["id"]) == id), connected.Contains(id), Source);
                 string disposition;
                 if (pathOwned.Contains(id)) disposition = "path_owned";
@@ -170,7 +195,12 @@ internal static partial class ReviewBundles
             string path = EvidencePath(anchor), symbol = GroupSymbol(anchor), id = ObservationId(path, symbol, Str(anchor["id"])!);
             subjects[id] = QuestionSubject(Index(path), catalog, anchor);
             string strength = priority switch { 0 => "source_sink_cooccurrence", 1 => "operation", _ => "sink" };
-            entries.Add(InventoryEntry(anchor, id, "observation", strength, symbol));
+            var entry = InventoryEntry(anchor, id, "observation", strength, symbol);
+            if (Str(anchor["rule_id"]) == "vue-sfc-v-html-output" && !sourceFiles.Value.Contains(path) &&
+                !Objects(anchor["context"]?["operand_facts"]).Any(fact => Str(fact["kind"]) is "local_call_argument" or "local_operand_origin"))
+                entry["value_hint"] = new JsonObject { ["reason"] = "frontend_html_producer_research", ["target"] = path,
+                    ["assumption"] = "Trace the raw HTML expression to its producer and verify whether any untrusted input or stored content reaches it." };
+            entries.Add(entry);
         }
         Disambiguate(catalog);
         foreach (var entry in entries) entry["identity"] = Pick(subjects[Str(entry["review_id"])!], "anchor_id","occurrence_key","subject_key","continuity");

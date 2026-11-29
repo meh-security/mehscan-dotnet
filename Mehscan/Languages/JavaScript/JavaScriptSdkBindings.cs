@@ -2,6 +2,16 @@ namespace Mehscan;
 
 internal sealed partial class JavaScriptDocument
 {
+    private bool? yamlLoadOverridden;
+
+    private bool DefaultYamlLoad(int call)
+    {
+        if (RuntimeModuleTarget(Callee(call)) != "js-yaml.load" ||
+            Children(Field(call, "arguments")).Take(2).ToArray() is not [int payload] || Kind(payload) == "spread_element") return false;
+        return !(yamlLoadOverridden ??= Subtree(0).Any(n => Kind(n) is "assignment_expression" or "augmented_assignment_expression" &&
+            RuntimeModuleTarget(Field(n, "left")) == "js-yaml.load"));
+    }
+
     private int SdkValue(int node)
     {
         node = RuntimeOperand(node);

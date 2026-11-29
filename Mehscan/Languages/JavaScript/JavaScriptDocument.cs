@@ -12,6 +12,7 @@ internal sealed partial class JavaScriptDocument(string path, SyntaxTree tree, S
     private readonly Dictionary<(string Rule, int Node), JavaScriptEvidence> observations = [];
     public List<JavaScriptEvidence> Evidence { get; } = [];
     public List<DirectPath> Paths { get; } = [];
+    internal bool HasUnsupportedSyntax { get; } = ParseErrors.HasUnsupported(tree);
     private string runtime = "unknown";
     private string Label => tree.Language.ToString().ToLowerInvariant();
     private string Kind(int n) => n < 0 ? "" : tree.KindName(n);
@@ -332,6 +333,8 @@ internal sealed partial class JavaScriptDocument(string path, SyntaxTree tree, S
             bool executable = JavaScriptAnalysis.Family(rule.Id) == "node-serialize-deserialization";
             tags.AddRange([executable ? "loader-capability:executable-object" : "loader-capability:structured-data", "deserialization-input:bytes-or-text"]);
             if (operands.ContainsKey("type")) tags.Add("deserialization-type-policy:explicit");
+            if (JavaScriptAnalysis.Family(rule.Id) == "yaml-deserialization" && DefaultYamlLoad(n))
+                tags.Add("js-yaml:default-schema");
             if (executable && Dynamic("payload")) tags.AddRange(["review-origin:decision-critical", "review-language:" + Label]);
         }
         OperandFact[]? operandFacts = null;

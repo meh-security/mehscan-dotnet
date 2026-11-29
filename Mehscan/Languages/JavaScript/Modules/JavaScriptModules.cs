@@ -30,6 +30,7 @@ internal sealed partial class JavaScriptDocument
             }
             if (name.Length == 0 || BodyNodes(fn).Any(n => Kind(n) is "if_statement" or "switch_statement" or "while_statement" or
                 "for_statement" or "for_in_statement" or "do_statement" or "try_statement")) continue;
+            if (HasUnsupportedSyntax) export = "";
             var parameters = Parameters(fn);
             string[] names = parameters.Select(p => Kind(p) == "identifier" ? Text(p) : "").ToArray();
             var definition = new SourceMatch(name, Location(fn));

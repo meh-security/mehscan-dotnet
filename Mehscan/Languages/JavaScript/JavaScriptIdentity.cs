@@ -32,6 +32,7 @@ internal sealed partial class JavaScriptDocument
         string file = "/" + path.ToLowerInvariant();
         if (file.Contains("/test/") || file.Contains("/tests/") || file.Contains("/data/static/codefixes/")) return;
         bool sessionReported = false, rateReported = false;
+        bool importsCors = moduleNames.Contains("cors");
         string compact = Compact(Text(0)).ToLowerInvariant();
         for (int n = 1; n < tree.Count; n++)
         {
@@ -74,7 +75,13 @@ internal sealed partial class JavaScriptDocument
             if (observed.Length == 0) continue;
             string method = observed.Split('.')[^1];
             int[] args = Children(Field(n, "arguments")).ToArray();
-            if (args.Length == 0) continue;
+            if (args.Length == 0)
+            {
+                if (importsCors && RuntimeModuleTarget(Callee(n)) == "cors")
+                    IdentityFact(n, "cors-wildcard-without-credentials", "security_configuration", "http_request_handling", "CWE-942",
+                        ["cors", "wildcard", "credentials-disabled"]);
+                continue;
+            }
             if (method == "cookie" && args.Length >= 2 && QuotedRoute(args[0])?.ToLowerInvariant() is "token" or "jwt" or "session" or "sessionid" or "auth")
             {
                 int opts = args.Length > 2 ? args[2] : -1;

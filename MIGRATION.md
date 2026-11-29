@@ -47,6 +47,8 @@ Across 69 upstream fixture directories, Release Native AOT closed four CWE-89 re
 
 Fresh-process Native AOT Juice Shop scan medians were 728.4 ms at `e3e3a93` and 725.7 ms with the JavaScript and TypeScript SQL proof pass. The comparison used 15 alternating pairs, four workers and a warm file cache. Median peak RSS was 199.5 MiB and 200.3 MiB, respectively.
 
+The [JavaScript and TypeScript parity audit](docs/javascript-typescript-parity-audit.md) follows up on Node filesystem bindings, Vue review priority, package policy, and runtime re-exports.
+
 ## Java
 
 Java structural queries and scans use the managed tree-sitter runtime and ast-grep matcher over the same UTF-8 syntax tree. All syntax rows matched the pinned native parser across 114 upstream Java fixture files, including inputs with parse errors.

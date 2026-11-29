@@ -1,7 +1,7 @@
 # Language-port checklist
 
 See [cross-file coverage by language and check type](cross-file-coverage.md) for the current implementation and gaps.
-The [Java parity audit](java-parity-audit.md) and [C# and Razor parity audit](dotnet-parity-audit.md) show how to apply the checklist to completed ports.
+The [Java](java-parity-audit.md), [C# and Razor](dotnet-parity-audit.md), and [JavaScript and TypeScript](javascript-typescript-parity-audit.md) audits show how to apply the checklist to existing ports.
 
 ## Establish the reference baseline before porting
 

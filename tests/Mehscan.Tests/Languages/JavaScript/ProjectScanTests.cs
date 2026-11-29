@@ -5,6 +5,54 @@ namespace Mehscan.JavaScript.Tests;
 public sealed class ProjectScanTests
 {
     [Fact]
+    public void MalformedModulesCannotSupplyRuntimeReexports()
+    {
+        using var repo = new TestRepository();
+        repo.Write("notes.ts", "import fs from 'node:fs'; export function read(path: string) { return fs.readFileSync(path); }");
+        repo.Write("types.ts", "export interface Note { title: string }");
+        const string barrel = "export type * from './types'; export { read } from './notes';";
+        repo.Write("valid.ts", barrel);
+        repo.Write("broken.ts", barrel + " const missing = ;");
+        repo.Write("untyped.js", barrel);
+        foreach (string module in new[] { "valid", "broken", "untyped.js" })
+            repo.Write($"{module}-caller.ts", $$"""
+                import { read } from './{{module}}';
+                export function show(req: any) { return read(req.query.note); }
+                """);
+
+        var report = repo.Evidence(workers: 3);
+        var summary = Assert.Single(report.Evidence.OfType<JavaScriptEvidence>(), e => e.RuleId == "typescript-parameter-sink-summary");
+        Assert.Equal("valid-caller.ts", summary.Location.Path);
+        Assert.Contains(report.Evidence.OfType<JavaScriptEvidence>(), e => e.RuleId == "typescript-filesystem-read" && e.Location.Path == "notes.ts");
+    }
+
+    [Fact]
+    public void DefaultYamlLoaderUsesTheNearestDeclaredPackageVersion()
+    {
+        using var repo = new TestRepository();
+        using var artifacts = new TestRepository();
+        repo.Write("package.json", """{"dependencies":{"js-yaml":"^4.1.0"}}""");
+        repo.Write("legacy/package.json", """{"dependencies":{"js-yaml":"^3.14.1"}}""");
+        const string source = """
+            import yaml from 'js-yaml';
+            export function read(data: string) { return yaml.load(data); }
+            """;
+        repo.Write("default.ts", source);
+        repo.Write("legacy/read.ts", source);
+        repo.Write("custom.ts", """
+            import yaml from 'js-yaml';
+            export function read(data: string, schema: object) { return yaml.load(data, { schema }); }
+            """);
+
+        Assert.Equal(3, repo.Evidence().Evidence.OfType<JavaScriptEvidence>().Count(e => e.RuleId == "typescript-yaml-deserialization"));
+        string inventory = Path.Combine(artifacts.Root, "inventory");
+        ReviewBundles.CreateInventory(repo.Root, inventory, false, null, null, null, out _);
+        var entries = ReviewBundles.InventoryList(inventory, new(Selection: "comprehensive"))["entries"]!.AsArray();
+        Assert.Equal(["custom.ts", "legacy/read.ts"], entries.Where(e => (string?)e?["rule_id"] == "typescript-yaml-deserialization")
+            .Select(e => (string?)e?["path"]).Order());
+    }
+
+    [Fact]
     public void ExpressPathCarriesTheRequestOperandThroughTheLocalBinding()
     {
         using var repo = new TestRepository();

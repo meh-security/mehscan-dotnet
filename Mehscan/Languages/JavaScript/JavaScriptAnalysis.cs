@@ -96,8 +96,8 @@ internal static partial class JavaScriptAnalysis
             if (component != null) { language = component.Language; label = language.ToString().ToLowerInvariant(); }
             SyntaxTree tree;
             using (context.Profile?.Measure("parse_context")) tree = new(language, component?.Script ?? source.Bytes);
-            bool failed = ParseErrors.HasUnsupported(tree);
             var doc = new JavaScriptDocument(file.Relative, tree, source);
+            bool failed = doc.HasUnsupportedSyntax;
             doc.Collect(catalogs[language]);
             if (component != null) doc.CollectVue(component);
             document = doc;

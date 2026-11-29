@@ -7,6 +7,31 @@ namespace Mehscan.JavaScript.Tests;
 public sealed class FrontendScanTests
 {
     [Fact]
+    public void VueProducerResearchDefersOnlyWithoutAComponentInput()
+    {
+        using var repo = new TestRepository();
+        using var artifacts = new TestRepository();
+        repo.Write("Article.vue", """
+            <script setup>const markup = loadArticle();</script>
+            <template><article v-html="markup"></article></template>
+            """);
+        repo.Write("Preview.vue", """
+            <script setup>const markup = window.location.hash;</script>
+            <template><article v-html="markup"></article></template>
+            """);
+
+        string path = Path.Combine(artifacts.Root, "inventory");
+        ReviewBundles.CreateInventory(repo.Root, path, false, null, null, null, out _);
+        JsonNode?[] Entries(string selection) => ReviewBundles.InventoryList(path, new(Selection: selection))["entries"]!.AsArray()
+            .Where(entry => (string?)entry?["rule_id"] == "vue-sfc-v-html-output").ToArray();
+        Assert.Equal("Preview.vue", (string?)Assert.Single(Entries("value"))?["path"]);
+        var deferred = Assert.Single(Entries("deferred"));
+        Assert.Equal("Article.vue", (string?)deferred?["path"]);
+        Assert.Equal("frontend_html_producer_research", (string?)deferred?["value_hint"]?["reason"]);
+        Assert.Equal(2, Entries("comprehensive").Length);
+    }
+
+    [Fact]
     public void VueKeepsOriginalOffsetsAndDoesNotTreatInterpolationAsRawHtml()
     {
         using var repo = new TestRepository();

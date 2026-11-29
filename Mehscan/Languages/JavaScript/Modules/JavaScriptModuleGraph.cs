@@ -4,12 +4,13 @@ namespace Mehscan;
 
 internal sealed record JavaScriptImportEdge(string Module, string? Name, bool CommonJs = false);
 internal sealed record JavaScriptModule(string Path, Dictionary<string, JavaScriptImportEdge> Exports, string[] Stars,
-    JavaScriptImportEdge[] Imports, bool CommonJs);
+    JavaScriptImportEdge[] Imports, bool CommonJs, bool RuntimeExports);
 
 internal sealed partial class JavaScriptDocument
 {
     internal JavaScriptModule ModuleInfo()
     {
+        if (HasUnsupportedSyntax) return new(path, [], [], [], false, false);
         var exports = new Dictionary<string, JavaScriptImportEdge>(StringComparer.Ordinal);
         var importedBindings = new Dictionary<string, JavaScriptImportEdge>(StringComparer.Ordinal);
         var imports = new HashSet<JavaScriptImportEdge>();
@@ -77,7 +78,7 @@ internal sealed partial class JavaScriptDocument
         foreach (var (name, edge) in exports.ToArray())
             if (edge.Module.Length == 0 && edge.Name != null && importedBindings.TryGetValue(edge.Name, out var imported))
                 exports[name] = imported;
-        return new(path, exports, [.. stars], [.. imports], commonJs);
+        return new(path, exports, [.. stars], [.. imports], commonJs, true);
     }
 }
 
@@ -113,7 +114,7 @@ internal sealed class JavaScriptModuleGraph
 
     private (string Module, string Name)? Resolve(JavaScriptModule owner, string name, HashSet<(string, string)> seen, ref int work, ref bool incomplete)
     {
-        if (++work > 256 || seen.Count >= 8 || !seen.Add((owner.Path, name))) { incomplete = true; return null; }
+        if (!owner.RuntimeExports || ++work > 256 || seen.Count >= 8 || !seen.Add((owner.Path, name))) { incomplete = true; return null; }
         try
         {
             if (owner.Exports.TryGetValue(name, out var edge))

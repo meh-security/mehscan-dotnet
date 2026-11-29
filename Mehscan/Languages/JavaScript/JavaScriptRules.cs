@@ -16,7 +16,7 @@ internal static partial class JavaScriptAnalysis
             "auth-cookie-missing-http-only", "auth-cookie-missing-same-site", "auth-cookie-hardened", "session-token", "session-map-without-invalidation",
             "forwarded-client-address", "spoofable-rate-limit-key", "jwt-expiry", "jwt-without-expiry", "jwt-signing-algorithm", "hardcoded-jwt-key",
             "jwt-hardcoded-signing-key", "jwt-algorithm-allowlist", "jwt-verification-context", "unverified-jwt-token", "jwt-decode-as-identity",
-            "csrf-protection", "cookie-authentication", "cookie-authenticated-state-change", "request-origin", "permissive-cors-policy", "cors-origin-allowlist", "password-change-authority", "password-change-request-value", "password-change-without-reauthentication",
+            "csrf-protection", "cookie-authentication", "cookie-authenticated-state-change", "request-origin", "permissive-cors-policy", "cors-origin-allowlist", "cors-wildcard-without-credentials", "password-change-authority", "password-change-request-value", "password-change-without-reauthentication",
             "password-material", "password-kdf-configuration", "password-storage-review", "nextjs-pages-ssr-entrypoint", "nextjs-pages-ssr-request-source", "nextjs-relative-redirect-control",
             "nextjs-whole-body-persistence", "nextjs-response-redirect", "nextjs-response-html-output", "nextjs-web-file-uploaded-path", "filesystem-read", "filesystem-write", "mysql-query", "mysql-parameterization-control", "postgres-js-unsafe-query",
             "parameter-sink-summary", "parameter-return-request-source", "serverless-http-entrypoint", "serverless-request-source",

@@ -52,7 +52,7 @@ internal sealed partial class JavaDocument
         if (owner < 0 || SqlNameCanBeShadowed(use) || Lookup(use) is not {} binding || owner != SqlOwner(binding.Name) || !Valid(tree[binding.Name].Parent))
             return null;
         if (!binding.IsField) return Method(use) == Method(binding.Name) && !writes.ContainsKey(binding.Name) ? binding : null;
-        return Contains(binding.Scope, use) && SqlModifier(tree[tree[binding.Name].Parent].Parent, "final") ? binding : null;
+        return Contains(binding.Scope, use) && HasModifier(tree[tree[binding.Name].Parent].Parent, "final") ? binding : null;
     }
 
     private int SqlInitializer(Binding binding)
@@ -68,12 +68,6 @@ internal sealed partial class JavaDocument
 
     private int SqlOwner(int n) => Ancestor(n, kind => kind is "class_body" or "interface_body" or "enum_body") is int body && body >= 0 &&
         TypeDeclaration(Kind(tree[body].Parent)) ? tree[body].Parent : -1;
-
-    private bool SqlModifier(int declaration, string modifier)
-    {
-        int modifiers = Named(declaration).FirstOrDefault(n => Kind(n) == "modifiers", -1);
-        return tree.Children(modifiers).Any(n => Kind(n) == modifier);
-    }
 
     private int SqlLexicalType(string name, int use)
     {
@@ -133,10 +127,10 @@ internal sealed partial class JavaDocument
             resolved = method;
         }
         if (!Valid(resolved) || !TypeMatches(FieldText(resolved, "type"), "java.lang.String", resolved)) return -1;
-        if (SqlModifier(resolved, "static"))
+        if (HasModifier(resolved, "static"))
             return typeQualifier || receiver < 0 || Kind(receiver) == "this" ? resolved : -1;
         if (typeQualifier) return -1;
-        return exactInstance || SqlModifier(owner, "final") || SqlModifier(resolved, "final") || SqlModifier(resolved, "private") ? resolved : -1;
+        return exactInstance || HasModifier(owner, "final") || HasModifier(resolved, "final") || HasModifier(resolved, "private") ? resolved : -1;
     }
 
     private bool FixedSqlHelper(int method, int depth, ref int budget)

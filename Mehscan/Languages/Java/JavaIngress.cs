@@ -68,15 +68,23 @@ internal sealed partial class JavaDocument
         }
     }
 
-    internal IEnumerable<(int Start, int End, string Symbol, string[] Calls)> SpringMutationHandlers(HashSet<int> entrypoints)
+    internal IEnumerable<(int Start, int End, string Symbol, string[] Calls, string? HttpMethod)> MutationHandlers(HashSet<int> springRoutes, HashSet<int> jaxRsRoutes)
     {
         foreach (int method in methods)
         {
-            if (!Valid(method) || Field(method, "body") < 0 || !Annotations(method).Any(annotation =>
-                entrypoints.Contains(tree[annotation].Start) && MutationMapping(annotation))) continue;
+            if (!Valid(method) || Field(method, "body") < 0) continue;
+            int anchor = method;
+            string? verb = null;
+            if (!Annotations(method).Any(annotation => springRoutes.Contains(tree[annotation].Start) && MutationMapping(annotation)))
+            {
+                anchor = Annotations(method).FirstOrDefault(annotation => jaxRsRoutes.Contains(tree[annotation].Start) &&
+                    JaxRsMethod(annotation) is "POST" or "PUT" or "PATCH" or "DELETE", -1);
+                if (anchor < 0) continue;
+                verb = JaxRsMethod(anchor);
+            }
             string[] calls = OperationsInMethod(method).Where(call => Reach(call).State == "reachable")
                 .Select(Operation).Where(name => name.Length > 0).Distinct(StringComparer.Ordinal).Take(64).ToArray();
-            yield return (tree[method].Start, tree[method].End, FieldText(method, "name"), calls);
+            yield return (tree[anchor].Start, tree[method].End, FieldText(method, "name"), calls, verb);
         }
     }
 

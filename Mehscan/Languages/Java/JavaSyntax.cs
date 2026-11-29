@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Text;
 using AstGrep;
 
@@ -72,7 +73,7 @@ internal sealed partial class JavaDocument
                     break;
                 case "variable_declarator":
                     int parent = tree[n].Parent;
-                    bool field = Kind(parent) == "field_declaration";
+                    bool field = Kind(parent) is "field_declaration" or "constant_declaration";
                     Declare(n, Field(parent, "type"), field ? Ancestor(n, TypeDeclaration) : Ancestor(n, LexicalScope), field);
                     break;
                 case "assignment_expression" or "update_expression":
@@ -110,6 +111,13 @@ internal sealed partial class JavaDocument
     {
         RecordSqlShadow(lambda, name);
         if (Kind(name) == "identifier") DeclareName(name, -1, lambda, -1);
+    }
+
+    private int SingleInferredParameter(int lambda)
+    {
+        int parameters = Field(lambda, "parameters");
+        return Kind(parameters) == "identifier" ? parameters :
+            Kind(parameters) == "inferred_parameters" && Named(parameters).Take(2).ToArray() is [int single] ? single : -1;
     }
 
     private void DeclareName(int name, int type, int scope, int value, bool field = false, int visibleFrom = -1)
@@ -158,6 +166,12 @@ internal sealed partial class JavaDocument
     private IEnumerable<int> Named(int n) => tree.Children(n).Where(c => tree[c].Named && !tree[c].Extra);
     private int Ancestor(int n, Func<string, bool> test) => tree.Ancestors(n).FirstOrDefault(i => test(Kind(i)), -1);
     private bool Contains(int container, int n) => container >= 0 && container <= n && n < tree[container].Next;
+    private bool HasModifier(int declaration, string modifier)
+    {
+        int modifiers = Named(declaration).FirstOrDefault(n => Kind(n) == "modifiers", -1);
+        return tree.Children(modifiers).Any(n => Kind(n) == modifier);
+    }
+
     private int Method(int n) => Ancestor(n, MethodDeclaration);
     private IEnumerable<int> OperationsInMethod(int method)
     {
@@ -206,28 +220,28 @@ internal sealed partial class JavaDocument
     private bool DeclaresAt(string name, int use) => DeclaredTypes.Contains(name) ||
         use >= 0 && nestedTypes.TryGetValue(name, out var owners) && owners.Any(owner => Contains(owner, use));
 
-    private bool Imported(string canonical, string shortName, int use)
+    private bool Imported(string canonical, string shortName, int use, FrozenSet<(string Package, string Name)>? names)
     {
         if (DeclaresAt(shortName, use)) return false;
         int separator = canonical.LastIndexOf('.');
         string package = canonical[..separator];
         if (imports.Contains(canonical)) return true;
-        if (project.ContainsType(Package, shortName)) return false;
+        if (names?.Contains((Package, shortName)) ?? project.ContainsType(Package, shortName)) return false;
         if (imports.Any(import => import.AsSpan(import.LastIndexOf('.') + 1).SequenceEqual(shortName))) return false;
         return package == "java.lang" || wildcardImports.Contains(package);
     }
 
     private static string ShortName(string canonical) => canonical[(canonical.LastIndexOf('.') + 1)..];
 
-    private bool TypeMatches(string observed, string canonical, int use = -1)
+    private bool TypeMatches(string observed, string canonical, int use = -1, FrozenSet<(string Package, string Name)>? names = null)
     {
         int generic = observed.IndexOf('<');
         if (generic >= 0) observed = observed[..generic].TrimEnd();
         if (observed == canonical) return true;
-        if (observed == ShortName(canonical)) return Imported(canonical, observed, use);
+        if (observed == ShortName(canonical)) return Imported(canonical, observed, use, names);
         int dot = observed.IndexOf('.');
         return dot >= 0 && canonical.EndsWith("." + observed, StringComparison.Ordinal) &&
-            Imported(canonical[..^(observed.Length - dot)], observed[..dot], use);
+            Imported(canonical[..^(observed.Length - dot)], observed[..dot], use, names);
     }
 
     private bool StaticCall(int call, string canonical)
@@ -273,6 +287,10 @@ internal sealed partial class JavaDocument
         ("java.net.http.HttpRequest.Builder", "uri" or "header" or "timeout" or "GET" or "POST" or "PUT" or "DELETE" or "method") => Instance(Receiver(call), canonical, depth),
         ("java.net.http.HttpRequest", "build") => Instance(Receiver(call), "java.net.http.HttpRequest.Builder", depth),
         ("java.net.http.HttpClient", "newHttpClient") => StaticCall(call, canonical),
+        (OkHttpBuilderType, "newBuilder") => Instance(Receiver(call), "okhttp3.OkHttpClient", depth),
+        (OkHttpBuilderType, "callTimeout" or "connectTimeout" or "readTimeout" or "writeTimeout" or "sslSocketFactory" or "hostnameVerifier" or
+            "followRedirects" or "followSslRedirects" or "retryOnConnectionFailure" or "addInterceptor" or "addNetworkInterceptor") =>
+            Instance(Receiver(call), canonical, depth),
         ("java.io.PrintWriter", "getWriter") => Servlet(Receiver(call), "HttpServletResponse"),
         ("javax.xml.parsers.DocumentBuilderFactory", "newInstance" or "newDefaultInstance") or
         ("javax.xml.parsers.SAXParserFactory", "newInstance" or "newDefaultInstance") or
@@ -287,5 +305,6 @@ internal sealed partial class JavaDocument
         _ => false
     };
 
-    private bool Servlet(int node, string type) => Instance(node, "jakarta.servlet.http." + type) || Instance(node, "javax.servlet.http." + type);
+    private bool Servlet(int node, string type) => type == "HttpServletRequest" ? ServletRequest(node) :
+        Instance(node, "jakarta.servlet.http." + type) || Instance(node, "javax.servlet.http." + type);
 }

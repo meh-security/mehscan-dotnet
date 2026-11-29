@@ -8,16 +8,34 @@ internal sealed class JavaProject
     internal static readonly JavaProject Empty = new([]);
     private readonly ILookup<string, JavaDocument.ProjectType> types;
     private readonly FrozenSet<(string Package, string Name)> names;
+    private readonly FrozenSet<string> servletRequests;
 
     internal JavaProject(IEnumerable<JavaDocument> documents)
     {
         var all = documents.ToArray();
-        types = all.SelectMany(document => document.ProjectTypes()).ToLookup(t => t.QualifiedName, StringComparer.Ordinal);
         names = all.SelectMany(document => document.DeclaredTypes.Select(name => (document.Package, name))).ToFrozenSet();
+        types = all.SelectMany(document => document.ProjectTypes(names)).ToLookup(t => t.QualifiedName, StringComparer.Ordinal);
+        servletRequests = ResolveServletRequests();
     }
 
     internal bool ContainsType(string package, string name) => names.Contains((package, name));
     internal JavaDocument.ProjectType? Find(string canonical) => types[canonical].SingleOrDefaultWhenUnique();
+    internal bool IsServletRequest(string canonical) => servletRequests.Contains(canonical);
+
+    private FrozenSet<string> ResolveServletRequests()
+    {
+        var declared = types.Select(group => group.SingleOrDefaultWhenUnique()).OfType<JavaDocument.ProjectType>().ToArray();
+        var roots = declared.Where(type => type.ServletRequestBase).Select(type => type.QualifiedName).ToArray();
+        if (roots.Length == 0) return FrozenSet<string>.Empty;
+        var descendants = declared.SelectMany(type => type.Bases.Select(parent => (Parent: parent, Child: type.QualifiedName)))
+            .ToLookup(type => type.Parent, type => type.Child, StringComparer.Ordinal);
+        var requests = roots.ToHashSet(StringComparer.Ordinal);
+        var pending = new Queue<string>(roots);
+        while (pending.TryDequeue(out string? parent))
+            foreach (string child in descendants[parent])
+                if (requests.Add(child)) pending.Enqueue(child);
+        return requests.ToFrozenSet(StringComparer.Ordinal);
+    }
 
     internal void LinkControllerParameters(IEnumerable<JavaDocument> documents)
     {
@@ -45,7 +63,8 @@ internal sealed class JavaProject
 
 internal sealed partial class JavaDocument
 {
-    internal sealed record ProjectType(JavaDocument Document, int Node, string QualifiedName, bool Interface, string[] Bases, string? RepositoryEntity, bool SpringRepository);
+    internal sealed record ProjectType(JavaDocument Document, int Node, string QualifiedName, bool Interface, string[] Bases, string? RepositoryEntity,
+        bool SpringRepository, bool ServletRequestBase);
     internal sealed record ForwardedInput(string ReceiverType, string Method, int Arity, int Slot, JavaEvidence Input, SourceMatch Call, string Controller);
     private const string RepositoryEngine = "mehscan java-spring-data-resource-summary 1";
     private const string JpaRepository = "org.springframework.data.jpa.repository.JpaRepository";
@@ -53,7 +72,7 @@ internal sealed partial class JavaDocument
     private const string PagingRepository = "org.springframework.data.repository.PagingAndSortingRepository";
     private const string MongoRepository = "org.springframework.data.mongodb.repository.MongoRepository";
 
-    internal IEnumerable<ProjectType> ProjectTypes()
+    internal IEnumerable<ProjectType> ProjectTypes(FrozenSet<(string Package, string Name)> names)
     {
         foreach (int n in Named(0).Where(n => TypeDeclaration(Kind(n)) && Valid(n)))
         {
@@ -80,7 +99,8 @@ internal sealed partial class JavaDocument
                     .Select(parameters => parameters[0]).Distinct(StringComparer.Ordinal).Take(2).ToArray();
                 if (store is [string model] && model.Length > 0) entity = model;
             }
-            yield return new(this, n, Qualify(name), isInterface, baseTypes, entity, springRepository);
+            yield return new(this, n, Qualify(name), isInterface, baseTypes, entity, springRepository,
+                baseNodes.Any(b => TypeAny(Text(b), ServletRequestSdkTypes, b, names)));
         }
     }
 
@@ -135,10 +155,10 @@ internal sealed partial class JavaDocument
     private void CollectRepositoryAccess(int n, int receiver, string operation)
     {
         if (!operation.StartsWith("findBy", StringComparison.Ordinal) && !operation.StartsWith("deleteBy", StringComparison.Ordinal) &&
-            !operation.StartsWith("existsBy", StringComparison.Ordinal) && operation != "getReferenceById") return;
+            !operation.StartsWith("existsBy", StringComparison.Ordinal) && operation is not ("delete" or "getById" or "getReferenceById")) return;
         if (Lookup(receiver) is not {} binding || project.Find(TypeReference(Text(binding.Type))) is not { RepositoryEntity: {} entity, SpringRepository: true } repo ||
-            Args(n) is not [int selector, ..]) return;
-        bool ownerScoped = Args(n).Length == 1 && OwnerScopedSelector(operation, selector) && !repo.Document.OverridesDerivedQuery(repo.Node, operation);
+            Args(n) is not [int selector, ..] args || operation is "delete" or "getById" && args.Length != 1) return;
+        bool ownerScoped = args.Length == 1 && OwnerScopedSelector(operation, selector) && !repo.Document.OverridesDerivedQuery(repo.Node, operation);
         string[] tags = ["spring-data", "resource-access", "repository:" + ShortName(repo.QualifiedName), "entity:" + entity, "operation:" + operation,
             ownerScoped ? "authenticated-owner-scoped" : "verify-owner-or-tenant-policy"];
         var access = Add(n, ownerScoped ? "java-spring-data-owner-scoped-resource-control" : "java-spring-data-resource-access", ownerScoped ? "validation" : "sink",

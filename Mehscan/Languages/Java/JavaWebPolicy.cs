@@ -61,7 +61,7 @@ internal sealed partial class JavaDocument
                 case "setAllowCredentials" when Instance(receiver, CorsType) && Args(n) is [int allow] && Literal(allow).Value is BooleanLiteral { Value: true }:
                     CorsPolicy(n, receiver);
                     break;
-                case "trace" or "debug" or "info" or "warn" or "error" or "log" when InstanceAny(receiver, LoggerTypes):
+                case "trace" or "debug" or "info" or "warn" or "error" or "log" when InstanceAny(receiver, LoggerTypes) || LombokLogger(receiver):
                     LoggingPolicy(n);
                     break;
                 case "requestMatchers" or "antMatchers" or "mvcMatchers" or "anyRequest":
@@ -104,12 +104,38 @@ internal sealed partial class JavaDocument
         int[] args = Args(n);
         if (args.Length == 0) return;
         int message = args[0];
-        if (Literal(message).State != "known")
+        if (!FixedLogOperand(message))
             WebPolicy(n, "rendered-log-message", "sink", "logging", new() { ["message"] = message }, ["CWE-117"], ["logging", "rendered-message", "application-fix"]);
         string[] sensitive = ["password", "secret", "token", "apikey", "credential", "authorization"];
-        if (args.Skip(1).Any(arg => sensitive.Any(word => Text(arg).Contains(word, StringComparison.OrdinalIgnoreCase))))
+        if (args.Skip(1).Any(arg => sensitive.Any(word => Text(arg).Contains(word, StringComparison.OrdinalIgnoreCase)) && !FixedLogOperand(arg)))
             WebPolicy(n, "sensitive-value-logging-review", "security_configuration", "logging", new() { ["message"] = message },
                 ["CWE-532"], ["logging", "sensitive-value", "review-data-classification"]);
+    }
+
+    private bool FixedLogOperand(int n, int depth = 0)
+    {
+        if (depth >= 8) return false;
+        n = Unwrap(n);
+        if (Literal(n).State == "known") return true;
+        return Kind(n) switch
+        {
+            "string_literal" => true,
+            "binary_expression" when FieldText(n, "operator") == "+" =>
+                FixedLogOperand(Field(n, "left"), depth + 1) && FixedLogOperand(Field(n, "right"), depth + 1),
+            "ternary_expression" => FixedLogOperand(Field(n, "consequence"), depth + 1) && FixedLogOperand(Field(n, "alternative"), depth + 1),
+            "identifier" or "field_access" when Lookup(n) is { Value: >= 0 } binding &&
+                (binding.IsField ? HasModifier(tree[tree[binding.Name].Parent].Parent, "final") && !writes.ContainsKey(binding.Name) : Stable(binding, n)) =>
+                FixedLogOperand(binding.Value, depth + 1),
+            _ => false
+        };
+    }
+
+    private bool LombokLogger(int receiver)
+    {
+        if (Text(receiver) is not ("log" or "this.log") || Lookup(receiver) != null) return false;
+        int owner = Ancestor(receiver, kind => TypeDeclaration(kind) || kind == "object_creation_expression");
+        return TypeDeclaration(Kind(owner)) && Annotations(owner).Any(annotation =>
+            AnnotationIs(annotation, "lombok.extern.slf4j.Slf4j") || AnnotationIs(annotation, "lombok.extern.log4j.Log4j2"));
     }
 
     private void RoutePolicy(int n, int owner)

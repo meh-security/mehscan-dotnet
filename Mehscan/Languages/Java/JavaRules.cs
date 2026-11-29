@@ -1,4 +1,5 @@
 using AstGrep;
+using System.Collections.Frozen;
 
 namespace Mehscan;
 
@@ -23,6 +24,7 @@ internal sealed partial class JavaDocument
 
     private void AddRule(int n, RuleDefinition rule, Dictionary<string, int> operands)
     {
+        if (rule.Id == "java-tls-hostname-verifier" && LinkHostnameVerifier(n, rule, operands)) return;
         List<string> tags = [.. rule.Tags];
         OperandFact[]? operandFacts = null;
         if (rule.Capability == "process_execution")
@@ -90,7 +92,7 @@ internal sealed partial class JavaDocument
             "java-process-argument-separation" => TypeMatches(FieldText(n, "type"), "java.lang.ProcessBuilder", n),
             "java-dynamic-code" or "java-dynamic-code-restriction" => operation == "eval" && Operation(receiver) == "getEngineByName" &&
                 NamedConstruction(Receiver(receiver), "javax.script.ScriptEngineManager"),
-            "java-tls-hostname-verifier" => Instance(receiver, "okhttp3.OkHttpClient.Builder") || Instance(receiver, "com.squareup.okhttp.OkHttpClient"),
+            "java-tls-hostname-verifier" => Instance(receiver, OkHttpBuilderType) || Instance(receiver, "com.squareup.okhttp.OkHttpClient"),
             "java-url-parsing" => UriCreation(n) || NamedConstruction(n, "java.net.URL"),
             "java-redirect-destination-validation" => UriCreation(Receiver(Unwrap(Field(n, "operand")))),
             _ => false
@@ -113,10 +115,10 @@ internal sealed partial class JavaDocument
         return false;
     }
 
-    private bool TypeAny(string observed, ReadOnlySpan<string> canonical, int use = -1)
+    private bool TypeAny(string observed, ReadOnlySpan<string> canonical, int use = -1, FrozenSet<(string Package, string Name)>? names = null)
     {
         foreach (string type in canonical)
-            if (TypeMatches(observed, type, use)) return true;
+            if (TypeMatches(observed, type, use, names)) return true;
         return false;
     }
 

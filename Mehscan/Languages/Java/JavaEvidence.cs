@@ -30,6 +30,7 @@ internal sealed partial class JavaDocument
         project = context;
         CollectDeclarative(catalog);
         CollectIngress();
+        CollectJaxRsEntrypoints();
         CollectPersistence();
         CollectFiles();
         CollectNetwork();

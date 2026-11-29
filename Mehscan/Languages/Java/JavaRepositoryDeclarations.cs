@@ -17,8 +17,8 @@ internal sealed partial class JavaDocument
                 bool native = Literal(AnnotationValue(annotation, "nativeQuery")).Value is BooleanLiteral { Value: true };
                 Add(annotation, "java-spring-data-custom-query", "sensitive_operation", "database_query",
                     new() { ["query"] = annotation }, ["CWE-89"], ["database", "spring-data", native ? "native-query" : "jpql-query"], "high", PersistenceEngine);
-                if (Literal(AnnotationValue(annotation, "value")).Value is not StringLiteral text) continue;
-                var placeholders = NamedQuerySlots(text.Value).ToHashSet(StringComparer.Ordinal);
+                if (RepositoryQueryText(AnnotationValue(annotation, "value")) is not {} text) continue;
+                var placeholders = NamedQuerySlots(text).ToHashSet(StringComparer.Ordinal);
                 bool bound = Parameters(method).SelectMany(Annotations).Any(bind => AnnotationIs(bind, RepositoryParam) &&
                     Literal(AnnotationValue(bind, "value")).Value is StringLiteral name && placeholders.Contains(name.Value));
                 if (bound)
@@ -26,6 +26,28 @@ internal sealed partial class JavaDocument
                         ["database", "spring-data", "named-parameter"], "high", PersistenceEngine);
             }
         }
+    }
+
+    private string? RepositoryQueryText(int n, int depth = 0)
+    {
+        if (depth >= 8 || !Valid(n)) return null;
+        n = Unwrap(n);
+        if (Kind(n) == "string_literal")
+        {
+            if (Named(n).Any(child => Kind(child) == "string_interpolation")) return null;
+            if (Literal(n).Value is StringLiteral literal) return literal.Value;
+            string block = Text(n);
+            // Indentation does not affect named placeholders. Leave escaped text blocks unresolved.
+            return block.Length >= 6 && block.StartsWith("\"\"\"", StringComparison.Ordinal) &&
+                block.EndsWith("\"\"\"", StringComparison.Ordinal) && !block.Contains('\\') ? block[3..^3] : null;
+        }
+        if (Kind(n) == "binary_expression" && FieldText(n, "operator") == "+")
+            return RepositoryQueryText(Field(n, "left"), depth + 1) is {} left &&
+                RepositoryQueryText(Field(n, "right"), depth + 1) is {} right ? left + right : null;
+        if (Lookup(n) is not { IsField: true, Value: >= 0 } binding || writes.ContainsKey(binding.Name)) return null;
+        int declaration = tree[tree[binding.Name].Parent].Parent;
+        return Kind(declaration) == "constant_declaration" || HasModifier(declaration, "final")
+            ? RepositoryQueryText(binding.Value, depth + 1) : null;
     }
 
     private static IEnumerable<string> NamedQuerySlots(string text)

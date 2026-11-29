@@ -70,15 +70,8 @@ internal sealed partial class JavaDocument
         "setTimestamp", "setBytes", "setDouble", "setFloat", "setBigDecimal", "setNull", "setAsciiStream"];
 
     private bool JdbcCallbackConnection(int receiver) => Lookup(Unwrap(receiver)) is { Type: < 0 } binding &&
-        Kind(binding.Scope) == "lambda_expression" && StatementCreatorParameter(binding.Scope) == binding.Name &&
+        Kind(binding.Scope) == "lambda_expression" && SingleInferredParameter(binding.Scope) == binding.Name &&
         JdbcCreatorCall(binding.Scope) is int call && call >= 0 && InstanceAny(Receiver(call), [JdbcTemplate, JdbcOperations]);
-
-    private int StatementCreatorParameter(int lambda)
-    {
-        int parameters = Field(lambda, "parameters");
-        return Kind(parameters) == "identifier" ? parameters :
-            Kind(parameters) == "inferred_parameters" && Named(parameters).Take(2).ToArray() is [int single] ? single : -1;
-    }
 
     private int JdbcCreatorCall(int lambda)
     {

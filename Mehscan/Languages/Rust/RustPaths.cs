@@ -13,11 +13,8 @@ internal sealed partial class RustDocument
 
     private void CollectPaths()
     {
-        sourceNodes = observations.Values.Where(o => o.Evidence.Kind == "source").ToLookup(o => o.Node);
+        IndexFlow();
         if (sourceNodes.Count == 0) return;
-        parameterSources = sourceNodes.SelectMany(group => group)
-            .Where(o => o.Operands.ContainsKey("parameter")).ToLookup(o => o.Operands["parameter"]);
-        controlNodes = observations.Values.Where(o => o.Evidence.Kind is "sanitizer" or "validation").ToLookup(o => o.Node);
         var emitted = new HashSet<string>(StringComparer.Ordinal);
         foreach (var sink in observations.Values)
         {
@@ -41,6 +38,15 @@ internal sealed partial class RustDocument
                 if (emitted.Add(path.Id)) Paths.Add(path);
             }
         }
+    }
+
+    private void IndexFlow()
+    {
+        if (sourceNodes != null) return;
+        sourceNodes = observations.Values.Where(o => o.Evidence.Kind == "source").ToLookup(o => o.Node);
+        parameterSources = sourceNodes.SelectMany(group => group)
+            .Where(o => o.Operands.ContainsKey("parameter")).ToLookup(o => o.Operands["parameter"]);
+        controlNodes = observations.Values.Where(o => o.Evidence.Kind is "sanitizer" or "validation").ToLookup(o => o.Node);
     }
 
     private static IEnumerable<(string Role, int Value)> Inputs(Observation sink, RuleCatalog.Relation relation)
@@ -114,7 +120,10 @@ internal sealed partial class RustDocument
         foreach (var parameter in parameterSources[binding.Name])
         {
             string label = macro ? "Rust format input " + name : "Rust HTTP extractor-bound parameter " + name;
-            yield return new(parameter.Evidence, [new("alias", Location(use), null, label)]);
+            if (forwardedOrigins.TryGetValue(binding.Name, out var distant))
+                yield return distant with { Steps = [..distant.Steps, new("alias", Location(use), null, label)] };
+            else
+                yield return new(parameter.Evidence, [new("alias", Location(use), null, label)]);
         }
         if (binding.Value < 0) yield break;
         foreach (var origin in Origins(binding.Value, depth + 1))

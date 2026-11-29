@@ -199,6 +199,9 @@ internal static partial class ReviewBundles
                  Tagged(anchor, CsharpDocument.SqlOperandResearchTag) || Tagged(anchor, GoDocument.SqlResearchTag) || Tagged(anchor, RustDocument.SqlResearchTag)))
             entry["value_hint"] = new JsonObject { ["reason"] = "sdk_query_operand_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Trace the exact query operand through its caller, helper, or branch to determine whether input can alter query structure." };
+        else if (kind == "observation" && Tagged(anchor, RustDocument.HttpResearchTag))
+            entry["value_hint"] = new JsonObject { ["reason"] = "outbound_endpoint_research", ["target"] = EvidencePath(anchor),
+                ["assumption"] = "Resolve the destination and client policy of the captured request builder before assessing the dispatch." };
         else if (MediumImpactHint(anchor) is {} hint) entry["value_hint"] = hint;
         else if (strength == "sink" && Str(anchor["rule_id"]) == "csharp-filesystem-read" &&
             Str(anchor["symbol_resolution"]?["canonical"]) is "System.IO.Directory.GetFiles" or "System.IO.Directory.GetDirectories" or "System.IO.Directory.EnumerateFiles")

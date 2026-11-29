@@ -77,7 +77,7 @@ Run `mehscan scan ./service --format json` for Go evidence and paths. The Go pas
 
 ## Scanning Rust
 
-Run `mehscan scan ./crate --format json` for Rust evidence and paths. The parser and analyzer run in C# and read `.rs` files, discovered Cargo manifests, and source module declarations. The scan recognizes Axum, Actix, Warp and Iron inputs or output boundaries, SQL and MongoDB calls, filesystem operations, process execution, and outbound HTTP. A Cargo target can supply receiver field types and helper return types from other included files. Test-only modules are excluded by default.
+Run `mehscan scan ./crate --format json` for Rust evidence and paths. The parser and analyzer run in C# and read `.rs` files, discovered Cargo manifests, and source module declarations. The scan recognizes Axum, Actix, Warp and Iron inputs or output boundaries, SQL and MongoDB calls, filesystem operations, process execution, and outbound HTTP. Cargo targets and source-owned dependencies can supply receiver field types, inherent methods, and helper return types. Cross-file paths can retain the original input and the call that forwards it. Test-only modules are excluded by default.
 
 `investigate review-inventory` also prepares source-bound Rust questions about allocation, archives, unsafe memory, parser availability and credential policy. It preserves fixed SQL proofs and groups unresolved SQL calls by their local query producer when available. Use `investigate rust-advisories` for the separate offline Cargo.lock check. [Rust port verification and limits](MIGRATION.md#rust)
 

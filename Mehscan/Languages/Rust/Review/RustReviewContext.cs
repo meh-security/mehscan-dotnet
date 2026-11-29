@@ -18,6 +18,14 @@ internal static partial class ReviewBundles
                 "Which framing decision and rejection checks apply before these bytes reach the next peer? Verify that the captured header reads describe the same request.",
             "rust-generated-credential-output-review" =>
                 "Can this output expose an active credential to a different audience? Verify the output destination and whether it receives the complete generated token.",
+            "rust-shared-state-limit-review-marker" =>
+                "Can concurrent requests pass the captured limit check against the same state? Verify the exact conditional write, lock, or transaction that makes the check and update atomic.",
+            "rust-credential-renewal-review-marker" =>
+                "Which current account or session state constrains the captured credential renewal, and which accepting consumer verifies that state? Check revocation and the exact subject binding.",
+            "rust-buffer-initialized-prefix-review-marker" =>
+                "What initialized prefix does the captured producer establish before publishing the new length? Check the same allocation, element size, count, capacity and intervening mutation.",
+            "rust-input-chain-growth-review" =>
+                "Which input and cursor checks bound this traversal and its repeated growth? Verify termination, progress and the allocation budget.",
             "rust-jwt-verification-policy-review" =>
                 "Which trust boundary authenticates the exact token before this decode uses the captured validation object? Inspect the effective signature verification, issuer and audience checks.",
             _ => V(evidence, "capability") switch

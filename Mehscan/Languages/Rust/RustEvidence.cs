@@ -12,6 +12,7 @@ internal sealed record RustEvidenceContext(bool Comment, Reachability Reachabili
 internal sealed partial class RustDocument
 {
     internal const string FixedSqlProof = "fixed_rust_sql_text";
+    internal const string HttpResearchTag = "rust-outbound:unresolved-endpoint";
     internal const string SqlResearchTag = "rust-query:unresolved-operand-origin";
     private const string AstGrepEngine = "ast-grep 0.45.1";
     private const string RustEngine = "mehscan rust-source-context 1";
@@ -51,7 +52,7 @@ internal sealed partial class RustDocument
         AddEvidence(node, id, kind, capability, operands, cwes, tags, confidence, engine ?? RustEngine, 1, null);
 
     private void AddEvidence(int node, string id, string kind, string capability, Dictionary<string, int> operands, string[] cwes,
-        string[] tags, string confidence, string engine, int version, string[]? related)
+        string[] tags, string confidence, string engine, int version, string[]? related, Dictionary<string, SourceMatch>? support = null)
     {
         if (!Admitted(node) || observations.ContainsKey((id, node))) return;
         var captures = operands.Count == 0 ? null : operands.ToDictionary(pair => pair.Key,
@@ -72,8 +73,17 @@ internal sealed partial class RustDocument
                 tags = [..tags, SqlResearchTag];
                 if (SqlProducer(query, 0) is >= 0 and var producer)
                     facts = [new("query", "semantic_definition", Location(producer), "local_query_initializer", ["query_producer_and_per_site_execution"])];
-                else if (Kind(Unwrap(query)) == "call_expression" && FindFunction(Site(Unwrap(query))) is >= 0 and var helper)
-                    facts = [new("query", "semantic_definition", Location(helper), "local_query_producer", ["query_producer_and_per_site_execution"])];
+                else if (Kind(Unwrap(query)) == "call_expression" && CallDefinition(Site(Unwrap(query))) is {} helper)
+                    facts = [new("query", "semantic_definition", helper.Document.Location(helper.Node), "local_query_producer", ["query_producer_and_per_site_execution"])];
+            }
+        }
+        if (id == "rust-reqwest-request-dispatch" && !operands.ContainsKey("endpoint") && operands.TryGetValue("request", out int request))
+        {
+            tags = [..tags, HttpResearchTag];
+            if (RequestFactory(request) is {} factory)
+            {
+                facts = [new("request", "semantic_definition", factory.Document.Location(factory.Node), "request_factory", ["endpoint_and_client_policy"])];
+                captures!["request_factory_definition"] = factory.Document.Match(factory.Node);
             }
         }
         if (Path.EndsWith("/build.rs", StringComparison.Ordinal) || Path == "build.rs")
@@ -81,6 +91,11 @@ internal sealed partial class RustDocument
             tags = [.. tags, "rust-build-script"];
             if (capability == "process_execution")
                 (facts ??= []).Add(new("resource_execution_context", "operand_boundary", Location(node), "cargo_build_script", []));
+        }
+        if (support != null)
+        {
+            captures ??= new(StringComparer.Ordinal);
+            foreach (var (role, capture) in support) captures.TryAdd(role, capture);
         }
         Location location = Location(node);
         var evidence = new RustEvidence(EvidenceId.For(Path, id, tree[node].Start, tree[node].End), id, kind, capability, location,

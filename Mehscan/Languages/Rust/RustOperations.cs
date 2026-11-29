@@ -72,14 +72,33 @@ internal sealed partial class RustDocument
         int builder = call.Method == "send" && call.Arguments.Length == 0 ? call.Receiver :
             call.Method == "execute" && ReqwestClient(Type(call.Receiver)) ? call.Arg(0) : -1;
         var origin = OutboundConstruction(builder, 0);
-        if (origin.Node < 0) return;
         var rule = definitions[HttpRule];
+        if (origin.Node < 0)
+        {
+            if (Type(builder) is "reqwest::RequestBuilder" or "reqwest::blocking::RequestBuilder")
+                AddEvidence(n, "rust-reqwest-request-dispatch", "sink", rule.Capability, Operands(("request", builder)), rule.Cwe,
+                    [.. rule.Tags, "outbound-request:dispatch", "outbound-request:unresolved-client-options"], rule.Confidence, RustEngine, rule.Version, null);
+            return;
+        }
         var roles = Operands(("request", builder), ("endpoint", origin.Arg(origin.Method == "request" ? 1 : 0)));
         string[] tags = [..rule.Tags, "outbound-request:dispatch"];
         if (Kind(Unwrap(builder)) == "identifier")
             tags = [..tags, "outbound-request:unresolved-client-options"];
         AddEvidence(n, "rust-reqwest-request-dispatch", "sink", rule.Capability, roles, rule.Cwe, tags, rule.Confidence,
             AstGrepEngine, rule.Version, [EvidenceId.For(Path, HttpRule, tree[origin.Node].Start, tree[origin.Node].End)]);
+    }
+
+    private RustSite? RequestFactory(int expression)
+    {
+        int node = PeelValueWrappers(expression);
+        for (int depth = 0; depth < BindingDepth; depth++)
+        {
+            var call = Site(node);
+            if (call.Method is ("header" or "headers" or "body" or "json" or "query" or "form" or "basic_auth" or "bearer_auth" or "timeout") &&
+                call.Receiver >= 0) node = PeelValueWrappers(call.Receiver);
+            else return CallDefinition(call);
+        }
+        return null;
     }
 
     private Call OutboundConstruction(int n, int depth)

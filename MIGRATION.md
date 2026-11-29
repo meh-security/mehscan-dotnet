@@ -169,6 +169,34 @@ Miniserve v0.32.0 at `757207b` scanned all 13 Rust files with zero parse failure
 
 On Miniserve, median fresh-process JSON scan time was 221.8 ms for the Rust release and 99.8 ms for Release Native AOT over seven alternating pairs with four workers and a warm file cache. All 204 Release tests passed, including six focused Rust parser and scan cases.
 
+### Rust project and review follow-up
+
+Cargo bindings now follow source-owned path dependencies, named dependency aliases, inherited workspace dependencies, explicit library roots, and public reexports. Inherent methods bind to the resolved owner across files. A direct forwarding call can carry its original HTTP or file input into a sink in another module or crate. The path records the call-site source range. Opaque Reqwest request builders retain their source-owned factory definition and are deferred to Comprehensive when the endpoint remains unresolved. [Cargo bindings](Mehscan/Languages/Rust/RustCargo.cs) · [Method resolution](Mehscan/Languages/Rust/RustMethods.cs) · [Forwarded inputs](Mehscan/Languages/Rust/RustProjectInputs.cs)
+
+Native review questions now include length publication with same-owner storage and initialization writes or source-bound destructor and trait effects, vector reconstruction ownership, capacity checks and storage reuse, decoded allocation extents, private parser caller bounds and cursor-driven growth, ZIP metadata and archive links, and source-owned shared-state and credential lifecycles. The shared-state question carries the guard, update, model and persistence definitions. The credential question carries the refresh branch, issuer and accepting validator for the same claims type. Each describes the source relationship and the proof the reviewer still needs.
+
+These checks are bounded. Other trait dispatch, generic substitution, macro expansion, and indirect project-wide caller enumeration still have partial coverage. Conditional or ambiguous bindings stay unresolved. The port reads source and manifests to build these relationships.
+
+Release Native AOT was compared with Rust v0.19.0 and the earlier .NET build `d148145`. The counts below cover Rust evidence and reviews only. Review sites were matched by path, line, and rule family, including the Rocket output and redirect rules that correct the reference's framework labels.
+
+| Application | Rust v0.19.0 observations / Value / Comprehensive | Prior .NET observations / Value / Comprehensive | Current .NET observations / Value / Comprehensive | Reference Comprehensive sites matched |
+| --- | ---: | ---: | ---: | ---: |
+| Vaultwarden 1.34.3 | 57 / 13 / 17 | 54 / 35 / 35 | 473 / 17 / 33 | 17 / 17 |
+| ripgrep 14.1.1 | 24 / 52 / 52 | 22 / 53 / 53 | 23 / 56 / 56 | 51 / 52 |
+
+
+- Vaultwarden scanned 57 Rust files with zero parse failures in both builds. Its additional raw evidence primarily records Rocket request parameters. JSON decode calls require a traced input for review admission. Typed but unresolved Reqwest destinations enter Comprehensive with their factory context. [Vaultwarden revision](https://github.com/dani-garcia/vaultwarden/tree/5d84f17600e179280e44c391b92ee9eecc2b7cdc)
+- On ripgrep, the managed scan parsed two files that the reference reported as parse failures and excluded one test-only module. It matched 23 of 24 reference observations at their original sites. Bounded process handoffs recovered three review sites. [ripgrep revision](https://github.com/BurntSushi/ripgrep/tree/4649aa9700619f94cf9c66876e9549d83420e16c)
+
+The port preserved all 65 fixture observation IDs, all ten fixture path IDs, and all 23 Miniserve observation IDs from the prior build. Both app reports were identical with one and four workers. All 209 Release tests passed, including five focused tests for the new relationships and controls.
+
+Median full-repository JSON scan times used seven rotating fresh-process runs per build, four workers, and a warm file cache.
+
+| Application | Rust v0.19.0 | Prior .NET AOT | Current .NET AOT |
+| --- | ---: | ---: | ---: |
+| Vaultwarden | 6,043.0 ms | 4,484.2 ms | 4,461.4 ms |
+| ripgrep | 1,246.9 ms | 289.2 ms | 259.2 ms |
+
 ## Shared investigation and publication
 
 Publication interoperability was checked against v0.19.0 on Linux x64 with a local Turso 0.8.4 server. Each CLI pushed reviews staged by the other. A refresh preserved offline changes while incorporating another writer’s publication. Checkpointed replicas retained their pending changes across later pulls. A dropped commit acknowledgement was reconciled against seven complete upstream publications, and a retry advanced the local watermark and cleared the pending count. The C# CLI also recovered an interrupted replica file replacement before reopening it to the reference CLI.

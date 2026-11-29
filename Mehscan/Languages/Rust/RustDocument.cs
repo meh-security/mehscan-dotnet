@@ -7,7 +7,7 @@ internal sealed partial class RustDocument(SourceFile file, SourceText source, S
 {
     private const int BindingDepth = 8;
     private sealed record Binding(int Name, int Site, int Scope, int Type, int Value);
-    private sealed record Import(string Path, int Scope);
+    private sealed record Import(string Path, int Scope, int Site);
     private readonly Dictionary<string, List<Binding>> bindings = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<Import>> imports = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<int>> declarations = new(StringComparer.Ordinal);
@@ -56,9 +56,7 @@ internal sealed partial class RustDocument(SourceFile file, SourceText source, S
         }
         int receiver = Kind(function) == "field_expression" ? Field(function, "value") : -1;
         string method = receiver >= 0 ? Named(function, "field") : Kind(function) == "scoped_identifier" ? Named(function, "name") : Text(function);
-        var call = new Call(n, function, receiver, method, Children(Field(n, "arguments")).ToArray(), typeArguments);
-        callSites.Add(n, call);
-        return call;
+        return new(n, function, receiver, method, Children(Field(n, "arguments")).ToArray(), typeArguments);
     }
 
     private string CallPath(Call call)
@@ -86,7 +84,7 @@ internal sealed partial class RustDocument(SourceFile file, SourceText source, S
             switch (Kind(n))
             {
                 case "use_declaration" when WellFormed(n):
-                    IndexUse(Field(n, "argument"), "", Scope(n));
+                    IndexUse(Field(n, "argument"), "", Scope(n), n);
                     break;
                 case "function_item":
                     functions.Add(n);
@@ -118,6 +116,7 @@ internal sealed partial class RustDocument(SourceFile file, SourceText source, S
                     break;
                 case "call_expression" when WellFormed(n):
                     calls.Add(n);
+                    callSites.Add(n, Site(n));
                     break;
                 case "tuple_struct_pattern" when WellFormed(n):
                     patterns.Add(n);
@@ -158,31 +157,31 @@ internal sealed partial class RustDocument(SourceFile file, SourceText source, S
         }
     }
 
-    private void IndexUse(int n, string prefix, int scope, int depth = 0)
+    private void IndexUse(int n, string prefix, int scope, int site, int depth = 0)
     {
         if (depth >= BindingDepth) return;
         string path;
         switch (Kind(n))
         {
             case "scoped_use_list":
-                IndexUse(Field(n, "list"), Join(prefix, Text(Field(n, "path"))), scope, depth + 1);
+                IndexUse(Field(n, "list"), Join(prefix, Text(Field(n, "path"))), scope, site, depth + 1);
                 break;
             case "use_list":
-                foreach (int child in Children(n)) IndexUse(child, prefix, scope, depth + 1);
+                foreach (int child in Children(n)) IndexUse(child, prefix, scope, site, depth + 1);
                 break;
             case "use_as_clause":
-                Add(imports, Named(n, "alias"), new(Join(prefix, Named(n, "path")), scope));
+                Add(imports, Named(n, "alias"), new(Join(prefix, Named(n, "path")), scope, site));
                 break;
             case "use_wildcard":
                 ironPrelude |= scope == 0 && Join(prefix, Compact(Text(n))) == "iron::prelude::*";
                 break;
             case "self":
                 path = prefix;
-                Add(imports, LastSegment(path), new(path, scope));
+                Add(imports, LastSegment(path), new(path, scope, site));
                 break;
             case "identifier" or "scoped_identifier" or "crate" or "super":
                 path = Join(prefix, Text(n));
-                Add(imports, LastSegment(path), new(path, scope));
+                Add(imports, LastSegment(path), new(path, scope, site));
                 break;
         }
     }
@@ -239,6 +238,7 @@ internal sealed partial class RustDocument(SourceFile file, SourceText source, S
         }
         if (localValue && Lookup(use, first) != null) return "";
         if (scope >= 0) return imported == null ? "" : imported + (separator < 0 ? "" : path[separator..]);
+        if (LocalDeclaration(use, first, "mod_item") >= 0) return "self::" + path;
         return IsHidden(use, first, localValue: false) ? "" : path;
     }
 
@@ -303,7 +303,11 @@ internal sealed partial class RustDocument(SourceFile file, SourceText source, S
             return type;
         }
         if (Kind(n) == "struct_expression") return DeclaredType(Field(n, "name"));
-        if (Kind(n) == "field_expression") return FieldType(n, depth + 1);
+        if (Kind(n) == "field_expression")
+        {
+            return ReceiverMember(n, depth + 1) is {} member ?
+                member.Document.DeclaredType(member.Document.Field(member.Node, "type")) : "";
+        }
         if (Kind(n) != "call_expression") return "";
         var call = Site(n);
         if (call.Receiver >= 0)
@@ -315,6 +319,10 @@ internal sealed partial class RustDocument(SourceFile file, SourceText source, S
             {
                 ("reqwest::ClientBuilder", "build") => "reqwest::Client",
                 ("reqwest::blocking::ClientBuilder", "build") => "reqwest::blocking::Client",
+                ("reqwest::Client", "get" or "post" or "put" or "patch" or "delete" or "head" or "request") => "reqwest::RequestBuilder",
+                ("reqwest::blocking::Client", "get" or "post" or "put" or "patch" or "delete" or "head" or "request") => "reqwest::blocking::RequestBuilder",
+                ("reqwest::RequestBuilder" or "reqwest::blocking::RequestBuilder",
+                    "header" or "headers" or "body" or "json" or "query" or "form" or "basic_auth" or "bearer_auth" or "timeout") => receiver,
                 ("std::path::Path" or "std::path::PathBuf", "join" or "canonicalize" or "to_path_buf") => "std::path::PathBuf",
                 ("std::path::PathBuf", "as_path") => "std::path::Path",
                 ("std::vec::Vec" or "alloc::vec::Vec", "pop" or "first" or "last") => DeclaredType(FirstTypeArgument(LocalTypeNode(call.Receiver))),
@@ -329,7 +337,7 @@ internal sealed partial class RustDocument(SourceFile file, SourceText source, S
                 ("mongodb::sync::Database", "collection") => "mongodb::sync::Collection",
                 ("mongodb::Client", "database") => "mongodb::Database",
                 ("mongodb::sync::Client", "database") => "mongodb::sync::Database",
-                _ => ""
+                _ => ReturnType(call, depth)
             };
         }
         string canonical = CallPath(call);
@@ -343,24 +351,20 @@ internal sealed partial class RustDocument(SourceFile file, SourceText source, S
             "postgres::Client::connect" => "postgres::Client",
             "tar::Archive::new" => "tar::Archive",
             "zip::ZipArchive::new" or "zip::read::ZipArchive::new" => "zip::ZipArchive",
+            "zip::read::read_zipfile_from_stream" => "zip::read::ZipFile",
             "jsonwebtoken::Validation::new" => "jsonwebtoken::Validation",
             "rusqlite::Connection::open" or "rusqlite::Connection::open_in_memory" => "rusqlite::Connection",
-            "url::Url::parse" => "url::Url",
+            "url::Url::parse" or "reqwest::Url::parse" => "url::Url",
             "std::fs::canonicalize" or "std::path::PathBuf::from" => "std::path::PathBuf",
             "std::path::Path::new" => "std::path::Path",
             _ when call.Method is "new" or "default" && canonical.EndsWith("::" + call.Method, StringComparison.Ordinal) =>
                 canonical[..^(call.Method.Length + 2)],
-            _ => ReturnType(call, canonical)
+            _ => ReturnType(call, depth)
         };
     }
 
-    private string ReturnType(Call call, string canonical)
-    {
-        int local = FindFunction(call);
-        if (local >= 0) return ReturnType(Field(local, "return_type"));
-        return project.Resolve(this, call.Node, canonical, "function_item") is {} target ?
-            target.Document.ReturnType(target.Document.Field(target.Node, "return_type")) : "";
-    }
+    private string ReturnType(Call call, int depth) =>
+        CallDefinition(call, depth) is {} definition ? definition.Document.ReturnType(definition.Document.Field(definition.Node, "return_type")) : "";
 
     private string ReturnType(int n)
     {
@@ -382,33 +386,6 @@ internal sealed partial class RustDocument(SourceFile file, SourceText source, S
             target = n;
         }
         return target;
-    }
-
-    private string FieldType(int n, int depth)
-    {
-        int receiver = Field(n, "value");
-        int impl = Text(receiver) == "self" ? Ancestor(n, "impl_item") : -1;
-        string owner = impl >= 0 ? DeclaredType(Field(impl, "type")) : Type(receiver, depth);
-        string field = Named(n, "field");
-        int target = -1;
-        if (declarations.TryGetValue(owner, out var items))
-        {
-            foreach (int item in items)
-            {
-                if (Kind(item) != "struct_item" || !Inside(n, Scope(item))) continue;
-                if (target >= 0) return "";
-                target = item;
-            }
-        }
-        if (target >= 0) return MemberType(target, field);
-        return project.Resolve(this, n, owner, "struct_item") is {} record ? record.Document.MemberType(record.Node, field) : "";
-    }
-
-    private string MemberType(int owner, string field)
-    {
-        foreach (int member in Children(Field(owner, "body")))
-            if (Named(member, "name") == field) return DeclaredType(Field(member, "type"));
-        return "";
     }
 
 }

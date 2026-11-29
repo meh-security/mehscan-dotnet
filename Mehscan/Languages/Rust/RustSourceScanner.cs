@@ -4,7 +4,7 @@ namespace Mehscan;
 
 internal static class RustSourceScanner
 {
-    internal const string ReviewRevision = "managed-rust-source-v1";
+    internal const string ReviewRevision = "managed-rust-source-v2";
 
     private sealed record Catalog(PatternSet<RulePattern> Patterns, IReadOnlyDictionary<string, RuleDefinition> Definitions);
     private static readonly Lazy<Catalog> Rules = new(() =>
@@ -45,12 +45,11 @@ internal static class RustSourceScanner
         });
         var parsed = documents.OfType<RustDocument>().ToArray();
         RustProject project;
-        using (context.Profile?.Measure("rust_project_context")) project = new(parsed, context.Discovered);
+        using (context.Profile?.Measure("rust_project_context")) project = new(parsed, context.Discovered, context.IncludeReviewQuestions);
         var configurations = new Dictionary<string, SourceConfiguration>(StringComparer.Ordinal);
         foreach (var document in parsed)
         {
             if (project.ReportConfiguration(document) is not {} configuration) continue;
-            document.SetFileAvailability(configuration.Availability);
             if (selected == null || selected.Contains(document.Path)) configurations.Add(document.Path, configuration);
         }
         Parallel.For(0, documents.Length, context.Workers, i =>
@@ -63,7 +62,23 @@ internal static class RustSourceScanner
                 return;
             }
             using var analysis = context.Profile?.Measure("analysis");
-            document.Collect(catalog.Patterns, catalog.Definitions, project, context.IncludeReviewQuestions);
+            document.Collect(catalog.Patterns, catalog.Definitions, context.IncludeReviewQuestions);
+        });
+        if (context.IncludeReviewQuestions)
+            foreach (var document in parsed)
+                if ((selected == null || selected.Contains(document.Path)) && document.AvailabilityAt(0).State != "excluded" &&
+                    (context.Changes == null || context.Changes.ContainsKey(document.Path)))
+                    document.CollectCredentialLifecycles(parsed);
+        if (context.Changes == null)
+        {
+            using var link = context.Profile?.Measure("rust_cross_file_inputs");
+            project.LinkInputs(parsed.Where(d => (selected == null || selected.Contains(d.Path)) && d.AvailabilityAt(0).State != "excluded").ToArray());
+        }
+        Parallel.For(0, documents.Length, context.Workers, i =>
+        {
+            if (documents[i] is not {} document || selected != null && !selected.Contains(document.Path) ||
+                context.Changes != null && !context.Changes.ContainsKey(document.Path) || document.AvailabilityAt(0).State == "excluded") return;
+            using var analysis = context.Profile?.Measure("analysis");
             document.Finish(context.Changes?.GetValueOrDefault(document.Path)?.ChangedLines);
             reports[i] = reports[i] with { Coverage = reports[i].Coverage with { EvidenceCount = document.Evidence.Count } };
         });

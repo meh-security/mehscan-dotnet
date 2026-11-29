@@ -20,16 +20,23 @@ internal sealed partial class RustDocument
             string canonical = call.Receiver < 0 ? CallPath(call) : "";
             CollectAllocation(call, canonical, function);
             CollectArchive(call, function);
+            CollectArchiveLinkWrite(call, function);
+            CollectArchivePermissions(call, canonical, function);
             if (SafeFunction(function)) CollectMemory(call, canonical, function);
             CollectCredentialBoundary(call, function);
             CollectProtocolBoundary(call, function);
             CollectPanicCleanup(call, canonical, function);
+            CollectSharedState(call, function);
+            CollectDecoderBackReference(call, function);
+            CollectCarrierPublication(call, function);
         }
         for (int n = 1; n < tree.Count; n++)
         {
             switch (Kind(n))
             {
                 case "index_expression": CollectParserIndex(n); break;
+                case "if_expression": CollectCapacityReuse(n); break;
+                case "loop_expression" or "while_expression": CollectParserChain(n); break;
                 case "macro_invocation":
                     CollectRepeatAllocation(n);
                     CollectCredentialOutput(n);
@@ -51,6 +58,7 @@ internal sealed partial class RustDocument
             canonical == "Vec::with_capacity" && PreludeVec(call.Node);
         bool growth = call.Method is "reserve" or "reserve_exact" or "try_reserve" or "try_reserve_exact" or "resize" or "resize_with" &&
             Vector(Type(call.Receiver));
+        if (factory && ZipTargetAllocation(call, function)) return;
         if (factory || growth) AllocationReview(call.Node, extent, function, growth ? call.Receiver : -1);
     }
 
@@ -66,15 +74,33 @@ internal sealed partial class RustDocument
 
     private void AllocationReview(int node, int extent, int function, int receiver)
     {
-        if (ParameterOrigin(extent, function, 0) is not (>= 0 and var parameter)) return;
-        bool arithmetic = Kind(Unwrap(extent)) == "binary_expression";
-        Marker(node, arithmetic ? "rust-allocation-extent-arithmetic-review" : "rust-allocation-extent-review", Allocation,
-            Operands(("allocation", node), ("extent", extent), ("allocation_definition", function),
-                ("input_parameter", parameter), ("allocation_receiver", receiver)), ["CWE-789", "CWE-400"],
-            "rust-allocation-extent");
+        int arithmetic = SizeArithmetic(extent, 0);
+        int parameter = ParameterOrigin(extent, function, 0, allowCallDependencies: arithmetic >= 0);
+        var read = parameter < 0 ? ReadExtent(extent, function) : null;
+        if (read is {} bytes) parameter = bytes.Parameter;
+        if (parameter < 0) return;
+        var operands = Operands(("allocation", node), ("extent", extent), ("allocation_definition", function),
+            ("input_parameter", parameter), ("allocation_receiver", receiver), ("read_fill", read?.Read ?? -1),
+            ("decoded_length", read?.Decode ?? -1));
+        Marker(node, "rust-allocation-extent-review", Allocation, operands, ["CWE-789", "CWE-400"], "rust-allocation-extent");
+        if (arithmetic >= 0)
+            Marker(node, "rust-allocation-extent-arithmetic-review", Allocation,
+                Operands(("allocation", node), ("arithmetic", arithmetic), ("input_parameter", parameter), ("allocation_definition", function)),
+                ["CWE-190"], "allocation-extent-arithmetic");
     }
 
-    private int ParameterOrigin(int expression, int function, int depth)
+    private int SizeArithmetic(int expression, int depth)
+    {
+        if (depth >= BindingDepth) return -1;
+        int n = ValueOrigin(expression);
+        if (Kind(n) == "binary_expression" && Named(n, "operator") is "+" or "-" or "*" or "<<") return n;
+        var call = Site(n);
+        if (call.Method is "checked_add" or "checked_sub" or "checked_mul" or "checked_shl" or
+            "saturating_add" or "saturating_sub" or "saturating_mul" or "wrapping_add" or "wrapping_sub" or "wrapping_mul") return n;
+        return call.Receiver >= 0 && IsValueMethod(call.Method) ? SizeArithmetic(call.Receiver, depth + 1) : -1;
+    }
+
+    private int ParameterOrigin(int expression, int function, int depth, bool allowCallDependencies = false)
     {
         int n = Unwrap(expression);
         if (depth >= BindingDepth || n < 0 || tree[n].End - tree[n].Start > 4096 || Function(n) != function) return -1;
@@ -83,22 +109,25 @@ internal sealed partial class RustDocument
             if (Lookup(n, Text(n)) is not {} binding || !Stable(binding, n)) return -1;
             return Kind(binding.Site) == "parameter" && binding.Scope == function ? binding.Site :
                 binding.Value >= 0 && !Children(binding.Site).Any(i => Kind(i) == "mutable_specifier") ?
-                    ParameterOrigin(binding.Value, function, depth + 1) : -1;
+                    ParameterOrigin(binding.Value, function, depth + 1, allowCallDependencies) : -1;
         }
         if (Kind(n) == "call_expression")
         {
             var call = Site(n);
-            if (call.Method is "len" or "try_into" or "unwrap" or "expect" or "saturating_add" or "checked_add" or "checked_mul")
+            if (IsValueMethod(call.Method) || call.Method is "len" or "try_into" or "saturating_add" or "checked_add" or "checked_mul")
             {
-                int fromReceiver = ParameterOrigin(call.Receiver, function, depth + 1);
+                int fromReceiver = ParameterOrigin(call.Receiver, function, depth + 1, allowCallDependencies);
                 if (fromReceiver >= 0) return fromReceiver;
             }
+            if (allowCallDependencies)
+                foreach (int argument in call.Arguments)
+                    if (ParameterOrigin(argument, function, depth + 1, true) is >= 0 and var origin) return origin;
             return -1;
         }
-        if (Kind(n) == "field_expression") return ParameterOrigin(Field(n, "value"), function, depth + 1);
+        if (Kind(n) == "field_expression") return ParameterOrigin(Field(n, "value"), function, depth + 1, allowCallDependencies);
         if (Kind(n) is "binary_expression" or "index_expression" or "unary_expression")
             foreach (int child in Children(n))
-                if (ParameterOrigin(child, function, depth + 1) is >= 0 and var origin) return origin;
+                if (ParameterOrigin(child, function, depth + 1, allowCallDependencies) is >= 0 and var origin) return origin;
         return -1;
     }
 
@@ -144,7 +173,7 @@ internal sealed partial class RustDocument
     private void CollectMemory(Call call, string canonical, int function)
     {
         int n = call.Node, first = call.Arg(0), second = call.Arg(1);
-        if (observations.ContainsKey((SliceSink, n))) return;
+        if (observations.ContainsKey((SliceSink, n)) || Ancestor(n, "unsafe_block") >= 0 && CollectBufferPublication(call, function)) return;
         if (first < 0 && call.Receiver < 0) return;
         string type = Type(call.Receiver);
         int typeNode = LocalTypeNode(call.Receiver);
@@ -168,6 +197,7 @@ internal sealed partial class RustDocument
             _ => null
         };
         if (rule == null || Ancestor(n, "unsafe_block") < 0) return;
+        if (rule == "rust-vector-metadata-review") CollectVectorOwnership(call, function);
         string cwe = rule switch
         {
             "rust-assume-initialized-review" => "CWE-457",
@@ -202,10 +232,12 @@ internal sealed partial class RustDocument
         ParserReview(n, parameter, function);
     }
 
-    private void ParserReview(int node, int parameter, int function) =>
-        Marker(node, "rust-input-slice-boundary-review", Parser,
-            Operands(("parser_operation", node), ("input_parameter", parameter), ("parser_definition", function)),
-            ["CWE-20", "CWE-248"], "input-backed-byte-parser");
+    private void ParserReview(int node, int parameter, int function)
+    {
+        var operands = Operands(("parser_operation", node), ("input_parameter", parameter), ("parser_definition", function));
+        if (CollectChunkCallerFacts(node, parameter, function, operands)) return;
+        Marker(node, "rust-input-slice-boundary-review", Parser, operands, ["CWE-20", "CWE-248"], "input-backed-byte-parser");
+    }
 
     private void CollectThreadAssertion(int n)
     {

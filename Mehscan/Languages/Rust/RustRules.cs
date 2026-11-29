@@ -16,9 +16,10 @@ internal sealed partial class RustDocument
         "actix_web::web::Json" or "actix_web::web::Form" or "actix_web::web::Bytes";
     private RustProject project = null!;
 
-    internal void Collect(PatternSet<RulePattern> catalog, IReadOnlyDictionary<string, RuleDefinition> rules, RustProject project, bool includeReviewQuestions)
+    internal void BindProject(RustProject index) => project = index;
+
+    internal void Collect(PatternSet<RulePattern> catalog, IReadOnlyDictionary<string, RuleDefinition> rules, bool includeReviewQuestions)
     {
-        this.project = project;
         definitions = rules;
         CollectFilesystemControls();
         foreach (var hit in Scanner.Matches(tree, source, catalog, true, null, p => UsesCatalogPattern(p.Definition.Id)))
@@ -43,7 +44,9 @@ internal sealed partial class RustDocument
             CollectOutbound(call, canonical);
             CollectWeb(call, canonical);
         }
+        CollectCommandHandoffs();
         CollectForwardedFileInputs();
+        CollectFixedFormats();
         CollectPolicies();
         CollectRawSlices();
         if (includeReviewQuestions) CollectReviewBoundaries();
@@ -148,7 +151,7 @@ internal sealed partial class RustDocument
         {
             switch (canonical)
             {
-                case "url::Url::parse":
+                case "url::Url::parse" or "reqwest::Url::parse":
                     Catalog(n, "rust-url-parsing", Operands(("value", arg)));
                     break;
                 case "axum::response::Html":
@@ -157,6 +160,16 @@ internal sealed partial class RustDocument
                 case "axum::response::Redirect::to" or "axum::response::Redirect::temporary" or "axum::response::Redirect::permanent":
                     Catalog(n, "rust-axum-http-redirect", Operands(("location", arg)));
                     break;
+                case "rocket::response::content::RawHtml":
+                    Synthetic(n, "rust-rocket-html-output", "sink", "html_output", Operands(("content", arg)),
+                        ["CWE-79"], ["rust", "rocket", "html-output"], "high");
+                    break;
+                case "rocket::response::Redirect::to" or "rocket::response::Redirect::temporary" or
+                    "rocket::response::Redirect::permanent" or "rocket::response::Redirect::see_other" or
+                    "rocket::response::Redirect::found" or "rocket::response::Redirect::moved":
+                    Synthetic(n, "rust-rocket-http-redirect", "sink", "redirect", Operands(("location", arg)),
+                        ["CWE-601"], ["rust", "rocket", "redirect"], "high");
+                    break;
                 case "warp::reply::html":
                     Catalog(n, "rust-warp-html-output", Operands(("content", arg)));
                     break;
@@ -164,7 +177,8 @@ internal sealed partial class RustDocument
                     Catalog(n, "rust-ammonia-html-sanitization", Operands(("value", arg)));
                     break;
                 case "serde_json::from_str" or "serde_json::from_slice" or "serde_yaml::from_str" or "toml::from_str" or "bincode::deserialize":
-                    Catalog(n, "rust-data-deserialization", Operands(("payload", arg)));
+                    Catalog(n, "rust-data-deserialization", Operands(("payload", arg)),
+                        tags: [.. definitions["rust-data-deserialization"].Tags, "review:source-flow-required"]);
                     break;
             }
             if (call.Method is "danger_accept_invalid_certs" or "danger_accept_invalid_hostnames" &&
@@ -207,12 +221,21 @@ internal sealed partial class RustDocument
                 Catalog(pattern, "rust-axum-request-extractor", Operands(("extractor", extractor), ("parameter", parameter)));
             else if (ActixExtractor(type))
                 AddActixExtractor(pattern, parameter);
+            else if (RocketExtractor(type) is {} role && RocketRoute(Function(pattern)) != null)
+                AddRocketInput(parameter, role);
         }
         foreach (int function in functions)
-        foreach (int parameter in Children(Field(function, "parameters")))
         {
-            if (Kind(Field(parameter, "pattern")) == "identifier" && ActixExtractor(DeclaredType(Field(parameter, "type"))))
-                AddActixExtractor(Field(parameter, "pattern"), Field(parameter, "pattern"));
+            string? route = RocketRoute(function);
+            foreach (int parameter in Children(Field(function, "parameters")))
+            {
+                int name = Field(parameter, "pattern");
+                if (Kind(name) != "identifier") continue;
+                string type = DeclaredType(Field(parameter, "type"));
+                if (ActixExtractor(type)) AddActixExtractor(name, name);
+                else if (route != null && (RocketExtractor(type) ?? (RouteBinds(route, Text(name)) ? "route" : null)) is {} role)
+                    AddRocketInput(name, role);
+            }
         }
     }
 

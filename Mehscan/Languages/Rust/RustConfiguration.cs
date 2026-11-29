@@ -18,6 +18,7 @@ internal sealed partial class RustDocument
             string name = Text(Children(attribute).FirstOrDefault(-1));
             int target = kind == "inner_attribute_item" ? Parent(n) : AttributeTarget(n);
             if (target < 0) continue;
+            IndexFrameworkAttributes(target, attribute, name, args);
             if (name == "cfg" && args >= 0)
             {
                 string condition = Text(args);

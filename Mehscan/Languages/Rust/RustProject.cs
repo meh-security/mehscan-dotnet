@@ -1,64 +1,62 @@
 using System.Collections.Concurrent;
-using Tomlyn;
 using Tomlyn.Model;
 
 namespace Mehscan;
 
-internal sealed class RustProject
+internal sealed partial class RustProject
 {
     private sealed record Module(string Target, string Name);
     private readonly Dictionary<RustDocument, List<Module>> physical = [];
     private readonly Dictionary<Module, List<(RustDocument Document, int Body)>> modules = [];
+    private readonly Dictionary<string, Dictionary<string, string?>> dependencies = new(StringComparer.Ordinal);
+    private readonly HashSet<Module> exportedModules = [];
     private readonly Dictionary<RustDocument, List<(Availability Availability, RustDocument? Parent, int Declaration)>> configurations = [];
     private readonly Dictionary<string, SourceFile> inputs;
     private readonly ConcurrentDictionary<string, Included> includes = new(StringComparer.Ordinal);
     private sealed record Included(string? Value);
 
-    internal RustProject(RustDocument[] documents, IReadOnlyList<SourceFile> discovered)
+    internal RustProject(RustDocument[] documents, IReadOnlyList<SourceFile> discovered, bool includeReviewQuestions)
     {
+        sourceDocuments = documents;
         inputs = discovered.ToDictionary(file => file.Relative, StringComparer.Ordinal);
         var sources = documents.ToDictionary(document => document.Path, StringComparer.Ordinal);
-        foreach (var input in discovered)
+        var manifests = ReadManifests(discovered);
+        foreach (var (directory, manifest) in manifests)
         {
-            if (Filename(input.Relative) != "Cargo.toml") continue;
-            TomlTable? manifest;
-            try
-            {
-                var text = new SourceText(input);
-                manifest = TomlSerializer.Deserialize(text.Preview(0, text.Bytes.Length, false),
-                    AdvisoryTomlContext.Default.TomlTable);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or TomlException or ArgumentOutOfRangeException or OverflowException)
-            {
-                continue;
-            }
-            if (manifest == null || !manifest.ContainsKey("package")) continue;
-            string directory = Directory(input.Relative);
+            if (Table(manifest, "package") is not {} package) continue;
+            var lib = Table(manifest, "lib");
             var targets = new HashSet<string>(StringComparer.Ordinal);
-            var lib = manifest.TryGetValue("lib", out object? library) ? library as TomlTable : null;
-            targets.Add(TargetPath(lib) ?? "src/lib.rs");
+            string? library = ResolveRelative(directory, TargetPath(lib) ?? "src/lib.rs");
+            if (library != null && sources.ContainsKey(library)) targets.Add(library);
             if (manifest.TryGetValue("bin", out object? bins) && bins is TomlTableArray entries)
                 foreach (var entry in entries)
-                    if (TargetPath(entry) is {} path) targets.Add(path);
-            if (manifest["package"] is TomlTable package && (!package.TryGetValue("autobins", out var auto) || auto is not false))
+                    if (TargetPath(entry) is {} path && ResolveRelative(directory, path) is {} target) targets.Add(target);
+            if (!package.TryGetValue("autobins", out var auto) || auto is not false)
             {
-                targets.Add("src/main.rs");
+                targets.Add(Join(directory, "src/main.rs"));
                 string prefix = Join(directory, "src/bin/");
                 foreach (string path in sources.Keys)
                 {
                     if (!path.StartsWith(prefix, StringComparison.Ordinal)) continue;
                     string subpath = path[prefix.Length..];
                     if (!subpath.Contains('/') || subpath.EndsWith("/main.rs", StringComparison.Ordinal) && subpath.Count(c => c == '/') == 1)
-                        targets.Add(path[(directory.Length == 0 ? 0 : directory.Length + 1)..]);
+                        targets.Add(path);
                 }
             }
             foreach (var target in targets)
             {
-                string? relative = ResolveRelative(directory, target);
-                if (relative == null || !sources.TryGetValue(relative, out var document)) continue;
-                Walk(document, 0, new(relative, ""), Directory(relative), new("always"), null, -1, 0, new(StringComparer.Ordinal));
+                if (!sources.TryGetValue(target, out var document)) continue;
+                dependencies[target] = Dependencies(directory, manifest, manifests, target == library ? null : library);
+                Walk(document, 0, new(target, ""), Directory(target), new("always"), null, -1, 0, new(StringComparer.Ordinal));
             }
         }
+        foreach (var document in documents)
+        {
+            document.BindProject(this);
+            document.SetFileAvailability(Configuration(document));
+        }
+        IndexMethods(documents);
+        if (includeReviewQuestions) IndexCarrierEffects(documents);
 
         void Walk(RustDocument document, int body, Module module, string directory, Availability inherited,
             RustDocument? parent, int declarationSite, int depth, HashSet<string> visiting)
@@ -69,6 +67,9 @@ internal sealed class RustProject
             {
                 if (!modules.TryGetValue(module, out var sites)) modules.Add(module, sites = []);
                 if (!sites.Contains((document, body))) sites.Add((document, body));
+                if (parent == null || parent.IsExported(declarationSite) &&
+                    exportedModules.Contains(module with { Name = ParentModule(module.Name) }))
+                    exportedModules.Add(module);
             }
             if (body == 0)
             {
@@ -129,6 +130,8 @@ internal sealed class RustProject
 
     private static string? TargetPath(TomlTable? target) => target != null && target.TryGetValue("path", out object? path) ? path as string : null;
     private static string Filename(string path) => path[(path.LastIndexOf('/') + 1)..];
+    private static string JoinModule(string left, string right) => left.Length == 0 ? right : left + "::" + right;
+    private static string ParentModule(string name) => name[..Math.Max(0, name.LastIndexOf("::", StringComparison.Ordinal))];
     private static string Directory(string path) => path[..Math.Max(0, path.LastIndexOf('/'))];
     private static string Join(string directory, string path) => directory.Length == 0 ? path : directory + "/" + path;
 
@@ -173,7 +176,7 @@ internal sealed class RustProject
             Find(roots[0] with { Name = document.InlineModule(site, roots[0].Name) }, path, kind, 0) : null;
     }
 
-    private (RustDocument Document, int Node)? Find(Module origin, string path, string kind, int depth)
+    private (RustDocument Document, int Node)? Find(Module origin, string path, string kind, int depth, bool exported = false)
     {
         if (depth >= 8 || path.Length == 0) return null;
         int split = path.LastIndexOf("::", StringComparison.Ordinal);
@@ -198,14 +201,26 @@ internal sealed class RustProject
                 }
                 absolute = string.Join("::", new[] { parent }.Where(p => p.Length != 0).Concat(parts.Skip(i)));
             }
-            else return null;
+            else if (modules.ContainsKey(origin with { Name = JoinModule(origin.Name, absolute) }))
+                absolute = JoinModule(origin.Name, absolute);
+            else
+            {
+                int first = absolute.IndexOf("::", StringComparison.Ordinal);
+                string alias = first < 0 ? absolute : absolute[..first];
+                if (!dependencies.TryGetValue(origin.Target, out var imports) ||
+                    !imports.TryGetValue(alias, out string? library) || library == null) return null;
+                origin = new(library, "");
+                absolute = first < 0 ? "" : absolute[(first + 2)..];
+                exported = true;
+            }
         }
         var module = origin with { Name = absolute };
+        if (exported && !exportedModules.Contains(module)) return null;
         if (!modules.TryGetValue(module, out var sites) || sites.Count != 1) return null;
         var (document, body) = sites[0];
-        int result = document.ModuleDeclaration(body, name, kind);
+        int result = document.ModuleDeclaration(body, name, kind, exported);
         if (result >= 0) return (document, result);
-        string? reexport = document.ModuleImport(body, name);
+        string? reexport = document.ModuleImport(body, name, exported);
         return reexport == null || reexport == path ? null : Find(module, reexport, kind, depth + 1);
     }
 }
@@ -253,26 +268,29 @@ internal sealed partial class RustDocument
             .Concat(tree.Ancestors(site).Where(n => Kind(n) == "mod_item").Reverse().Select(n => Named(n, "name"))));
     }
 
-    internal int ModuleDeclaration(int body, string name, string kind)
+    internal int ModuleDeclaration(int body, string name, string kind, bool exported)
     {
         if (!declarations.TryGetValue(name, out var items)) return -1;
         int result = -1;
         foreach (int item in items)
         {
-            if (Parent(item) != body || Kind(item) != kind || !Admitted(item) || Available(item).State != "always") continue;
+            if (Parent(item) != body || Kind(item) != kind || !Admitted(item) || Available(item).State != "always" ||
+                exported && !IsExported(item)) continue;
             if (result >= 0) return -1;
             result = item;
         }
         return result;
     }
 
-    internal string? ModuleImport(int body, string name)
+    internal bool IsExported(int node) => Children(node).Any(child => Kind(child) == "visibility_modifier" && Text(child) == "pub");
+
+    internal string? ModuleImport(int body, string name, bool exported)
     {
         if (!imports.TryGetValue(name, out var entries)) return null;
         string? result = null;
         foreach (var entry in entries)
         {
-            if (entry.Scope != body) continue;
+            if (entry.Scope != body || Available(entry.Site).State != "always" || exported && !IsExported(entry.Site)) continue;
             if (result != null && result != entry.Path) return null;
             result = entry.Path;
         }

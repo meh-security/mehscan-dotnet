@@ -123,7 +123,7 @@ internal static partial class ReviewBundles
                 bool sink = Str(anchor["kind"]) == "sink", covered = allUsed.Contains(id);
                 string path = EvidencePath(anchor);
                 bool exactQuerySite = Str(anchor["capability"]) == "database_query" &&
-                    (files[path].Language == AstGrep.Language.Java || Tagged(anchor, CsharpDocument.SqlOperandResearchTag) ||
+                    (files[path].Language is AstGrep.Language.Java or AstGrep.Language.Go || Tagged(anchor, CsharpDocument.SqlOperandResearchTag) ||
                      Tagged(anchor, JavaScriptDocument.SdkQueryResearchTag) && Words(anchor, "cwe_candidates").SequenceEqual(["CWE-89"]));
                 bool duplicate = covered || (sink && CoveredByPath(anchor, pathSinks[path], exactQuerySite)) || Superseded(anchor, local);
                 bool suppressed = duplicate || FixedOperand(anchor) || FixedJavaScriptOperand(anchor) || (Str(anchor["rule_id"]) == "csharp-cookie-httponly-flag" && CaptureText(anchor, "http_only") == "true");
@@ -194,7 +194,7 @@ internal static partial class ReviewBundles
             entry["value_hint"] = new JsonObject { ["reason"] = "conditional_nosql_operand_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Comprehensive follow-up needs to verify the values returned by each reachable branch and how the database API interprets the predicate." };
         else if (kind == "observation" && (Tagged(anchor, JavaScriptDocument.SdkQueryResearchTag) || Tagged(anchor, JavaDocument.OperandResearchTag) ||
-                 Tagged(anchor, CsharpDocument.SqlOperandResearchTag)))
+                 Tagged(anchor, CsharpDocument.SqlOperandResearchTag) || Tagged(anchor, GoDocument.SqlResearchTag)))
             entry["value_hint"] = new JsonObject { ["reason"] = "sdk_query_operand_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Trace the exact query operand through its caller, helper, or branch to determine whether input can alter query structure." };
         else if (MediumImpactHint(anchor) is {} hint) entry["value_hint"] = hint;

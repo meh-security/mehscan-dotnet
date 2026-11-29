@@ -30,7 +30,8 @@ internal static partial class ReviewBundles
                 "non_html_response" => role == "content" && Words(f,"remaining_checks").SequenceEqual(["explicit_non_html_response"]),
                 "query_structure" => role == "query" && (Words(f,"remaining_checks").SequenceEqual([JavaDocument.FixedSqlTextProof]) ||
                     Words(f,"remaining_checks").SequenceEqual([CsharpDocument.FixedSqlTextProof]) ||
-                    Words(f,"remaining_checks").SequenceEqual([JavaScriptDocument.FixedSqlTextProof])),
+                    Words(f,"remaining_checks").SequenceEqual([JavaScriptDocument.FixedSqlTextProof]) ||
+                    Words(f,"remaining_checks").SequenceEqual([GoDocument.FixedSqlProof])),
                 "fixed_filesystem_path" or "temporary_filesystem_path" => role == "path" && !Words(f,"remaining_checks").Contains("partial_semantic_context"),
                 _ => false
             });

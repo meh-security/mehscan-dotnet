@@ -1,6 +1,6 @@
 # Migration to C# on .NET 11
 
-The goal is to build, scan, resume existing reviews, and publish reports using the C# CLI and managed ast-grep matcher. The build uses the .NET SDK, CMake, and a C compiler. Ast-grep uses a managed tree-sitter runtime and external scanners for C# (tree-sitter-c-sharp 0.23.5), JavaScript and JSX (tree-sitter-javascript 0.25.0), TypeScript and TSX (tree-sitter-typescript 0.23.2), HTML (tree-sitter-html 0.23.2), and Java (tree-sitter-java 0.23.5). Other structural-query languages use the native tree-sitter runtime.
+The goal is to build, scan, resume existing reviews, and publish reports using the C# CLI and managed ast-grep matcher. The build uses the .NET SDK, CMake, and a C compiler. Ast-grep uses a managed tree-sitter runtime and grammar code for C# (tree-sitter-c-sharp 0.23.5), Go (tree-sitter-go 0.25.0), JavaScript and JSX (tree-sitter-javascript 0.25.0), TypeScript and TSX (tree-sitter-typescript 0.23.2), HTML (tree-sitter-html 0.23.2), and Java (tree-sitter-java 0.23.5). Other structural-query languages use the native tree-sitter runtime.
 
 The managed runtime under `AstGrep/Parsing/` comes from upstream revision `d34a61e763ffafa550a699750001f70d1dc9b261`. Its error costs, recovery ordering and missing-token states follow tree-sitter 0.26.12 to preserve scan behavior on incomplete files. The C# grammar lexer and compressed tables can be regenerated with `TreeSitter.Managed.Generator` 1.0.0 (`ts2cs`) on the PATH and `python3 AstGrep/Grammars/generate.py`. The external scanner in `AstGrep/Grammars/CSharpScanner.cs` implements the same grammar revision’s interpolation and raw-string tokens.
 
@@ -90,6 +90,16 @@ The Java SQL evaluator now closes the exact SQL-text operand when source proves 
 On the Apache Fineract provider module at `417d183`, Release Native AOT reduced deferred Java reviews from 317 to 188 and the full Comprehensive queue from 552 to 423. All 129 removals had a fixed-SQL operand proof. Value selected the same 235 review IDs, and all 678 evidence IDs remained present. Spring Petclinic at `d980667` still selected eight reviews under both policies. All 39 upstream fixture directories retained their Java review IDs. The focused cases and both application inventories matched between JIT and Native AOT. All 160 Release tests passed.
 
 Fineract scan medians were 1,097 ms at `33383ae` and 1,068 ms with fixed-SQL evaluation. Both were Release Native AOT builds with four scanner workers, a warm file cache, and seven alternating fresh-process scans per build.
+
+## Go
+
+Go structural queries and scans share the managed lexer, syntax rows, and ast-grep matcher. The managed rows matched the pinned native parser on all 141 Go files from the reference fixture tree and chi v5.2.1, including one damaged input.
+
+The Go evidence pass combines the shipped catalog with lexical bindings for imports and receiver types, package and module indexes, and bounded local and cross-file flow. It handles HTTP and gRPC request inputs, SQL and MongoDB operations, LDAP, subprocesses, files and uploads, templates, cookies, transport options, and weak password hashing. A prepared statement keeps its original SQL text and bound arguments in separate capture roles. The review queues use fixed-text proofs, Value paths, and Comprehensive query groups with separate review IDs.
+
+Across 38 Go-bearing reference fixture directories, Release Native AOT emitted 248 Go observations and 41 paths. It matched 235 of 255 reference observations by ID, rule, kind and source range, and 35 of 46 paths by both endpoint ranges and state. Remaining parity differences include remote token verification, cookie-backed CSRF, and branch-dependent paths through LDAP, templates and deserialization. A focused Native AOT inventory and bundle check verified fixed SQL proofs, a traced Value path, and two unresolved call IDs grouped under their producer. All 170 Release tests passed.
+
+Both builds scanned 54 files in chi v5.2.1 at `71307f9` with zero parse failures. The Rust v0.19.0 build reported 32 observations and the Native AOT port reported 15. Both produced zero paths. Median fresh-process scan times were 182.3 ms and 95.5 ms over 15 alternating pairs with four workers and a warm file cache. The Native AOT port produced identical reports with one or four workers, and its Juice Shop scan matched the previous .NET build byte for byte.
 
 ## Shared investigation and publication
 

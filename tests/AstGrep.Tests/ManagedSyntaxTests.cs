@@ -8,6 +8,7 @@ public sealed class ManagedSyntaxTests
     [InlineData(Language.Csharp, "class Example { string Caption => $\"{42}\"; }")]
     [InlineData(Language.Csharp, "class Example { string Caption => \"\"\"alpha\"\"\"; }")]
     [InlineData(Language.Java, "package sample; record Book(String title) { String label() { return \"café 🌱\"; } }")]
+    [InlineData(Language.Go, "package example\nfunc Label[T ~string](v T) string { return `café 🌱 ` + string(v) }\n")]
     [InlineData(Language.Javascript, "const card = <div>{title}</div>;")]
     [InlineData(Language.Typescript, "interface Item { label: string }\nconst item = { label: 'é' } satisfies Item;")]
     [InlineData(Language.Tsx, "const card = <Panel title={'café'} />;")]

@@ -97,6 +97,6 @@ internal static partial class Program
         mehscan investigate review-bundle-diff --before DIR --after DIR
 
         Source queries accept --journal FILE.
-        scan --format evidence emits C#, Razor, Web Forms, Java, JavaScript, TypeScript, TSX, Ruby and C/C++ observations, bounded paths and per-file coverage.
+        scan --format evidence emits C#, Razor, Web Forms, Go, Java, JavaScript, TypeScript, TSX, Ruby and C/C++ observations, bounded paths and per-file coverage.
         """;
 }

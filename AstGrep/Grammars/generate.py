@@ -109,6 +109,7 @@ def main():
     hashes = {name: digest for digest, name in (line.split() for line in (NATIVE/'vendor/sources.sha256').read_text().splitlines())}
     for name, package, entry in (
         ('CSharp', 'c-sharp', 'src/parser.c'),
+        ('Go', 'go', 'src/parser.c'),
         ('Html', 'html', 'src/parser.c'),
         ('Java', 'java', 'src/parser.c'),
         ('JavaScript', 'javascript', 'src/parser.c'),
@@ -119,11 +120,14 @@ def main():
 
 
 def generate(generator, hashes, name, package, entry):
-    archive = NATIVE / 'vendor' / f'tree-sitter-{package}.tar.xz'
-    if hashlib.sha256(archive.read_bytes()).hexdigest() != hashes[f'tree-sitter-{package}']:
-        raise ValueError(f'Checksum mismatch: {archive.name}')
-    with tarfile.open(archive) as tar:
-        source = tar.extractfile(entry).read().decode()
+    if package == 'go':
+        source = (NATIVE / 'tree-sitter-go' / entry).read_text()
+    else:
+        archive = NATIVE / 'vendor' / f'tree-sitter-{package}.tar.xz'
+        if hashlib.sha256(archive.read_bytes()).hexdigest() != hashes[f'tree-sitter-{package}']:
+            raise ValueError(f'Checksum mismatch: {archive.name}')
+        with tarfile.open(archive) as tar:
+            source = tar.extractfile(entry).read().decode()
     if package in ('typescript', 'html', 'java'):
         # The ABI 14 tables use older C type names. ts2cs expects ABI 15 spellings.
         source = (source.replace('static TSCharacterRange ', 'static const TSCharacterRange ')

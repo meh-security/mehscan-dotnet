@@ -1,10 +1,10 @@
 # Mehscan for .NET 11
 
-Mehscan’s .NET 11 CLI runs structural queries, declarative rules and evidence scans for C#, Razor, Blazor, Web Forms, Java, JavaScript, JSX, TypeScript, TSX, EJS, Vue, Ruby, C and C++. Scans can target a directory, Git changes or a file list. The C# ast-grep matcher and its internal tree-sitter runtime parse C#, HTML, Java, JavaScript, JSX, TypeScript and TSX directly from UTF-8. The remaining structural-query languages use native tree-sitter. [Port status and verification](MIGRATION.md)
+Mehscan’s .NET 11 CLI runs structural queries, declarative rules and evidence scans for C#, Razor, Blazor, Web Forms, Go, Java, JavaScript, JSX, TypeScript, TSX, EJS, Vue, Ruby, C and C++. Scans can target a directory, Git changes or a file list. The C# ast-grep matcher and its internal tree-sitter runtime parse C#, Go, HTML, Java, JavaScript, JSX, TypeScript and TSX directly from UTF-8. The remaining structural-query languages use native tree-sitter. [Port status and verification](MIGRATION.md)
 
 ## Build and run
 
-Install the .NET 11 SDK, CMake 3.20 or newer, and a host C toolchain. The first build restores managed packages from NuGet. CMake verifies and builds the native grammars alongside the Go grammar. The managed runtime, external scanners, lexers and compressed parse tables are checked in and build with the .NET SDK. Maintainers can run `python3 native/vendor/refresh.py` to regenerate the archives. It downloads individual C files and headers from the upstream commits in `native/vendor/packages.lock` and verifies each file before packaging it.
+Install the .NET 11 SDK, CMake 3.20 or newer, and a host C toolchain. The first build restores managed packages from NuGet. CMake verifies and builds the native grammars. The managed runtime, external scanners, lexers and compressed parse tables are checked in and build with the .NET SDK. Maintainers can run `python3 native/vendor/refresh.py` to regenerate the archives. It downloads individual C files and headers from the upstream commits in `native/vendor/packages.lock` and verifies each file before packaging it.
 
 From the repository root, run
 
@@ -68,6 +68,10 @@ The source analysis resolves ES imports, CommonJS bindings, package re-exports, 
 ## Scanning Java
 
 Run `mehscan scan ./service --format json` for Java evidence and bounded source paths. The scanner reads checked-in `.java` files and resolves imports, local types and unique Spring controller-to-service handoffs from source. It covers Servlet and Spring input, JDBC and Spring Data, filesystem and archive operations, HTTP clients, XML and deserialization, output encoding, and security configuration. `investigate review-inventory` exposes the same evidence through Value and Comprehensive selection. [Java verification](MIGRATION.md#java)
+
+## Scanning Go
+
+Run `mehscan scan ./service --format json` for Go evidence and paths. The Go pass resolves import aliases, local receiver types and unique helpers in the same package or a scanned `go.mod` module. It covers HTTP and gRPC inputs, `database/sql`, pgx, sqlx, GORM, MongoDB, LDAP, process launches, filesystem operations, templates, cookies and transport policy. Fixed SQL stays in evidence and its proof is available in the review inventory audit. Traced SQL inputs enter Value and unresolved query observations enter Comprehensive. [Go verification](MIGRATION.md#go)
 
 ## Repository investigation
 

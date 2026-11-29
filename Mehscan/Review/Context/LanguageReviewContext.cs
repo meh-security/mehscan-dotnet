@@ -16,6 +16,7 @@ internal static partial class ReviewBundles
             if (file.Language == AstGrep.Language.Csharp || TemplateScanner.Supports(file.Relative))
                 return DotnetObservationFacts(facts, anchor, items);
             if (file.Language == AstGrep.Language.Java) return new(JavaRelatedFacts(facts, anchor), false);
+            if (file.Language == AstGrep.Language.Go) return new(GoRelatedFacts(facts, anchor), false);
             return default;
         }
 

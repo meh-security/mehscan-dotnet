@@ -95,6 +95,7 @@ public sealed class SyntaxTree
         managed = language switch
         {
             Language.Csharp => CSharpGrammar.Language,
+            Language.Go => GoGrammar.Language,
             Language.Java => JavaGrammar.Language,
             Language.Javascript => JavaScriptGrammar.Language,
             Language.Typescript => TypeScriptGrammar.Language,
@@ -152,7 +153,7 @@ public sealed class SyntaxTree
                 Language.C => tree_sitter_c(), Language.Cpp => tree_sitter_cpp(),
                 Language.Kotlin => tree_sitter_kotlin(),
                 Language.Python => tree_sitter_python(), Language.Php => tree_sitter_php(),
-                Language.Go => tree_sitter_go(), Language.Rust => tree_sitter_rust(),
+                Language.Rust => tree_sitter_rust(),
                 Language.Ruby => tree_sitter_ruby(), _ => throw new ArgumentOutOfRangeException(nameof(language))
             };
             kinds = new string?[ts_language_symbol_count(Handle)];

@@ -4,16 +4,17 @@ using System.Buffers;
 
 namespace Mehscan;
 
-internal sealed record SourceFile(string FullPath, string Relative, Language? Language, bool IsLink = false);
+internal sealed record SourceFile(string FullPath, string Relative, Language? Language, bool IsLink = false,
+    IReadOnlyDictionary<string, BuildSymbol>? BuildSymbols = null);
 internal sealed class Repository
 {
     private sealed record IgnoreFile(int Priority, string Directory, IgnorePattern[] Rules);
-    private readonly Lazy<HeaderLanguages> headerLanguages;
+    private readonly Lazy<NativeBuildProfiles> nativeProfiles;
     public string Root { get; }
     public Repository(string root)
     {
         Root = Path.GetFullPath(root);
-        headerLanguages = new(() => new HeaderLanguages(Root));
+        nativeProfiles = new(() => new NativeBuildProfiles(Root));
         if (!Path.Exists(Root)) throw new DirectoryNotFoundException($"Cannot access scan root {Root}");
     }
 
@@ -137,9 +138,11 @@ internal sealed class Repository
     {
         if (ChangedPaths.Kind(path) != PathKind.File) return;
         var language = LanguageFor(path);
-        if (Path.GetExtension(path).Equals(".h", StringComparison.OrdinalIgnoreCase)) language = headerLanguages.Value.Resolve(path);
+        IReadOnlyDictionary<string, BuildSymbol>? symbols = null;
+        if (language is Language.C or Language.Cpp)
+            (language, symbols) = nativeProfiles.Value.Resolve(path, language.Value);
         if (!includeTests && language != null && IsNonproduction(relative)) language = null;
-        files.Add(new(path, relative, language));
+        files.Add(new(path, relative, language, BuildSymbols: symbols));
     }
 
     private static readonly FrozenSet<string> TestDirectories =

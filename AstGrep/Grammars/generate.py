@@ -108,6 +108,8 @@ def main():
     args = parser.parse_args()
     hashes = {name: digest for digest, name in (line.split() for line in (NATIVE/'vendor/sources.sha256').read_text().splitlines())}
     for name, package, entry in (
+        ('C', 'c', 'src/parser.c'),
+        ('Cpp', 'cpp', 'src/parser.c'),
         ('CSharp', 'c-sharp', 'src/parser.c'),
         ('Go', 'go', 'src/parser.c'),
         ('Html', 'html', 'src/parser.c'),
@@ -129,7 +131,7 @@ def generate(generator, hashes, name, package, entry):
             raise ValueError(f'Checksum mismatch: {archive.name}')
         with tarfile.open(archive) as tar:
             source = tar.extractfile(entry).read().decode()
-    if package in ('typescript', 'html', 'java'):
+    if package in ('typescript', 'html', 'java', 'cpp'):
         # The ABI 14 tables use older C type names. ts2cs expects ABI 15 spellings.
         source = (source.replace('static TSCharacterRange ', 'static const TSCharacterRange ')
                   .replace('.version = LANGUAGE_VERSION', '.abi_version = LANGUAGE_VERSION')

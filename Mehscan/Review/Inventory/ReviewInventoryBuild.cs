@@ -99,7 +99,9 @@ internal static partial class ReviewBundles
             var used = Objects(candidate["protections"]).Select(p => Str(p["id"])!).Append(sink).Append(producer).ToArray();
             allUsed.UnionWith(used);
             var anchor = byId[sink];
-            if ((!material && IsReviewMaterial(EvidencePath(anchor))) || OnlyInventory(anchor, true, connected.Contains(sink), Source) || ClosedOperand(anchor) != null)
+            if ((!material && IsReviewMaterial(EvidencePath(anchor))) || NativeInventoryOnly(anchor, linkedPath: true) ||
+                OnlyInventory(anchor, true, connected.Contains(sink), Source) ||
+                ClosedOperand(anchor) != null || IsNativeRule(Str(anchor["rule_id"])) && Str(candidate["state"]) == "protected")
             {
                 if (job != null) job.Excluded++;
                 continue;
@@ -125,7 +127,7 @@ internal static partial class ReviewBundles
                 bool sink = Str(anchor["kind"]) == "sink", covered = allUsed.Contains(id);
                 string path = EvidencePath(anchor);
                 bool exactQuerySite = Str(anchor["capability"]) == "database_query" &&
-                    (files[path].Language is AstGrep.Language.Java or AstGrep.Language.Go or AstGrep.Language.Rust || Tagged(anchor, CsharpDocument.SqlOperandResearchTag) ||
+                    (files[path].Language is AstGrep.Language.Java or AstGrep.Language.Go or AstGrep.Language.Rust or AstGrep.Language.C or AstGrep.Language.Cpp || Tagged(anchor, CsharpDocument.SqlOperandResearchTag) ||
                      Tagged(anchor, JavaScriptDocument.SdkQueryResearchTag) && Words(anchor, "cwe_candidates").SequenceEqual(["CWE-89"]));
                 bool duplicate = covered || (sink && CoveredByPath(anchor, pathSinks[path], exactQuerySite)) || Superseded(anchor, local);
                 bool suppressed = duplicate || FixedOperand(anchor) || FixedJavaScriptOperand(anchor) || (Str(anchor["rule_id"]) == "csharp-cookie-httponly-flag" && CaptureText(anchor, "http_only") == "true");
@@ -133,7 +135,8 @@ internal static partial class ReviewBundles
                     Str(anchor["capability"]) is ("filesystem_read" or "filesystem_write") && JavaScriptAnalysis.Supports(files[EvidencePath(anchor)].Language);
                 bool standalone = !suppressed && !requiresPath;
                 bool selected = pathOwned.Contains(id) || standalone && sink && source;
-                bool onlyInventory = OnlyInventory(anchor, selected || pathSinks[EvidencePath(anchor)].Any(c => Str(c["sink"]!["id"]) == id), connected.Contains(id), Source);
+                bool onlyInventory = NativeInventoryOnly(anchor, pathOwned.Contains(id)) ||
+                    OnlyInventory(anchor, selected || pathSinks[EvidencePath(anchor)].Any(c => Str(c["sink"]!["id"]) == id), connected.Contains(id), Source);
                 string disposition;
                 if (pathOwned.Contains(id)) disposition = "path_owned";
                 else if (IsReviewMaterial(EvidencePath(anchor)) && !material && (covered || standalone && !onlyInventory)) disposition = "excluded_review_material";
@@ -196,7 +199,8 @@ internal static partial class ReviewBundles
             entry["value_hint"] = new JsonObject { ["reason"] = "conditional_nosql_operand_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Comprehensive follow-up needs to verify the values returned by each reachable branch and how the database API interprets the predicate." };
         else if (kind == "observation" && (Tagged(anchor, JavaScriptDocument.SdkQueryResearchTag) || Tagged(anchor, JavaDocument.OperandResearchTag) ||
-                 Tagged(anchor, CsharpDocument.SqlOperandResearchTag) || Tagged(anchor, GoDocument.SqlResearchTag) || Tagged(anchor, RustDocument.SqlResearchTag)))
+                 Tagged(anchor, CsharpDocument.SqlOperandResearchTag) || Tagged(anchor, GoDocument.SqlResearchTag) ||
+                 Tagged(anchor, RustDocument.SqlResearchTag) || Tagged(anchor, NativeDocument.SqlResearchTag)))
             entry["value_hint"] = new JsonObject { ["reason"] = "sdk_query_operand_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Trace the exact query operand through its caller, helper, or branch to determine whether input can alter query structure." };
         else if (kind == "observation" && Tagged(anchor, RustDocument.HttpResearchTag))

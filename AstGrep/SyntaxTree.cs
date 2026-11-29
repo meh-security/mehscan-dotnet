@@ -94,6 +94,8 @@ public sealed class SyntaxTree
         if ((uint)language >= Grammars.Length) throw new ArgumentOutOfRangeException(nameof(language));
         managed = language switch
         {
+            Language.C => CGrammar.Language,
+            Language.Cpp => CppGrammar.Language,
             Language.Csharp => CSharpGrammar.Language,
             Language.Go => GoGrammar.Language,
             Language.Java => JavaGrammar.Language,
@@ -151,7 +153,6 @@ public sealed class SyntaxTree
         {
             Handle = language switch
             {
-                Language.C => tree_sitter_c(), Language.Cpp => tree_sitter_cpp(),
                 Language.Kotlin => tree_sitter_kotlin(),
                 Language.Python => tree_sitter_python(), Language.Php => tree_sitter_php(),
                 Language.Ruby => tree_sitter_ruby(), _ => throw new ArgumentOutOfRangeException(nameof(language))

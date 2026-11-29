@@ -1,0 +1,252 @@
+namespace Mehscan;
+
+internal sealed partial class NativeDocument
+{
+    private const string HeapEngine = "tree-sitter c-family local-heap-lifetime relationship";
+    private static readonly string[] HeapCwe = ["CWE-401"];
+
+    private (int Site, int Local)? AssignedLocal(int expression)
+    {
+        int value = expression;
+        for (int p = Parent(expression); p >= 0; p = Parent(p))
+        {
+            if (Kind(p) is "parenthesized_expression" or "cast_expression" or "argument_list" or "initializer_list" ||
+                Kind(p) == "conditional_expression" && (Field(p, "consequence") == value || Field(p, "alternative") == value))
+            {
+                value = p;
+                continue;
+            }
+            if (Kind(p) == "init_declarator" && Field(p, "value") == value &&
+                DeclaratorNode(Field(p, "declarator")) is >= 0 and var local) return (p, local);
+            if (Kind(p) == "assignment_expression" && Field(p, "right") == value && Is(Field(p, "operator"), "="u8) &&
+                Field(p, "left") is var left && Kind(left) == "identifier") return (p, left);
+            break;
+        }
+        return null;
+    }
+
+    private int DeclaratorNode(int node)
+    {
+        for (; node >= 0; node = Field(node, "declarator"))
+            if (Kind(node) == "identifier") return node;
+        return -1;
+    }
+
+    private void CollectHeapLifetime(FunctionSites sites)
+    {
+        foreach (var allocation in sites.Calls)
+        {
+            int arity = allocation.Name.TrimStart(':') switch
+            {
+                "malloc" or "strdup" => 1, "calloc" or "realloc" or "aligned_alloc" or "strndup" => 2, _ => 0
+            };
+            if (arity == 0 || allocation.Args.Length != arity || GlobalApi(allocation).Length == 0 || !Applicable(allocation.Node) ||
+                AssignedLocal(allocation.Node) is not {} binding) continue;
+            int function = Function(allocation.Node);
+            int body = Field(function, "body");
+            var releases = sites.Calls.Where(c => c.Node > binding.Site && c.Name.TrimStart(':') == "free" && c.Args.Length == 1 &&
+                SameLocal(binding.Local, c.Arg(0)) && GlobalApi(c).Length != 0 && Applicable(c.Node)).ToArray();
+            var normal = releases.LastOrDefault(c => Ancestor(c.Node, "compound_statement") == body &&
+                IsStraightStatement(c.Node, body) && Covers(allocation.Node, c.Node));
+            if (normal.Args == null || !Unchanged(sites, binding.Local, binding.Site, normal.Node)) continue;
+
+            foreach (int exit in Within(body, "return_statement"))
+            {
+                if (exit <= binding.Site || exit >= normal.Node || Function(exit) != function || !Applicable(exit) ||
+                    !Covers(allocation.Node, exit) || GuardedNullExit(exit, binding.Local) ||
+                    SameLocal(Children(exit).FirstOrDefault(-1), binding.Local) ||
+                    !tree.Ancestors(exit).TakeWhile(n => n != body).Any(n => Kind(n) is "if_statement" or "switch_statement") ||
+                    sites.Calls.Any(c => c.Node > binding.Site && c.Node < exit && c.Name.TrimStart(':') != "free" &&
+                        c.Args.Any(a => SameLocal(a, binding.Local)))) continue;
+
+                var origin = Observe(binding.Site, "c-family-local-heap-allocation", "source", "local_heap_allocation", HeapCwe,
+                    ["native", "local-heap-allocation"], HeapEngine, [("local", binding.Local), ("allocation", allocation.Node)]);
+                var release = Observe(normal.Node, "c-family-local-heap-deallocation", "sink", "local_heap_deallocation", HeapCwe,
+                    ["native", "same-function-release-contract"], HeapEngine, [("local", normal.Arg(0)), ("contract_release", normal.Node)], [origin.Id]);
+                int block = Ancestor(exit, "compound_statement");
+                var before = releases.LastOrDefault(c => c.Node < exit && Ancestor(c.Node, "compound_statement") == block &&
+                    IsStraightStatement(c.Node, block) && Dominates(c.Node, exit) && Covers(c.Node, exit));
+                var protection = before.Args == null ? null : Observe(before.Node, "c-family-early-exit-deallocation", "validation",
+                    "early_exit_deallocation", HeapCwe, ["native", "same-block-release-before-return"], HeapEngine,
+                    [("local", before.Arg(0)), ("early_release", before.Node), ("early_exit", exit)], [release.Id]);
+                Relationship(origin, release, HeapCwe, "mehscan c-family local-heap-lifetime relationship 1",
+                    "early_exit_bypasses_same_scope_heap_release", protection,
+                    protection == null ? [new("ineffective_protection", Locate(exit), null, "early return bypasses contract release")] : null,
+                    keyPrefix: $"{tree[exit].Start}\0");
+            }
+        }
+    }
+
+    private bool IsStraightStatement(int node, int block) => Kind(Parent(node)) == "expression_statement" && Parent(Parent(node)) == block;
+
+    private bool GuardedNullExit(int exit, int local)
+    {
+        int branch = Ancestor(exit, "if_statement");
+        if (branch < 0 || !Inside(exit, Field(branch, "consequence"))) return false;
+        int condition = Unwrap(Field(branch, "condition"));
+        if (Kind(condition) == "unary_expression" && Is(Field(condition, "operator"), "!"u8))
+            return SameLocal(Field(condition, "argument"), local);
+        if (Kind(condition) != "binary_expression" || !Is(Field(condition, "operator"), "=="u8)) return false;
+        int left = Unwrap(Field(condition, "left")), right = Unwrap(Field(condition, "right"));
+        return SameLocal(left, local) && NullPointer(right) || SameLocal(right, local) && NullPointer(left);
+    }
+
+    private bool NullPointer(int node) => Is(node, "0"u8) || Is(node, "NULL"u8) || Is(node, "nullptr"u8);
+
+    private const string OwnershipEngine = "tree-sitter c++ allocation-ownership relationship";
+    private const string OwnershipPathEngine = "mehscan c++ allocation-ownership relationship 1";
+    private static readonly string[] OwnershipCwe = ["CWE-762"];
+    private readonly record struct RawAllocation(int Node, int Site, int Local, bool Array);
+
+    private void CollectCppOwnership()
+    {
+        if (!HasText("new"u8) && !HasText("make_unique"u8)) return;
+        foreach (var (function, sites) in Scopes())
+        {
+            int body = Field(function, "body");
+            var allocations = new Dictionary<int, List<RawAllocation>>();
+            for (int n = body + 1; body >= 0 && n < tree[body].Next; n++)
+            {
+                if (Kind(n) is not ("new_expression" or "delete_expression" or "init_declarator" or "declaration" or "call_expression") ||
+                    Function(n) != function || !Applicable(n)) continue;
+                switch (Kind(n))
+                {
+                    case "new_expression":
+                        if (!OrdinaryNew(n) || AssignedLocal(n) is not {} assignment) break;
+                        bool array = Within(n, "new_declarator").Any();
+                        int declaration = Parent(assignment.Site);
+                        if (UniqueOwner(declaration) is bool owner)
+                            EmitCppOwner(new(n, assignment.Site, assignment.Local, array), declaration, assignment.Local, owner, -1);
+                        else if (Kind(declaration) != "declaration" || !Text(Field(declaration, "type")).Contains("unique_ptr", StringComparison.Ordinal))
+                        {
+                            int binding = Names.BindingPosition(assignment.Local, Text(assignment.Local));
+                            if (binding < 0) break;
+                            if (!allocations.TryGetValue(binding, out var previous)) allocations.Add(binding, previous = []);
+                            previous.Add(new(n, assignment.Site, assignment.Local, array));
+                        }
+                        break;
+                    case "delete_expression":
+                        int target = Children(n).LastOrDefault(-1);
+                        if (FindRawAllocation(allocations, sites, target, n) is {} raw)
+                            EmitCppDelete(raw, n, target, tree.Children(n).Any(c => Kind(c) == "["));
+                        break;
+                    case "init_declarator":
+                        int ownerDeclaration = Parent(n);
+                        if (UniqueOwner(ownerDeclaration) is not bool family ||
+                            DeclaratorNode(Field(n, "declarator")) is not (>= 0 and var ownerLocal)) break;
+                        int value = Field(n, "value");
+                        if (Kind(value) is "argument_list" or "initializer_list") value = SingleOperand(value);
+                        if (FindRawAllocation(allocations, sites, value, n) is {} transfer)
+                            EmitCppOwner(transfer, ownerDeclaration, ownerLocal, family, value);
+                        break;
+                    case "declaration":
+                        // With a single bare argument the grammar may parse direct
+                        // initialization as a function declarator. Require a visible
+                        // value binding from the exact allocation before using it.
+                        if (UniqueOwner(n) is not bool directFamily) break;
+                        int declarator = Field(n, "declarator");
+                        if (Kind(declarator) != "function_declarator") break;
+                        int parameter = SingleOperand(Field(declarator, "parameters"));
+                        int operand = Field(parameter, "type");
+                        int name = Field(declarator, "declarator");
+                        if (Kind(name) == "identifier" && Field(parameter, "declarator") < 0 &&
+                            FindRawAllocation(allocations, sites, operand, n) is {} direct)
+                            EmitCppOwner(direct, n, name, directFamily, operand);
+                        break;
+                    default:
+                        int callee = Field(n, "function");
+                        if (callee < 0 || !tree.Text(callee).StartsWith("std::make_unique<"u8) ||
+                            AssignedLocal(n) is not {} made || Kind(Parent(made.Site)) != "declaration") break;
+                        int ownerNode = made.Site;
+                        bool madeArray = Text(callee).AsSpan().Contains("[]>", StringComparison.Ordinal);
+                        EmitCppOwner(new(n, made.Site, made.Local, madeArray), ownerNode, made.Local, madeArray, -1);
+                        break;
+                }
+            }
+        }
+    }
+
+    private bool OrdinaryNew(int node)
+    {
+        int placement = Field(node, "placement");
+        return placement < 0 || Is(placement, "(std::nothrow)"u8);
+    }
+
+    private bool? UniqueOwner(int declaration)
+    {
+        if (Kind(declaration) != "declaration") return null;
+        var type = Text(Field(declaration, "type")).AsSpan().Trim();
+        if (!type.StartsWith("std::unique_ptr<", StringComparison.Ordinal)) return null;
+        int depth = 0;
+        for (int i = "std::unique_ptr".Length; i < type.Length; i++)
+        {
+            if (type[i] == '<') depth++;
+            else if (type[i] == '>') depth--;
+            else if (type[i] == ',' && depth == 1) return null;
+            if (depth == 0) return type[..i].TrimEnd().EndsWith("[]", StringComparison.Ordinal);
+        }
+        return null;
+    }
+
+    private RawAllocation? FindRawAllocation(Dictionary<int, List<RawAllocation>> candidates, FunctionSites sites, int use, int operation)
+    {
+        if (Kind(use) is not ("identifier" or "type_identifier") ||
+            !candidates.TryGetValue(Names.BindingPosition(use, Text(use)), out var values)) return null;
+        for (int i = values.Count - 1; i >= 0; i--)
+        {
+            var value = values[i];
+            if (!Covers(value.Node, operation) || !Dominates(value.Node, operation) ||
+                !Unchanged(sites, use, value.Site, operation)) continue;
+            if (Within(Function(operation), "delete_expression").Any(n => n > value.Node && n < operation &&
+                SameLocal(Children(n).LastOrDefault(-1), use) && Applicable(n))) return null;
+            return value;
+        }
+        return null;
+    }
+
+    private int SingleOperand(int node)
+    {
+        using var children = Children(node).GetEnumerator();
+        if (!children.MoveNext()) return -1;
+        int only = children.Current;
+        return children.MoveNext() ? -1 : only;
+    }
+
+    private CallEvidence CppAllocation(RawAllocation raw)
+    {
+        var item = Observe(raw.Node, "cpp-local-new-allocation", "source", "cpp_heap_allocation", OwnershipCwe,
+            ["native", "cpp-new-allocation"], OwnershipEngine, [("allocation", raw.Node), ("local", raw.Local)]);
+        item.Captures["allocation_family"] = Match(raw.Node) with { Text = raw.Array ? "array" : "scalar" };
+        return item;
+    }
+
+    private CallEvidence CppFamily(int site, bool array, CallEvidence sink)
+    {
+        var proof = Observe(site, "cpp-allocation-family-validation", "validation", "cpp_allocation_family_validation", OwnershipCwe,
+            ["native", "exact-scalar-array-family-match"], OwnershipEngine, [], [sink.Id]);
+        proof.Captures["matched_family"] = Match(site) with { Text = array ? "array" : "scalar" };
+        return proof;
+    }
+
+    private void EmitCppDelete(RawAllocation raw, int site, int local, bool array)
+    {
+        var origin = CppAllocation(raw);
+        var sink = Observe(site, "cpp-local-delete-release", "sink", "cpp_heap_deallocation", OwnershipCwe,
+            ["native", "cpp-delete-release"], OwnershipEngine, [("local", local), ("release", site)], [origin.Id]);
+        sink.Captures["deallocation_family"] = Match(site) with { Text = array ? "array" : "scalar" };
+        Relationship(origin, sink, OwnershipCwe, OwnershipPathEngine, "delete_family_differs_from_allocated_new_form",
+            raw.Array == array ? CppFamily(site, array, sink) : null);
+    }
+
+    private void EmitCppOwner(RawAllocation raw, int declaration, int local, bool array, int transfer)
+    {
+        var origin = CppAllocation(raw);
+        var sink = Observe(declaration, "cpp-standard-unique-owner", "sink", "cpp_raii_owner", OwnershipCwe,
+            ["native", "standard-unique-owner"], OwnershipEngine, [("owner", local), ("owner_declaration", declaration)], [origin.Id]);
+        sink.Captures["owner_family"] = Match(declaration) with { Text = array ? "array" : "scalar" };
+        var handoff = transfer < 0 ? null : Observe(declaration, "cpp-raw-to-unique-ownership-transfer", "validation", "cpp_ownership_transfer",
+            OwnershipCwe, ["native", "raw-to-unique-owner-transfer"], OwnershipEngine, [("raw_local", transfer), ("transfer", declaration)], [origin.Id]);
+        Relationship(origin, sink, OwnershipCwe, OwnershipPathEngine, "unique_owner_family_differs_from_allocated_new_form",
+            raw.Array == array ? CppFamily(declaration, array, sink) : null, handoff == null ? null : [Step("assignment", handoff)]);
+    }
+}

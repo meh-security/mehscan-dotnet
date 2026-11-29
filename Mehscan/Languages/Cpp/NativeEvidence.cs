@@ -1,12 +1,15 @@
 using AstGrep;
-using System.Text;
 
 namespace Mehscan;
 
 internal sealed record Callee(SourceMatch Observed, string Resolution, string? Canonical);
+internal sealed record NativeEvidenceContext(bool Comment, Availability Availability, Reachability Reachability, Dictionary<string, LiteralFact> Literals);
 internal sealed record CallEvidence(string Id, string RuleId, string Kind, string Capability, string Confidence, string[] CweCandidates,
     Location Location, string? EnclosingSymbol, Callee Callee, Dictionary<string, SourceMatch> Captures, Availability Availability,
-    Reachability Reachability, Dictionary<string, LiteralFact> Literals, EvidenceProvenance Provenance, string[] Tags, string[]? RelatedEvidence = null) : EvidenceItem;
+    Reachability Reachability, Dictionary<string, LiteralFact> Literals, EvidenceProvenance Provenance, string[] Tags, string[]? RelatedEvidence = null) : EvidenceItem
+{
+    public NativeEvidenceContext Context => new(false, Availability, Reachability, Literals);
+}
 
 internal static class NativeEvidence
 {
@@ -14,76 +17,64 @@ internal static class NativeEvidence
         "c-native-buffer-write", "cpp-native-buffer-write", "c-native-external-input", "cpp-native-external-input",
         "c-format-string-output", "cpp-format-string-output", LocalBufferCapacity.CapacityRule, LocalBufferCapacity.TerminationRule
     ];
-    public static bool SupportsCatalog(string name) => name.Replace('\\', '/') is
-        "rules/cwe-120/native-buffer-write.yml" or "rules/cwe-134/format-string.yml" or "rules/cwe-20/native-external-input.yml";
-    public static bool SupportsRule(string id) => Array.IndexOf(RuleIds, id) >= 0;
+
+    private static bool Catalog(string name) => name is
+        "rules/cwe-120/native-buffer-write.yml" or "rules/cwe-134/format-string.yml" or "rules/cwe-20/native-external-input.yml" or
+        "rules/cwe-22/filesystem-access.yml" or "rules/cwe-22/path-canonicalization.yml" or "rules/cwe-78/process-execution.yml" or
+        "rules/cwe-78/process-argument-separation.yml" or "rules/cwe-89/database-query.yml" or "rules/cwe-918/outbound-request.yml" or
+        "rules/cwe-327/hash-algorithm.yml" or "rules/extended-boundaries.yml" or "rules/extended-database.yml";
+
+    private static readonly Lazy<PatternSet<RulePattern>> C = new(() => Compile(Language.C));
+    private static readonly Lazy<PatternSet<RulePattern>> Cpp = new(() => Compile(Language.Cpp));
+
+    private static PatternSet<RulePattern> Compile(Language language) => RuleCatalog.Compile([language], Catalog)[language];
 
     internal static LanguageEvidence Scan(SourceFile[] files, ScanContext context)
     {
-        Dictionary<Language, PatternSet<RulePattern>> catalog;
-        using (context.Profile?.Measure("rule_compilation"))
-            catalog = RuleCatalog.Compile(files.Select(f => f.Language!.Value).ToHashSet(), SupportsCatalog, SupportsRule);
-        var rows = Scanner.ScanPatterns<CallEvidence>(files, context, catalog, filterHitsByLine: false, Collect);
-        return new(rows.Select(f => new FileEvidence<CallEvidence>(
-            new(f.Path, f.Language, f.Status, f.Matches.Count, f.Detail), f.Matches, [])).ToArray(), RuleIds);
-    }
+        var documents = new NativeDocument?[files.Length];
+        var indexes = new NativeCopyIndex?[files.Length];
+        var reports = new FileEvidence<CallEvidence>[files.Length];
+        using var timing = context.Profile?.Measure("native_source");
 
-    public static void Collect(SourceFile file, SourceText source, SyntaxTree tree, IEnumerable<Scanner.Hit> hits, ChangedRange[]? lines, List<CallEvidence> output)
-    {
-        NativeCallIndex? index = null;
-        ConditionalAvailability? conditional = null;
-        LocalBufferCapacity? buffers = null;
-        NativeLiterals? literals = null;
-        NativeReachability? flow = null;
-        foreach (var hit in hits)
+        Parallel.For(0, files.Length, context.Workers, i =>
         {
-            index ??= new(tree);
-            int function = index.Field(hit.Node, "function");
-            if (function < 0) continue;
-            var rule = hit.Rule.Definition;
-            string? canonical = null;
-            if (rule.Capability == "buffer_write")
+            using var analysis = context.Profile?.Measure("analysis");
+            var file = files[i];
+            var language = file.Language!.Value;
+            string label = language == Language.C ? "c" : "cpp";
+            try
             {
-                canonical = index.CallName(hit.Node, function);
-                string name = canonical ?? Encoding.UTF8.GetString(tree.Text(function)).Trim();
-                int arity = NativeCallIndex.Arity(name);
-                if (arity == 0 || arity != index.ArgumentCount(hit.Node)) continue;
+                var source = new SourceText(file, scanInput: true, context.Profile);
+                SyntaxTree tree;
+                using (context.Profile?.Measure("parse_context")) tree = new(language, source.Bytes);
+                bool damaged = ParseErrors.HasUnsupported(tree);
+                var doc = new NativeDocument(file, source, tree, damaged);
+                indexes[i] = doc.IndexCopyContracts();
+                documents[i] = doc;
+                reports[i] = new(new(file.Relative, label, damaged ? "parse_failed" : "scanned", 0,
+                    damaged ? "parser produced ERROR or missing nodes; retained evidence from intact syntax" : null), doc.Evidence, doc.Paths);
             }
-            literals ??= new(tree, index);
-            flow ??= new(tree, index, literals);
-            var captures = new Dictionary<string, SourceMatch>(StringComparer.Ordinal);
-            var facts = new Dictionary<string, LiteralFact>(StringComparer.Ordinal);
-            foreach (var (role, variable) in hit.Rule.Captures)
+            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
             {
-                if (hit.Matcher.CaptureFirstNode(variable) is not int operand) continue;
-                var span = tree[operand];
-                captures.Add(role, source.Match(span.Start, span.End, false));
-                facts.Add(role, literals.Evaluate(operand));
+                reports[i] = new(new(file.Relative, label, "unreadable", 0, e.Message), [], []);
             }
-            conditional ??= new(source.Bytes);
-            var node = tree[hit.Node];
-            var fn = tree[function];
-            var callee = new Callee(source.Match(fn.Start, fn.End, false), canonical == null ? "spelling_only" : "file_local", canonical);
-            var call = new CallEvidence(EvidenceId.For(file.Relative, rule.Id, node.Start, node.End), rule.Id, rule.Kind, rule.Capability,
-                rule.Confidence, rule.Cwe, hit.Location, index.EnclosingSymbol(hit.Node), callee, captures,
-                conditional.At(node.Start, node.End), flow.At(hit.Node), facts, new("ast", "mehscan AstGrep (.NET)", rule.Version), rule.Tags);
-            if (canonical is "memcpy" or "memmove" or "strncpy" or "strncat" && call.Availability.State != "excluded" &&
-                captures.TryGetValue("destination", out var destination) && NativeCallIndex.Identifier(destination.Text))
-            {
-                buffers ??= new(tree, index, conditional, source);
-                buffers.Append(hit.Node, call, canonical, output);
-            }
-            else output.Add(call);
-        }
-        if (lines == null) return;
-        // A changed terminator keeps its originating call, even when that call is outside the hunk.
-        var keep = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var item in output)
+        });
+
+        var project = new NativeCopyProject(indexes.OfType<NativeCopyIndex>());
+        Parallel.For(0, files.Length, context.Workers, i =>
         {
-            if (!Scanner.Overlaps(lines, item.Location)) continue;
-            keep.Add(item.Id);
-            if (item.RelatedEvidence != null) keep.UnionWith(item.RelatedEvidence);
-        }
-        output.RemoveAll(item => !keep.Contains(item.Id));
+            if (documents[i] is not {} doc || context.Changes != null && !context.Changes.ContainsKey(files[i].Relative)) return;
+            using var analysis = context.Profile?.Measure("analysis");
+            PatternSet<RulePattern> catalog;
+            using (context.Profile?.Measure("rule_compilation"))
+                catalog = (files[i].Language == Language.C ? C : Cpp).Value;
+            doc.Collect(catalog, project);
+            doc.RetainChanged(context.Changes?.GetValueOrDefault(files[i].Relative)?.ChangedLines);
+            reports[i] = reports[i] with { Coverage = reports[i].Coverage with { EvidenceCount = doc.Evidence.Count } };
+        });
+        var rules = RuleIds.Concat(files.Any(f => f.Language == Language.C) && C.IsValueCreated ? C.Value.Items.Select(p => p.Definition.Id) : [])
+            .Concat(files.Any(f => f.Language == Language.Cpp) && Cpp.IsValueCreated ? Cpp.Value.Items.Select(p => p.Definition.Id) : [])
+            .Concat(reports.SelectMany(f => f.Evidence.Select(e => e.RuleId))).Distinct(StringComparer.Ordinal).ToArray();
+        return new(reports, rules);
     }
 }

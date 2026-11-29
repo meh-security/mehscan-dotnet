@@ -17,8 +17,6 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial uint ts_language_field_count(nint language);
     [LibraryImport(Library)] internal static partial nint ts_language_field_name_for_id(nint language, ushort field);
     [LibraryImport(Library)] internal static partial nint ts_language_symbol_name(nint language, ushort symbol);
-    [LibraryImport(Library)] internal static partial nint tree_sitter_c();
-    [LibraryImport(Library)] internal static partial nint tree_sitter_cpp();
     [LibraryImport(Library)] internal static partial nint tree_sitter_kotlin();
     [LibraryImport(Library)] internal static partial nint tree_sitter_python();
     [LibraryImport(Library)] internal static partial nint tree_sitter_php();

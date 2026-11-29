@@ -221,6 +221,22 @@ Shared-state review accepts a typed row read tied to the same table as a macro-w
 
 Release Native AOT agreed with v0.19.0 on the six targeted module and persistence fixtures, including an 80-link module chain. It retained all 146 review sites across the 95-snippet corpus, all 65 reference observations and ten paths, and all 12 cross-file allocation review sites. Rust scan evidence was unchanged on Vaultwarden, ripgrep and Miniserve compared with the preceding .NET build.
 
+## C and C++
+
+Both languages use the managed tree-sitter runtime and generated lexer and parse tables. C++ raw-string delimiters use a managed external scanner. The row comparison covered 980 files from curl, JsonCpp and the fixture corpus. All 1,809,877 rows matched the previous native parser, including byte ranges, fields and parse recovery flags. [C++ scanner](AstGrep/Grammars/CppScanner.cs) · [Pinned table generation](AstGrep/Grammars/generate.py)
+
+The source pass combines the catalog with bounded C-family relationships for external input, libcurl dispatch, filesystem check/use, libxml2 and libarchive options, signed size, fixed-width arithmetic, serialized extents, and heap ownership. The C++ pass distinguishes scalar and array releases, standard unique owners, persistent vector element borrows, and explicit exceptional exits with pending raw pointers. Evidence from intact syntax survives parse recovery. [Source pass](Mehscan/Languages/Cpp/NativeEvidence.cs) · [Ownership](Mehscan/Languages/Cpp/NativeOwnership.cs) · [C++ review markers](Mehscan/Languages/Cpp/CppContainerReviews.cs)
+
+Compilation databases supply literal defines, undefines and explicit C/C++ language flags. Competing commands for one file use the common symbol values. Simple literal CMake, Meson and Bazel declarations supply per-target or per-language defines. Availability follows the selected branch while the scan reads source and metadata as data. [Build profiles](Mehscan/Languages/Cpp/NativeBuildProfiles.cs) · [Static metadata](Mehscan/Languages/Cpp/NativeStaticBuildProfiles.cs)
+
+A directly included header can supply an exact copy contract when its free function forwards the same pointer and count into a standard copy. Review packets keep the helper definition and operation. Proven native controls, fixed SQL, constant format shapes and unlinked common filesystem and buffer calls remain available in scan evidence. Unresolved SQL operands use Comprehensive follow-up unless a traced source already supports a path. [Copy contracts](Mehscan/Languages/Cpp/NativeCopyContracts.cs) · [Review admission](Mehscan/Languages/Cpp/Review/NativeReview.cs)
+
+Release Native AOT matched 406 of 434 v0.19.0 evidence IDs and 100 of 121 path IDs across 49 standalone snippets. Among the remaining fixture differences are namespace and overload resolution for C++ constructor copy contracts, domain-derived count limits, and reference-returning vector helpers. All 230 Release tests passed, including ten focused new cases for C and C++.
+
+On curl 8.14.1, the port matched 570 of 598 reference evidence IDs and 23 of 30 review sites in each mode. Nonnegative-size guards close five of the seven reference sites outside the managed review queues. The two unrepresented sites are a named heap-release contract and a signed allocation size. The port additionally traces two debug-build environment inputs into copies. On JsonCpp 1.9.6, all 20 evidence IDs and the one path ID matched. Both scanners returned zero review candidates for that snapshot.
+
+Median fresh-process JSON scan time over five alternating pairs on Linux x64 with four workers and a warm file cache was 5,388.8 ms in Rust and 1,098.1 ms in Release Native AOT for curl. On JsonCpp it was 386.3 ms and 145.5 ms respectively.
+
 ## Shared investigation and publication
 
 Publication interoperability was checked against v0.19.0 on Linux x64 with a local Turso 0.8.4 server. Each CLI pushed reviews staged by the other. A refresh preserved offline changes while incorporating another writer’s publication. Checkpointed replicas retained their pending changes across later pulls. A dropped commit acknowledgement was reconciled against seven complete upstream publications, and a retry advanced the local watermark and cleared the pending count. The C# CLI also recovered an interrupted replica file replacement before reopening it to the reference CLI.

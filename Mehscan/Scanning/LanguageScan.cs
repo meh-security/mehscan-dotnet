@@ -60,7 +60,7 @@ internal static class LanguageScan
                 continue;
             }
             var result = pass.Run([.. batch], context);
-            sourceEvidence |= pass.LegacyNativeRules == null && result.Files.Length > 0;
+            sourceEvidence |= pass.LegacyNativeRules == null && result.Files.Length > 0 || result.Files.Any(file => file.Paths.Count > 0);
             reports.AddRange(result.Files);
             rules.AddRange(result.Rules);
             foreach (var file in result.Files) paths.AddRange(file.Paths);

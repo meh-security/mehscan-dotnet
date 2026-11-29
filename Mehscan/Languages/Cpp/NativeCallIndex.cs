@@ -7,7 +7,7 @@ namespace Mehscan;
 // source lookup in the reference scanner. It performs no preprocessing or linking.
 internal sealed class NativeCallIndex
 {
-    private sealed record Binding(int Start, string? Target, bool Namespace, bool Local);
+    private sealed record Binding(int Node, int Start, string? Target, bool Namespace, bool Local);
     private readonly SyntaxTree tree;
     private readonly Dictionary<(int Scope, string Name), List<Binding>> bindings = [];
     private readonly HashSet<string> definitions = new(StringComparer.Ordinal);
@@ -106,6 +106,9 @@ internal sealed class NativeCallIndex
             case "init_declarator":
             case "parameter_declaration":
             case "optional_parameter_declaration":
+                decl = Field(n, "declarator");
+                break;
+            case "type_definition":
                 decl = Field(n, "declarator");
                 break;
             case "class_specifier":
@@ -245,7 +248,7 @@ internal sealed class NativeCallIndex
             definitions.Add(Qualify(NamespacePath(node), name));
         if (target != null && !isNamespace) aliases.Add(name);
         if (!bindings.TryGetValue((scope, name), out var items)) bindings[(scope, name)] = items = [];
-        items.Add(new(kind == "field_declaration_list" ? tree[scope].Start : tree[node].Start, target, isNamespace,
+        items.Add(new(node, kind == "field_declaration_list" ? tree[scope].Start : tree[node].Start, target, isNamespace,
             kind is not ("namespace_definition" or "translation_unit" or "field_declaration_list")));
     }
 
@@ -304,6 +307,76 @@ internal sealed class NativeCallIndex
         if (indexed) return;
         indexed = true;
         for (int n = 0; n < tree.Count; n++) Index(n);
+    }
+
+    internal int BindingDeclaration(int node, string name)
+    {
+        EnsureIndexed();
+        return Lookup(node, name)?.Node ?? -1;
+    }
+
+    internal string? ImportedType(int node, string name)
+    {
+        EnsureIndexed();
+        return Lookup(node, name) is { Namespace: false, Target: var target } ? target : null;
+    }
+
+    internal int BindingPosition(int node, string name)
+    {
+        EnsureIndexed();
+        return Lookup(node, name)?.Start ?? -1;
+    }
+
+    internal bool IsGlobalApi(int node, string spelling)
+    {
+        bool absolute = spelling.StartsWith("::", StringComparison.Ordinal);
+        string name = absolute ? spelling[2..] : spelling;
+        if (!Identifier(name) || Macro(name, node)) return false;
+        if (absolute) return InScope(0, name, tree[node].Start) == null && !definitions.Contains(name);
+        if (Lookup(node, name) != null || Prefixes(NamespacePath(node, includeClasses: true))
+            .Any(prefix => definitions.Contains(Qualify(prefix, name)))) return false;
+        return !Ancestors(node).Any(scope => imports.TryGetValue(scope, out var namespaces) &&
+            namespaces.Any(pair => pair.Value <= tree[node].Start && definitions.Contains(Qualify(pair.Key, name))));
+    }
+
+    internal bool FreeFunctionName(int function, out string name)
+    {
+        string? declared = FunctionName(Field(function, "declarator"));
+        name = "";
+        if (declared == null || !Identifier(declared) ||
+            Ancestors(function).Any(n => Kind(n) is "class_specifier" or "struct_specifier" or "function_definition")) return false;
+        name = Qualify(NamespacePath(function), declared);
+        return true;
+    }
+
+    internal bool StandardTemplate(int node, string name)
+    {
+        EnsureIndexed();
+        string spelling = Compact(node);
+        int angle = spelling.IndexOf('<');
+        if (angle < 0 || Macro(name, node)) return false;
+        string head = spelling[..angle];
+        if (head == "::std::" + name) return true;
+        if (head == "std::" + name)
+            return Lookup(node, "std") is null or { Namespace: true, Target: "std" };
+        if (head == name) return Lookup(node, name) is { Namespace: false, Target: var imported } &&
+            (imported == "std::" + name || imported == "::std::" + name);
+        int split = head.LastIndexOf("::", StringComparison.Ordinal);
+        return split > 0 && head[(split + 2)..] == name && Lookup(node, head[..split]) is { Namespace: true, Target: "std" or "::std" };
+    }
+
+    internal bool CopyTarget(int call, string spelling, Dictionary<string, NativeCopyEffect?> visible, out NativeCopyEffect? effect)
+    {
+        effect = null;
+        if (spelling.Length == 0 || !spelling.Split("::", StringSplitOptions.RemoveEmptyEntries).All(Identifier)) return false;
+        if (Ancestors(call).Any(n => Kind(n) is "class_specifier" or "struct_specifier")) return false;
+        if (spelling.StartsWith("::", StringComparison.Ordinal)) return visible.TryGetValue(spelling[2..], out effect);
+        if (Macro(spelling, call) || Lookup(call, spelling) is {} binding && Kind(binding.Node) != "function_definition" ||
+            Ancestors(call).Where(n => Kind(n) == "function_definition").Select(n => FunctionName(Field(n, "declarator")))
+                .Any(n => n?.Contains("::", StringComparison.Ordinal) == true)) return false;
+        foreach (var prefix in Prefixes(NamespacePath(call)))
+            if (visible.TryGetValue(Qualify(prefix, spelling), out effect)) return true;
+        return false;
     }
 
     public string? CallName(int call, int callee)

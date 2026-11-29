@@ -87,7 +87,7 @@ internal static partial class ReviewBundles
             var text = Encoding.UTF8.GetString(raw);
             var lines = SourceLines(text);
             var csharp = lower.EndsWith(".cs", StringComparison.Ordinal) ? new CsharpReviewSource(file, raw) : null;
-            string? reason = Repository.JavascriptAssetReason(path, text, raw, lines);
+            string? reason = Repository.JavascriptAssetReason(path, raw, text, lines);
             if (reason != null) reason += "; available by targeted lookup";
             else if (sql) reason = "SQL source available by targeted lookup";
             else if (csharp?.SchemaMigration(migration, generated, text) == true) reason = "schema-only migration available by targeted lookup";

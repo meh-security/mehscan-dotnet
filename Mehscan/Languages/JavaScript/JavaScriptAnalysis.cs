@@ -81,21 +81,9 @@ internal static partial class JavaScriptAnalysis
         {
             using var time = context.Profile?.Measure("analysis");
             var source = new SourceText(file, scanInput: true, context.Profile);
-            if (!context.IncludeTests && language == Language.Javascript && !EjsScripts.Supports(file.Relative) && !VueSfc.Supports(file.Relative))
-            {
-                string? reason = Repository.JavascriptAssetReason(file.Relative, "", [], []);
-                if (reason == null && source.Bytes.Length >= 65536)
-                {
-                    string text = System.Text.Encoding.UTF8.GetString(source.Bytes);
-                    reason = Repository.JavascriptAssetReason(file.Relative, text, source.Bytes, text.Split('\n'));
-                    if (reason != null) reason = $"generated or bundled frontend source excluded from SAST ({reason}); available by targeted lookup";
-                }
-                else if (reason != null) reason += "; available by targeted lookup";
-                if (reason != null)
-                {
-                    return new(new(file.Relative, label, "ignored", 0, reason + "; secret scanning disabled"), [], []);
-                }
-            }
+            if (!context.IncludeTests && language == Language.Javascript &&
+                Repository.JavascriptScanExclusion(file.Relative, source.Bytes) is {} reason)
+                return new(new(file.Relative, label, "ignored", 0, reason), [], []);
             if (EjsScripts.Supports(file.Relative))
             {
                 if (EjsScripts.Extract(source.Bytes) is not {} script)

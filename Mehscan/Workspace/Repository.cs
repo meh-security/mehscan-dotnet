@@ -63,7 +63,7 @@ internal sealed class Repository
     private void Walk(string dir, string prefix, List<IgnoreFile> inherited, List<SourceFile> files, string? selected, bool includeTests, bool listLinks, List<string>? excluded = null, List<string>? ignoredSubtrees = null)
     {
         var ignores = new List<IgnoreFile>(inherited);
-        if (dir == Root && IsPlainDirectory(Path.Combine(dir, ".git")) && IsPlainDirectory(Path.Combine(dir, ".git/info")))
+        if (IsPlainDirectory(Path.Combine(dir, ".git")) && IsPlainDirectory(Path.Combine(dir, ".git/info")))
             AddIgnore(".git/info/exclude", 0);
         AddIgnore(".gitignore", 1);
         AddIgnore(".ignore", 2);
@@ -210,19 +210,22 @@ internal sealed class Repository
         _ when Path.GetFileName(path).ToLowerInvariant() is "gemfile" or "rakefile" => Language.Ruby,
         _ => null
     };
-    internal static string? JavascriptAssetReason(string path, string text, byte[] raw, string[] lines)
+    internal static string? JavascriptAssetReason(string path, byte[] raw, string? text = null, string[]? lines = null)
     {
         if (Path.GetExtension(path).ToLowerInvariant() is not (".js" or ".jsx" or ".mjs" or ".cjs")) return null;
         string name = Path.GetFileName(path).ToLowerInvariant();
         if (new[] { ".min.js", ".min.mjs", ".min.cjs", ".bundle.js", ".bundle.mjs", ".bundle.cjs" }.Any(name.Contains)) return "JavaScript distribution filename";
+        if (raw.Length != 0 && VendoredScriptReason(path, name, raw) is {} vendor) return vendor;
         if (raw.Length < 65536) return null;
+        text ??= System.Text.Encoding.UTF8.GetString(raw);
+        lines ??= text.Split('\n');
         var lengths = lines.Select(System.Text.Encoding.UTF8.GetByteCount).ToArray();
         if (!lengths.Any(l => l >= 32768)) return null;
         if (lines.TakeLast(8).Select(l => l.TrimStart()).Where(l => l.StartsWith("//#", StringComparison.Ordinal) || l.StartsWith("//@", StringComparison.Ordinal))
             .Select(l => l[3..].TrimStart()).Any(l => l.StartsWith("sourceMappingURL=", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(l[16..])))
             return "JavaScript distribution with a source-map directive";
         if (new[] { ".prod.js", ".prod.mjs", ".prod.cjs" }.Any(name.Contains)) return "production JavaScript distribution filename";
-        if (lengths.Where(l => l >= 2048).Sum() < raw.Length / 2 || !path.ToLowerInvariant().Split('/').SkipLast(1).Any(p => p is "wwwroot" or "public" or "static" or "assets") ||
+        if (lengths.Where(l => l >= 2048).Sum() < raw.Length / 2 || !IsServedAsset(path) ||
             !(text.Contains("document.createElement", StringComparison.Ordinal) || text.Contains("window.", StringComparison.Ordinal))) return null;
         string prefix = System.Text.Encoding.UTF8.GetString(raw, 0, 8192);
         if (new[] { "webpackUniversalModuleDefinition", "define.amd", "module.exports" }.All(prefix.Contains) && text.Contains("__webpack_require__", StringComparison.Ordinal))
@@ -231,5 +234,45 @@ internal sealed class Repository
             text.Split("@license", StringSplitOptions.None).Skip(1).Select(l => l.Split(['\n', '\r', '*'], 2)[0].Trim()).Where(l => l.Length > 0).Distinct().Take(2).Count() == 2)
             return "compact served JavaScript bundle with an esbuild runtime";
         return null;
+    }
+
+    internal static string? JavascriptScanExclusion(string path, byte[] bytes) =>
+        JavascriptAssetReason(path, bytes) is {} reason ?
+            $"generated or bundled frontend source excluded from SAST ({reason}); available by targeted lookup; secret scanning disabled" : null;
+
+    private static bool IsServedAsset(string path) =>
+        path.ToLowerInvariant().Split('/').SkipLast(1).Any(p => p is "wwwroot" or "public" or "static" or "assets");
+
+    private static string? VendoredScriptReason(string path, string name, ReadOnlySpan<byte> source)
+    {
+        bool dataTables = ScriptName(name, "datatables");
+        bool jQuery = ScriptName(name, "jquery", slim: true);
+        bool jdenticon = ScriptName(name, "jdenticon");
+        if (!(dataTables || jQuery || jdenticon) || !IsServedAsset(path)) return null;
+
+        // Only use the opening distribution banner. A later reference to the
+        // library in application code does not establish the file's provenance.
+        var header = source[..Math.Min(source.Length, 4096)];
+        if (header.StartsWith(System.Text.Encoding.UTF8.Preamble)) header = header[3..];
+        while (!header.IsEmpty && header[0] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n') header = header[1..];
+        if (!header.StartsWith("/*"u8) || header.IndexOf("*/"u8) is not (>= 0 and var end)) return null;
+        header = header[..end];
+        if (dataTables &&
+            (header.IndexOf("DataTables downloader builder"u8) >= 0 && header.IndexOf("datatables.net/download"u8) >= 0 ||
+             header.StartsWith("/*! DataTables "u8) && header.IndexOf("datatables.net/license"u8) >= 0))
+            return "vendored DataTables distribution";
+        if (jQuery && header.IndexOf("jQuery JavaScript Library v"u8) >= 0 && header.IndexOf("jquery.com/"u8) >= 0)
+            return "vendored jQuery distribution";
+        if (jdenticon && header.IndexOf("Jdenticon "u8) >= 0 && header.IndexOf("jdenticon.com"u8) >= 0)
+            return "vendored Jdenticon distribution";
+        return null;
+    }
+
+    private static bool ScriptName(string name, string library, bool slim = false)
+    {
+        if (!name.StartsWith(library, StringComparison.Ordinal) || !name.EndsWith(".js", StringComparison.Ordinal)) return false;
+        var suffix = name.AsSpan(library.Length, name.Length - library.Length - 3);
+        if (slim && suffix.EndsWith(".slim", StringComparison.Ordinal)) suffix = suffix[..^5];
+        return suffix.IsEmpty || suffix[0] == '-' && Version.TryParse(suffix[1..], out _);
     }
 }

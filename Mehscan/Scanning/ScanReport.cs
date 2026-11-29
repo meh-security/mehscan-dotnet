@@ -163,7 +163,7 @@ internal static class ScanReport
                         else if (IsSecretOnly(name, ext) || Repository.LanguageFor(path) != null || TemplateScanner.Supports(path))
                         {
                             reason = outside ? "outside impact scan scope" : "secret scanning disabled";
-                            if (!outside && Repository.JavascriptAssetReason(path, "", [], []) is {} asset) reason = asset + "; available by targeted lookup; secret scanning disabled";
+                            if (!outside && Repository.JavascriptAssetReason(path, []) is {} asset) reason = asset + "; available by targeted lookup; secret scanning disabled";
                             else if (!outside && !Repository.IsNonproduction(path)) omit = "secret_scan_disabled";
                         }
                         else { reason = "non-source file"; omit = "non_source"; }

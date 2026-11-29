@@ -89,6 +89,12 @@ internal static class Scanner
             try
             {
                 var source = new SourceText(file, profile: profile);
+                if (!context.IncludeTests && language == Language.Javascript &&
+                    Repository.JavascriptScanExclusion(file.Relative, source.Bytes) is {} reason)
+                {
+                    reports[i] = new(file.Relative, label, "ignored", output, reason);
+                    return;
+                }
                 SyntaxTree tree;
                 using (profile?.Measure("parse_context")) tree = new SyntaxTree(language, source.Bytes);
                 if (ParseErrors.HasUnsupported(tree))

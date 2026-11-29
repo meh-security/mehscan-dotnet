@@ -323,6 +323,12 @@ A Git scan compares the base with the working tree, including staged changes and
 
 The JSON `impact_scope` records the strategy, result policy, changed paths and snapshot fingerprint. The included-file count reflects the source languages accepted by the managed scanner. Template frontends are scheduled with semantic analysis. A Git change to a symlink binds its target text, and an untracked symlink has a single changed line.
 
+## File exclusions
+
+Directory scans honor repository-local `.ignore`, `.gitignore`, and `.git/info/exclude` files, including the exclusions of nested repositories. Global Git ignore rules are outside the scan scope. Built-in dependency and generated directories such as `vendor/`, `third_party/`, `node_modules/`, and `dist/` are pruned during discovery. Explicit file lists still use these discovery rules.
+
+Default scans skip minified and bundled JavaScript distributions. Recognized DataTables, jQuery, and Jdenticon filenames in served asset directories such as `static/`, `public/`, and `wwwroot/` also require an upstream distribution banner at the start of the file. These assets appear as ignored in coverage and remain available through targeted source lookup. `--include-tests` admits those files for analysis. Built-in directory exclusions apply in every mode.
+
 ## What the Rust scanner does
 
 The reference is [meh-security/mehscan v0.19.0](https://github.com/meh-security/mehscan/tree/v0.19.0). The Cargo workspace has eight members. Three implement mehscan's contracts, engine and CLI. Four contain the vendored ast-grep core, configuration, language and outline code. The eighth provides the Go grammar.

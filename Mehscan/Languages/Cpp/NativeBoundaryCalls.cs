@@ -42,9 +42,11 @@ internal sealed partial class NativeDocument
         string label = tree.Language == AstGrep.Language.C ? "c-" : "cpp-";
         foreach (var call in sites.Calls)
         {
-            string name = call.Name.TrimStart(':');
+            if (tree.Language == AstGrep.Language.Cpp && call.Name.EndsWith("open", StringComparison.Ordinal) && CollectCppStreamOpen(call)) continue;
+            string name = UnqualifiedCallName(call);
             if (name is not ("fopen" or "freopen" or "open" or "openat") ||
-                call.Args.Length < (name is "openat" or "freopen" ? 3 : 2) || GlobalApi(call).Length == 0) continue;
+                call.Args.Length < (name is "openat" or "freopen" ? 3 : 2) ||
+                !CStreamApi(call, name, inStd: name is "fopen" or "freopen")) continue;
             int slot = name == "openat" ? 1 : 0;
             int mode = call.Arg(slot + 1), effective = ResolveOptions(sites, mode);
             bool? write;
@@ -52,9 +54,7 @@ internal sealed partial class NativeDocument
                 write = PositiveFlag(effective, "O_WRONLY"u8) || PositiveFlag(effective, "O_RDWR"u8) ||
                     PositiveFlag(effective, "O_CREAT"u8) || PositiveFlag(effective, "O_TRUNC"u8) || PositiveFlag(effective, "O_APPEND"u8)
                     ? true : PositiveFlag(effective, "O_RDONLY"u8) ? false : null;
-            else if (Literals.Evaluate(effective).Value is StringLiteral { Value: var text } && text.Length > 0 && text[0] is 'r' or 'w' or 'a')
-                write = text[0] != 'r' || text.Contains('+');
-            else write = null;
+            else write = StdioWriteMode(effective);
 
             string rule = label + (write == true ? "filesystem-write" : "filesystem-read");
             if (AtSite(call.Node, rule) is >= 0 and var existing)
@@ -69,6 +69,19 @@ internal sealed partial class NativeDocument
                 confidence: write == null ? "medium" : "high");
         }
     }
+
+    private bool? StdioWriteMode(int operand) =>
+        Literals.Evaluate(operand).Value is StringLiteral { Value: { Length: > 0 } text } && text[0] is 'r' or 'w' or 'a'
+            ? text[0] != 'r' || text.Contains('+') : null;
+
+    private static string UnqualifiedCallName(Call call)
+    {
+        int split = call.Name.LastIndexOf("::", StringComparison.Ordinal);
+        return split < 0 ? call.Name : call.Name[(split + 2)..];
+    }
+
+    private bool CStreamApi(Call call, string name, bool inStd) => GlobalApi(call) == name ||
+        inStd && tree.Language == AstGrep.Language.Cpp && Names.StandardApi(call.Callee, name);
 
     private const string XmlEngine = "tree-sitter c-family libxml2 parser-options relationship";
     private static readonly string[] XmlCwe = ["CWE-611"];

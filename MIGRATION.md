@@ -286,6 +286,16 @@ Standard `ifstream`, `ofstream`, and `fstream` declarations supply filesystem ob
 
 All 251 Release tests passed. Native AOT recovered all eight nghttp2 stream reads with matching reference IDs, captures, and mode facts. The nghttp2 and Memcached security paths and review sites were identical to the preceding .NET build. Over five fresh-process scans with four workers and warmed inputs, median nghttp2 time was 667.3 ms versus 705.1 ms previously. Memcached took 399.9 ms versus 392.8 ms previously.
 
+### Native stream reads and local flow
+
+Typed C++ file streams now contribute `.open()` observations, including file objects declared in an unnamed namespace. Qualified stdio calls share the existing file mode checks. `fdopen` records a descriptor adapter and links to a locally resolved `open` or `openat` when the descriptor binding is stable. `fgets`, POSIX `getline` and `getdelim`, `std::getline`, and typed `istream::read` and `istream::getline` record the destination and available size operands. `fread` retains the element size and element count. [Open modes](Mehscan/Languages/Cpp/CppFileStreams.cs) · [Readers](Mehscan/Languages/Cpp/NativeStreamInputs.cs)
+
+Within one function, the flow pass carries the reader's output or observed count into an existing sensitive operation. A typed `gcount()` can supply the amount from the matching read. Pointer reassignments, output overwrites, ambiguous descriptors and unknown calls limit what the scanner can prove about the stream. Paths from the same reader to the same operation group the payload and count in one review. [Stream origins](Mehscan/Languages/Cpp/NativeStreamOrigins.cs) · [Local flow](Mehscan/Languages/Cpp/NativePaths.cs)
+
+Rust v0.19.0 recognized basic stdio and descriptor opens, `fread`, and direct C++ file-stream constructors. The C and C++ stream fixtures produced zero paths in the reference and four in the port, including the wrapped descriptor and the count reported by `gcount()`. All 254 Release tests passed, including review inventory creation over the `fdopen` relationship.
+
+Native AOT added 11 observations and one path on nghttp2. Value and Comprehensive each returned two review sites, including the file write whose path comes from an environment setting. The `fdopen` observation retains its descriptor while its conditional origin remains unresolved. Memcached added eight read observations and returned 46 sites in each mode. The two scans retained all previous observations and paths. Median four-worker scans over five warmed runs changed from 658.0 to 702.8 ms on nghttp2 and from 400.4 to 367.3 ms on Memcached.
+
 ## Shared investigation and publication
 
 Publication interoperability was checked against v0.19.0 on Linux x64 with a local Turso 0.8.4 server. Each CLI pushed reviews staged by the other. A refresh preserved offline changes while incorporating another writer’s publication. Checkpointed replicas retained their pending changes across later pulls. A dropped commit acknowledgement was reconciled against seven complete upstream publications, and a retry advanced the local watermark and cleared the pending count. The C# CLI also recovered an interrupted replica file replacement before reopening it to the reference CLI.

@@ -37,24 +37,12 @@ internal sealed partial class NativeDocument
         foreach (int item in Children(args))
         {
             if (mode >= 0) return false;
-            int operand = ambiguous ? StreamValueParameter(item) : item;
+            int operand = ambiguous ? Names.ParenthesizedValueParameter(item) : item;
             if (operand < 0) return false;
             if (path < 0) path = operand;
             else mode = operand;
         }
         return path >= 0;
-    }
-
-    private int StreamValueParameter(int parameter)
-    {
-        // A bare value name in parentheses can be parsed as a parameter type.
-        int type = Field(parameter, "type");
-        if (Kind(parameter) != "parameter_declaration" || Kind(type) != "type_identifier" ||
-            Field(parameter, "declarator") >= 0 || tree[type].Start != tree[parameter].Start ||
-            tree[type].End != tree[parameter].End) return -1;
-        int binding = Names.BindingDeclaration(type, Text(type));
-        return Kind(binding) is ("declaration" or "init_declarator" or "parameter_declaration" or "optional_parameter_declaration")
-            ? type : -1;
     }
 
     private bool MovesFileStream(int operand)
@@ -71,11 +59,24 @@ internal sealed partial class NativeDocument
         }
         if (Kind(operand) is not ("identifier" or "type_identifier")) return false;
         int binding = Names.BindingDeclaration(operand, Text(operand));
-        int declaration = Kind(binding) == "init_declarator" ? Parent(binding) : binding;
+        int declaration = Kind(binding) is "init_declarator" or "function_declarator" ? Parent(binding) : binding;
         return Names.StandardFileStream(Field(declaration, "type")) != null;
     }
 
-    private void ObserveCppFileStream(int site, int type, string stream, int path, int mode)
+    private bool CollectCppStreamOpen(Call call)
+    {
+        if (call.Args.Length is < 1 or > 2 || !Member(call, out int receiver, out string name) || name != "open" ||
+            CppStreamBinding(receiver) is not (>= 0 and var binding) || !WellFormed(binding) || !Covers(binding, call.Node) ||
+            Names.StandardFileStream(CppStreamType(binding)) is not {} stream || Names.Macro(name, call.Callee)) return false;
+        ObserveCppFileStream(call.Node, call.Callee, stream, call.Arg(0), call.Arg(1), receiver);
+        return true;
+    }
+
+    private int CppStreamBinding(int receiver) => Kind(receiver) == "identifier" ? Names.StreamBindingDeclaration(receiver, Text(receiver)) : -1;
+
+    private int CppStreamType(int binding) => Field(Kind(binding) is "init_declarator" or "function_declarator" ? Parent(binding) : binding, "type");
+
+    private void ObserveCppFileStream(int site, int callee, string stream, int path, int mode, int receiver = -1)
     {
         bool? write = stream == "ofstream" ? true : mode < 0 ? stream == "fstream" : StreamWriteMode(mode);
         string label = write switch { true => "write", false => "read", null => "unresolved" };
@@ -88,6 +89,7 @@ internal sealed partial class NativeDocument
             captures.Add("mode", Match(mode));
             facts.Add("mode", Literals.Evaluate(mode));
         }
+        if (receiver >= 0) captures.Add("stream", Match(receiver));
 
         var modeFact = new OperandFact("filesystem_mode", "local_operand_origin", Locate(site),
             mode < 0 ? "default:" + label : label + ":" + captures["mode"].Text,
@@ -95,7 +97,7 @@ internal sealed partial class NativeDocument
         string[] tags = ["filesystem", "path", "sdk-owned-open", "filesystem-mode:" + label];
         if (recovered) tags = [.. tags, "parse-recovery:locally-complete"];
         var item = Make(site, rule, "sink", capability, TraversalCwe, tags, "mehscan filesystem-api-modes 1",
-            captures, facts, version: 3, callee: type, canonical: "std::" + stream);
+            captures, facts, version: 3, callee: callee, canonical: receiver < 0 ? "std::" + stream : "std::" + stream + "::open");
         Record(item with { OperandFacts = [modeFact] });
     }
 

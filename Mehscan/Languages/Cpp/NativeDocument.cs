@@ -77,14 +77,15 @@ internal sealed partial class NativeDocument(SourceFile file, SourceText source,
     {
         foreach (var hit in Scanner.Matches(tree, source, rules, true, null)) CollectCatalog(hit);
         IndexEvidence();
+        if (tree.Language == Language.Cpp) CollectCppFileStreams();
         CollectCallRelationships();
+        CollectNativeStreamInputs();
         LinkLocalInputs();
         CollectArithmetic();
         CollectCopyRelationships(project);
         CollectInvalidationContracts(project);
         if (tree.Language == Language.Cpp)
         {
-            CollectCppFileStreams();
             CollectCppOwnership();
             CollectContainerReviews();
         }
@@ -217,7 +218,7 @@ internal sealed partial class NativeDocument(SourceFile file, SourceText source,
 
     private CallEvidence Observe(int node, string rule, string kind, string capability, string[] cwes, string[] tags, string engine,
         (string Role, int Node)[] operands, string[]? related = null, string confidence = "high", string? identity = null,
-        int locationNode = -1, Availability? availability = null, OperandFact[]? operandFacts = null)
+        int locationNode = -1, Availability? availability = null, OperandFact[]? operandFacts = null, string? canonical = null)
     {
         var captures = new Dictionary<string, SourceMatch>(operands.Length, StringComparer.Ordinal);
         var facts = new Dictionary<string, LiteralFact>(operands.Length, StringComparer.Ordinal);
@@ -229,7 +230,7 @@ internal sealed partial class NativeDocument(SourceFile file, SourceText source,
         }
         if (recovered) tags = [..tags, "parse-recovery:locally-complete"];
         var item = Make(node, rule, kind, capability, cwes, tags, engine, captures, facts, confidence,
-            callee: Field(node, "function"), related: related);
+            callee: Field(node, "function"), canonical: canonical, related: related);
         if (identity != null) item = item with { Id = EvidenceId.For(file.Relative, identity, tree[node].Start, tree[node].End) };
         if (locationNode >= 0) item = item with { Location = Locate(locationNode) };
         if (availability != null) item = item with { Availability = availability };

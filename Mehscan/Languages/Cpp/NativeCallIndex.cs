@@ -10,13 +10,19 @@ internal sealed class NativeCallIndex
     private sealed record Binding(int Node, int Start, string? Target, bool Namespace, bool Local);
     private readonly SyntaxTree tree;
     private readonly Dictionary<(int Scope, string Name), List<Binding>> bindings = [];
+    private Dictionary<(int Scope, string Name), List<Binding>>? unnamedNamespaceBindings;
     private readonly HashSet<string> definitions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> macros = new(StringComparer.Ordinal);
     private readonly Dictionary<int, Dictionary<string, int>> imports = [];
     private readonly HashSet<string> aliases = new(StringComparer.Ordinal);
+    private readonly bool hasFileStreams;
 
     private bool indexed;
-    public NativeCallIndex(SyntaxTree tree) => this.tree = tree;
+    public NativeCallIndex(SyntaxTree tree)
+    {
+        this.tree = tree;
+        hasFileStreams = tree.Language == Language.Cpp && tree.Source.IndexOf("fstream"u8) >= 0;
+    }
 
     public int Field(int node, string name) => tree.Field(node, name);
 
@@ -92,6 +98,11 @@ internal sealed class NativeCallIndex
                     if (declared == null) continue;
                     if (Kind(n) == "declaration" && FunctionName(child) is not null)
                     {
+                        if (hasFileStreams && StreamObjectDeclarator(n, child))
+                        {
+                            Add(child, declared, null);
+                            continue;
+                        }
                         var owner = NamespacePath(n);
                         if (owner.Length > 0 && owner != "std") definitions.Add(owner + "::" + declared);
                     }
@@ -249,8 +260,15 @@ internal sealed class NativeCallIndex
             definitions.Add(Qualify(NamespacePath(node), name));
         if (target != null && !isNamespace) aliases.Add(name);
         if (!bindings.TryGetValue((scope, name), out var items)) bindings[(scope, name)] = items = [];
-        items.Add(new(node, kind == "field_declaration_list" ? tree[scope].Start : tree[node].Start, target, isNamespace,
-            kind is not ("namespace_definition" or "translation_unit" or "field_declaration_list")));
+        var binding = new Binding(node, kind == "field_declaration_list" ? tree[scope].Start : tree[node].Start, target, isNamespace,
+            kind is not ("namespace_definition" or "translation_unit" or "field_declaration_list"));
+        items.Add(binding);
+        if (hasFileStreams && kind == "namespace_definition" && Field(scope, "name") < 0 && BindingScope(scope, false) is >= 0 and var parent)
+        {
+            var imports = unnamedNamespaceBindings ??= [];
+            if (!imports.TryGetValue((parent, name), out var imported)) imports[(parent, name)] = imported = [];
+            imported.Add(binding);
+        }
     }
 
     // C++ also introduces names outside ordinary declaration nodes.
@@ -314,6 +332,30 @@ internal sealed class NativeCallIndex
     {
         EnsureIndexed();
         return Lookup(node, name)?.Node ?? -1;
+    }
+
+    internal int StreamBindingDeclaration(int node, string name)
+    {
+        EnsureIndexed();
+        if (unnamedNamespaceBindings == null) return Lookup(node, name)?.Node ?? -1;
+        int position = tree[node].Start;
+        foreach (int scope in Ancestors(node))
+        {
+            var binding = InScope(scope, name, position);
+            Binding? imported = null;
+            if (unnamedNamespaceBindings.TryGetValue((scope, name), out var candidates))
+            {
+                foreach (var candidate in candidates)
+                {
+                    if (candidate.Start > position) break;
+                    if (imported != null) return -1;
+                    imported = candidate;
+                }
+            }
+            if (binding != null || imported != null)
+                return binding != null && imported != null ? -1 : (binding ?? imported)!.Node;
+        }
+        return -1;
     }
 
     internal string? ImportedType(int node, string name)
@@ -418,34 +460,75 @@ internal sealed class NativeCallIndex
         return split > 0 && head[(split + 2)..] == name && Lookup(node, head[..split]) is { Namespace: true, Target: "std" or "::std" };
     }
 
-    internal string? StandardFileStream(int node) => node < 0 ? null : StandardFileStream(node, Compact(node), 0);
+    internal string? StandardFileStream(int node) => StandardStreamType(node) is ("ifstream" or "ofstream" or "fstream") and var stream ? stream : null;
 
-    private string? StandardFileStream(int node, string spelling, int depth)
+    internal string? StandardStreamType(int node) => node < 0 ? null : StandardStreamType(node, Compact(node), 0);
+
+    private string? StandardStreamType(int node, string spelling, int depth)
     {
         if (depth >= 6) return null;
         int split = spelling.LastIndexOf("::", StringComparison.Ordinal);
         if (split >= 0)
         {
             string name = spelling[(split + 2)..];
-            return name is ("ifstream" or "ofstream" or "fstream") &&
+            return name is ("ifstream" or "ofstream" or "fstream" or "istream" or "iostream" or "string") &&
                 StandardQualifiedName(node, spelling[..split], name) ? name : null;
         }
 
         if (!Identifier(spelling) || Macro(spelling, node) || Lookup(node, spelling) is not { Namespace: false } binding) return null;
         return Kind(binding.Node) switch
         {
-            "using_declaration" when binding.Target is {} target => StandardFileStream(binding.Node, target, depth + 1),
-            "alias_declaration" => StandardFileStreamAlias(binding.Node, depth),
+            "using_declaration" when binding.Target is {} target => StandardStreamType(binding.Node, target, depth + 1),
+            "alias_declaration" => StandardStreamAlias(binding.Node, depth),
             "type_definition" when Kind(Field(binding.Node, "declarator")) == "type_identifier" =>
-                StandardFileStreamAlias(binding.Node, depth),
+                StandardStreamAlias(binding.Node, depth),
             _ => null
         };
     }
 
-    private string? StandardFileStreamAlias(int binding, int depth)
+    private string? StandardStreamAlias(int binding, int depth)
     {
         int type = Field(binding, "type");
-        return type < 0 ? null : StandardFileStream(type, Compact(type), depth + 1);
+        return type < 0 ? null : StandardStreamType(type, Compact(type), depth + 1);
+    }
+
+    internal int ParenthesizedValueParameter(int parameter)
+    {
+        int type = Field(parameter, "type");
+        if (Kind(parameter) != "parameter_declaration" || type < 0 || Kind(type) != "type_identifier" ||
+            Field(parameter, "declarator") >= 0 || tree[type].Start != tree[parameter].Start || tree[type].End != tree[parameter].End) return -1;
+        int binding = BindingDeclaration(type, Text(type));
+        return binding >= 0 && Kind(binding) is ("declaration" or "init_declarator" or "parameter_declaration" or "optional_parameter_declaration")
+            ? type : -1;
+    }
+
+    private bool StreamObjectDeclarator(int declaration, int declarator)
+    {
+        // The grammar can read a parenthesized value as a parameter type.
+        if (Kind(declarator) != "function_declarator" || Field(declarator, "declarator") is not (>= 0 and var name) ||
+            Kind(name) != "identifier") return false;
+        int args = Field(declarator, "parameters");
+        if (args < 0 || tree[args].End != tree[declarator].End) return false;
+        int count = 0;
+        foreach (int parameter in Children(args))
+        {
+            if (!tree[parameter].Named || tree[parameter].Extra) continue;
+            if (++count > 2 || ParenthesizedValueParameter(parameter) < 0) return false;
+        }
+        return count > 0 && StandardFileStream(Field(declaration, "type")) != null;
+    }
+
+    internal bool StandardApi(int node, string name)
+    {
+        if (node < 0 || Macro(name, node)) return false;
+        string spelling = Compact(node);
+        if (spelling == name && Lookup(node, name) is { Namespace: false, Target: {} target } binding && Kind(binding.Node) == "using_declaration")
+        {
+            spelling = target;
+            node = binding.Node;
+        }
+        int split = spelling.LastIndexOf("::", StringComparison.Ordinal);
+        return split > 0 && spelling.AsSpan(split + 2).SequenceEqual(name) && StandardQualifiedName(node, spelling[..split], name);
     }
 
     internal bool StandardQualifiedName(int node, string qualifier, string name) =>

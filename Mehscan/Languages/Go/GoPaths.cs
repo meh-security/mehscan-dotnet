@@ -10,9 +10,15 @@ internal sealed partial class GoDocument
     private ILookup<int, Observation>? sources;
     private ILookup<int, Observation>? controls;
 
+    private void IndexPathOrigins()
+    {
+        sources ??= observations.Values.Where(o => o.Item.Kind == "source").ToLookup(o => o.Node);
+        controls ??= observations.Values.Where(o => o.Item.Kind is "sanitizer" or "validation").ToLookup(o => o.Node);
+    }
+
     private void CollectPaths()
     {
-        sources = observations.Values.Where(o => o.Item.Kind == "source").ToLookup(o => o.Node);
+        sources ??= observations.Values.Where(o => o.Item.Kind == "source").ToLookup(o => o.Node);
         if (sources.Count == 0) return;
         controls = observations.Values.Where(o => o.Item.Kind is "sanitizer" or "validation").ToLookup(o => o.Node);
         var emitted = new HashSet<string>(StringComparer.Ordinal);
@@ -26,11 +32,11 @@ internal sealed partial class GoDocument
                 if (!relation.Sources.Contains(origin.Source.Capability)) continue;
                 var protection = origin.Protection?.Capability == relation.Protection ? origin.Protection : null;
                 if (protection == null && role == "parameter")
-                    protection = controls[sink.Node].FirstOrDefault(c => c.Item.Capability == "sql_parameterization")?.Item;
+                    protection = controls![sink.Node].FirstOrDefault(c => c.Item.Capability == "sql_parameterization")?.Item;
                 if (role == "parameter" && protection == null) continue;
                 if (protection?.Capability == "html_encoding" && !HtmlTextBoundary(sink)) protection = null;
                 if (protection == null && role == "argument")
-                    protection = controls[OriginValue(Site(sink.Node).Receiver)].FirstOrDefault(c => c.Item.Capability == "process_argument_separation")?.Item;
+                    protection = controls![OriginValue(Site(sink.Node).Receiver)].FirstOrDefault(c => c.Item.Capability == "process_argument_separation")?.Item;
                 protection ??= Guard(sink, value, relation.Protection);
                 var path = Link(origin, sink.Item, relation.Cwes, protection);
                 if (emitted.Add(path.Id)) Paths.Add(path);
@@ -151,7 +157,7 @@ internal sealed partial class GoDocument
         return Stable(binding, Math.Max(a, b));
     }
 
-    private static DirectPath Link(Origin origin, GoEvidence sink, string[] cwes, GoEvidence? protection)
+    private static DirectPath Link(Origin origin, GoEvidence sink, string[] cwes, GoEvidence? protection, bool fieldConstructor = false)
     {
         var input = origin.Source;
         string state = protection != null ? "Protected" : origin.Steps.Length == 0 ? "Direct" : "Propagated";
@@ -163,6 +169,7 @@ internal sealed partial class GoDocument
             key.Append(CultureInfo.InvariantCulture, $"\0{char.ToUpperInvariant(step.Kind[0])}{step.Kind[1..]}\0{step.Location.Start.ByteOffset}\0{step.Location.End.ByteOffset}");
         return new(EvidenceId.Hash("path-", key.ToString()), input.Id, sink.Id, sink.Capability, cwes,
             state.ToLowerInvariant(), [.. steps], input.Confidence == "high" ? null : ["source_observation_not_high_confidence"],
-            new("mehscan bounded-local-flow 1", FlowDepth), protection == null ? null : [protection.Id]);
+            fieldConstructor ? new("mehscan go-field-constructor-flow 1", FieldTraceDepth) : new("mehscan bounded-local-flow 1", FlowDepth),
+            protection == null ? null : [protection.Id]);
     }
 }

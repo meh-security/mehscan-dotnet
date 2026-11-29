@@ -143,16 +143,19 @@ internal sealed partial class GoDocument
         string? receiver = Type(call.Receiver);
         if (call.Method == "Do" && receiver == "net/http.Client" && call.Arg(0) >= 0)
             Catalog(call.Node, "go-outbound-http", Operands(("request", call.Arg(0))));
-        if (call.Method == "Decode" && receiver == "encoding/gob.Decoder" && call.Arg(0) >= 0)
+        if (call.Method == "Decode" && call.Arg(0) >= 0)
         {
-            int origin = Kind(call.Receiver) == "identifier" ? Initializer(call.Receiver) : call.Receiver;
+            int origin = OriginValue(call.Receiver);
             var decoder = Site(origin);
-            if (decoder.Canonical == "encoding/gob.NewDecoder" && decoder.Arg(0) >= 0)
-                Catalog(call.Node, "go-gob-deserialization", Operands(("payload", decoder.Arg(0)), ("type", call.Arg(0))),
-                    tags: [.. definitions["go-gob-deserialization"].Tags, "loader-capability:structured-data", "deserialization-input:bytes-or-text", "deserialization-type-policy:explicit"]);
+            if (receiver == "encoding/gob.Decoder" && decoder.Canonical == "encoding/gob.NewDecoder" && decoder.Arg(0) >= 0)
+                Catalog(call.Node, "go-gob-deserialization", Operands(("payload", decoder.Arg(0)), ("type", call.Arg(0))), tags: GobTags);
+            else DeferFieldConsumer(call, origin);
         }
         if (call.Method == "Enforce" && Family(receiver, "github.com/casbin/casbin") && call.Arg(2) >= 0)
             Catalog(call.Node, "go-casbin-authorization", Operands(("subject", call.Arg(0)), ("resource", call.Arg(1)), ("action", call.Arg(2))));
         CollectHttpPolicy(call, receiver);
     }
+
+    private string[] GobTags => [.. definitions["go-gob-deserialization"].Tags, "loader-capability:structured-data",
+        "deserialization-input:bytes-or-text", "deserialization-type-policy:explicit"];
 }

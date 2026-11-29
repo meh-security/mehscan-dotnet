@@ -49,7 +49,7 @@ internal static class GoScanner
             using var time = context.Profile?.Measure("analysis");
             doc.Collect(catalog.Patterns, catalog.Definitions, project);
         });
-        using (context.Profile?.Measure("go_project_context")) project.LinkCalls(parsed);
+        using (context.Profile?.Measure("go_project_context")) project.LinkCalls(parsed, IsReported);
         Parallel.For(0, documents.Length, context.Workers, i =>
         {
             if (documents[i] is not {} doc || selected != null && !selected.Contains(doc.Path) ||
@@ -60,5 +60,9 @@ internal static class GoScanner
         });
         var rules = catalog.Definitions.Keys.Concat(parsed.SelectMany(d => d.Rules)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         return new(selected == null ? reports : reports.Where(r => selected.Contains(r.Coverage.Path)).ToArray(), rules);
+
+        bool IsReported(Location location) => (selected == null || selected.Contains(location.Path)) &&
+            (context.Changes == null || context.Changes.TryGetValue(location.Path, out var file) &&
+                (file.ChangedLines is not { Length: > 0 } lines || Scanner.Overlaps(lines, location)));
     }
 }

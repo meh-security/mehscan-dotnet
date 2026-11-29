@@ -12,6 +12,12 @@ internal sealed class GoProject
     private readonly HashSet<(PackageKey Package, string Name)> declared;
     private readonly ILookup<(PackageKey Package, string Name), string> globals;
     private readonly Dictionary<(PackageKey Package, string Owner), IReadOnlyDictionary<string, string>?> types = [];
+    private readonly HashSet<(PackageKey Package, string Owner, string Member)> changedFields = [];
+    private readonly HashSet<string> unknownFieldWrites = new(StringComparer.Ordinal);
+    private ILookup<string, (GoDocument Document, int Call)>? callsByName;
+    private readonly Dictionary<string, ILookup<Function, (GoDocument Document, int Call)>> fieldCallers = new(StringComparer.Ordinal);
+    internal bool UsesExec { get; }
+    internal bool UsesGob { get; }
 
     internal GoProject(GoDocument[] documents)
     {
@@ -28,10 +34,14 @@ internal sealed class GoProject
         globals = documents.SelectMany(doc => doc.PackageTypes().Select(value => (Key: (Package(doc), value.Name), value.Type)))
             .ToLookup(x => x.Key, x => x.Type);
         foreach (var doc in documents)
-        foreach (var (owner, fields) in doc.PackageFields())
         {
-            var key = (Package(doc), owner);
-            if (!types.TryAdd(key, fields)) types[key] = null;
+            UsesExec |= doc.Imports("os/exec");
+            UsesGob |= doc.Imports("encoding/gob");
+            foreach (var (owner, fields) in doc.PackageFields())
+            {
+                var key = (Package(doc), owner);
+                if (!types.TryAdd(key, fields)) types[key] = null;
+            }
         }
     }
 
@@ -106,10 +116,50 @@ internal sealed class GoProject
         return type != null && package != caller && types.ContainsKey((package, type)) ? module + "." + type : type;
     }
 
-    internal void LinkCalls(GoDocument[] documents)
+    internal void LinkCalls(GoDocument[] documents, Func<Location, bool> isReported)
     {
         var summaries = documents.SelectMany(doc => doc.Summarize()).ToLookup(summary => (summary.Document, summary.Function));
         foreach (var doc in documents) doc.LinkCalls(this, summaries);
+
+        if (!documents.Any(doc => doc.HasFieldConsumers)) return;
+        foreach (var doc in documents)
+        foreach (var (owner, member) in doc.FieldWrites())
+        {
+            if (FieldOwner(doc, owner) is {} key) changedFields.Add((key.Package, key.Owner, member));
+            else if (owner == null && member.Length > 0) unknownFieldWrites.Add(member);
+        }
+
+        foreach (var doc in documents) doc.LinkFieldConsumers(this, documents, isReported);
+    }
+
+    private (PackageKey Package, string Owner)? FieldOwner(GoDocument doc, string? owner)
+    {
+        if (owner == null) return null;
+        int separator = owner.LastIndexOf('.');
+        if (separator < 0) return (Package(doc), owner);
+        return importPaths.TryGetValue(owner[..separator], out var package) ? (package, owner[(separator + 1)..]) : null;
+    }
+
+    internal bool StableField(GoDocument access, GoDocument doc, string owner, string member) =>
+        FieldOwner(doc, owner) is {} key && types.GetValueOrDefault(key)?.ContainsKey(member) == true &&
+        (key.Package == Package(access) || member.Length > 0 && Rune.IsUpper(Rune.GetRuneAt(member, 0))) &&
+        !unknownFieldWrites.Contains(member) && !changedFields.Contains((key.Package, key.Owner, member)) &&
+        !changedFields.Contains((key.Package, key.Owner, ""));
+
+    internal (GoDocument Document, int Call)? UniqueFieldCaller(GoDocument[] documents, Function target)
+    {
+        string name = target.Document.FunctionName(target.Node);
+        if (!fieldCallers.TryGetValue(name, out var callers))
+        {
+            callsByName ??= documents.SelectMany(d => d.NamedCalls()).ToLookup(c => c.Name, c => (c.Document, c.Call));
+            callers = callsByName[name].Select(c => (Target: c.Document.InvocationTarget(this, c.Call), Site: c))
+                .Where(c => c.Target.HasValue).ToLookup(c => c.Target.GetValueOrDefault(), c => c.Site);
+            fieldCallers.Add(name, callers);
+        }
+        using var matches = callers[target].GetEnumerator();
+        if (!matches.MoveNext()) return null;
+        var call = matches.Current;
+        return matches.MoveNext() ? null : call;
     }
 }
 

@@ -13,6 +13,7 @@ internal sealed partial class GoDocument(string path, string fullPath, SourceTex
     private readonly Dictionary<int, string?> types = [];
     private readonly Dictionary<int, Call> sites = [];
     private readonly List<int> calls = [], composites = [], methods = [];
+    private List<int>? fieldWrites;
     private readonly Dictionary<string, int> localTypes = new(StringComparer.Ordinal);
     private readonly List<int> packageTypes = [];
     internal Dictionary<string, List<int>> Functions { get; } = new(StringComparer.Ordinal);
@@ -91,8 +92,10 @@ internal sealed partial class GoDocument(string path, string fullPath, SourceTex
                         if (!localTypes.TryAdd(type, n)) localTypes[type] = -1;
                     }
                     break;
-                case "unary_expression" when Name(n, "operator") == "&" && Kind(Field(n, "operand")) == "identifier":
-                    addresses.Add(Name(n, "operand"));
+                case "unary_expression" when Name(n, "operator") == "&":
+                    int addressed = Unwrap(Field(n, "operand"));
+                    if (Kind(addressed) == "identifier") addresses.Add(Text(addressed));
+                    else if (Kind(addressed) == "selector_expression") (fieldWrites ??= []).Add(addressed);
                     break;
                 case "const_spec" or "var_spec":
                     var values = Children(Field(n, "value")).ToArray();
@@ -126,7 +129,9 @@ internal sealed partial class GoDocument(string path, string fullPath, SourceTex
         int scope = Scope(n);
         for (int i = 0; i < left.Length; i++)
         {
-            int id = left[i];
+            int id = Unwrap(left[i]);
+            if (Kind(id) == "selector_expression" || Kind(id) == "unary_expression" && Name(id, "operator") == "*")
+                (fieldWrites ??= []).Add(id);
             if (Kind(id) != "identifier") continue;
             string name = Text(id);
             if (name == "_") continue;

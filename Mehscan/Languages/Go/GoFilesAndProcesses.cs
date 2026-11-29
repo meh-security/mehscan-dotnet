@@ -62,35 +62,47 @@ internal sealed partial class GoDocument
             if (call.Arg(2) < 0) return;
             var symbol = definitions[rule].Symbols.First(s => s.Canonical == call.Canonical);
             var operands = symbol.Captures.ToDictionary(p => p.Key, p => call.Arg(p.Value));
-            Catalog(call.Node, rule, operands, Symbol(call, rule), tags: ProcessTags(rule, false, call.Arg(0)));
+            Catalog(call.Node, rule, operands, Symbol(call, rule), tags: ProcessTags(rule, false, String(call.Arg(0)) != null));
             return;
         }
         if (call.Method is not ("Run" or "Start" or "Output" or "CombinedOutput") || call.Receiver < 0) return;
         int builder = OriginValue(call.Receiver);
         var constructor = Site(builder);
-        if (constructor.Canonical is not ("os/exec.Command" or "os/exec.CommandContext")) return;
-        bool context = constructor.Method == "CommandContext";
-        int command = constructor.Arg(context ? 1 : 0);
-        int firstArg = context ? 2 : 1;
+        if (!ProcessConstructor(constructor))
+        {
+            DeferFieldConsumer(call, builder);
+            return;
+        }
+        int slot = constructor.Method == "CommandContext" ? 1 : 0;
+        int command = constructor.Arg(slot);
+        int firstArg = slot + 1;
         if (command < 0) return;
-        var operandsBuilder = Operands(("command", command), ("context", context ? constructor.Arg(0) : -1), ("arguments", constructor.Arg(firstArg)));
+        var operandsBuilder = ProcessOperands(constructor, slot);
         Catalog(builder, rule, operandsBuilder, Symbol(constructor, rule), "resource", tags: [.. definitions[rule].Tags, "process-context:consumed-builder"]);
         var operandsSink = new Dictionary<string, int>(operandsBuilder, StringComparer.Ordinal);
         for (int i = firstArg; i < constructor.Args.Length; i++) operandsSink.Add("process_argument_" + (i - firstArg), constructor.Args[i]);
-        bool shell = String(command) is "sh" or "bash" or "dash" or "/bin/sh" or "/bin/bash" or "cmd" or "cmd.exe" or "powershell" or "pwsh";
-        Catalog(call.Node, rule, operandsSink, Symbol(constructor, rule), tags: ProcessTags(rule, shell, command));
+        string? executable = String(command);
+        bool shell = Shell(executable);
+        Catalog(call.Node, rule, operandsSink, Symbol(constructor, rule), tags: ProcessTags(rule, shell, executable != null));
         if (observations.TryGetValue((rule, call.Node), out var sink) && observations.TryGetValue((rule, builder), out var resource))
         {
             observations[(rule, call.Node)] = sink with { Item = sink.Item with { RelatedEvidence = [resource.Item.Id] } };
             observations[(rule, builder)] = resource with { Item = resource.Item with { RelatedEvidence = [.. resource.Item.RelatedEvidence ?? [], sink.Item.Id] } };
         }
-        if (!shell && String(command) != null && constructor.Arg(firstArg) >= 0)
+        if (!shell && executable != null && constructor.Arg(firstArg) >= 0)
             Catalog(builder, "go-process-argument-separation", Operands(("command", command), ("argument", constructor.Arg(firstArg))));
     }
 
-    private string[] ProcessTags(string rule, bool shell, int command) =>
+    private static bool ProcessConstructor(Call call) => call.Canonical is "os/exec.Command" or "os/exec.CommandContext";
+
+    private static bool Shell(string? name) => name is "sh" or "bash" or "dash" or "/bin/sh" or "/bin/bash" or "cmd" or "cmd.exe" or "powershell" or "pwsh";
+
+    private static Dictionary<string, int> ProcessOperands(Call constructor, int command) =>
+        Operands(("command", constructor.Arg(command)), ("context", command > 0 ? constructor.Arg(0) : -1), ("arguments", constructor.Arg(command + 1)));
+
+    private string[] ProcessTags(string rule, bool shell, bool known) =>
         [.. definitions[rule].Tags, "process-invocation:actual-launch", shell ? "process-invocation:explicit-shell" : "process-invocation:executable-selection",
-            .. String(command) == null || shell ? new[] { "review-origin:decision-critical", "review-language:go" } : []];
+            .. !known || shell ? new[] { "review-origin:decision-critical", "review-language:go" } : []];
 
     private int OriginValue(int n)
     {

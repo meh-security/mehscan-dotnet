@@ -306,6 +306,42 @@ public sealed class NativeParityTests
         Assert.Equal("protected", path.State);
     }
 
+    [Fact]
+    public void PosixTokenizerBorrowsTheBufferAndShadowedCallsStayUnresolved()
+    {
+        using var source = new TestRepository();
+        source.Write("options.c", """
+            char *strdup(const char *);
+            char *strtok_r(char *, const char *, char **);
+            void free(void *);
+            int parse_options(const char *input, int cancel) {
+                char *buffer = strdup(input);
+                if (buffer == 0) return -1;
+                char *cursor;
+                for (char *option = strtok_r(buffer, ":", &cursor); option;
+                     option = strtok_r(0, ":", &cursor)) {
+                    if (cancel) return -2;
+                }
+                free(buffer);
+                return 0;
+            }
+            int parse_custom(const char *input, int cancel,
+                             char *(*strtok_r)(char *, const char *, char **)) {
+                char *buffer = strdup(input);
+                if (buffer == 0) return -1;
+                char *cursor;
+                strtok_r(buffer, ":", &cursor);
+                if (cancel) return -2;
+                free(buffer);
+                return 0;
+            }
+            """);
+
+        var states = States(source.Evidence(), "local_heap_deallocation");
+        Assert.Equal("unknown", Assert.Single(states).Value);
+        Assert.Contains("parse_options", states.Keys);
+    }
+
     private static Dictionary<string, string> States(EvidenceReport report, string capability)
     {
         var named = report.Evidence.OfType<CallEvidence>().ToDictionary(item => item.Id);

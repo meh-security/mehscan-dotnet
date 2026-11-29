@@ -76,6 +76,7 @@ internal sealed partial class NativeDocument
                         !OppositeBranches(c.Node, exit) && c.Name.TrimStart(':') != "free" &&
                         c.Args.Any(a => SameLocal(a, binding.Local))))
                 {
+                    if (BorrowsTokenizerBuffer(c, binding.Local)) continue;
                     if (AssignedLocal(c.Node) is {} result && !SameLocal(result.Local, binding.Local) &&
                         GuardedNullExit(exit, result.Local) && Dominates(c.Node, exit) && Covers(c.Node, exit) &&
                         Unchanged(sites, result.Local, result.Site, exit))
@@ -104,6 +105,10 @@ internal sealed partial class NativeDocument
             }
         }
     }
+
+    private bool BorrowsTokenizerBuffer(Call call, int local) =>
+        call.Args.Length == 3 && call.Name is ("strtok_r" or "::strtok_r") && SameLocal(call.Arg(0), local) &&
+        !SameLocal(call.Arg(1), local) && !SameLocal(call.Arg(2), local) && GlobalApi(call) == "strtok_r";
 
     private bool OppositeBranches(int first, int second)
     {

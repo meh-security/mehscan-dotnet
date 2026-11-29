@@ -267,6 +267,19 @@ Median wall times for five four-worker JSON scans on Linux x64, with warmed inpu
 | curl 8.14.1 | 5,668.2 ms | 1,190.1 ms | 1,491.9 ms |
 | JsonCpp 1.9.6 | 350.4 ms | 146.8 ms | 174.4 ms |
 
+### Backend source scans
+
+Memcached 1.6.39 (`62b3447380d3`) exposed two early-exit paths missing from heap ownership review. The POSIX `strtok_r` call borrows the source buffer. The scanner now keeps its ownership relationship across this call when the global API binding is visible. Memcached matched all 591 reference evidence IDs and 49 path IDs. Value and Comprehensive each found 46 sites in .NET and 47 in the reference, with 45 in common. Both scanners mark the two reference-only review sites protected. [Heap lifetime](Mehscan/Languages/Cpp/NativeOwnership.cs)
+
+nghttp2 1.67.1 (`49908f992027`) includes the nghttpx C++ reverse proxy. Parse recovery can place a namespace import outside any recognized scope. The index now skips that import and continues analyzing intact syntax. The .NET scan matched 288 of 359 native evidence IDs and 47 of 68 paths. The remaining reference evidence covers 21 protected `make_unique` ownership paths and eight unlinked C++ file-stream reads. Value and Comprehensive each included one process observation in .NET and zero reference sites. [Call index](Mehscan/Languages/Cpp/NativeCallIndex.cs)
+
+All 249 Release tests passed. Median wall times came from five four-worker JSON scans per backend on Linux x64, with warmed inputs and a fresh CLI process for each scan.
+
+| Source | Rust v0.19.0 | .NET Native AOT |
+| --- | ---: | ---: |
+| Memcached 1.6.39 | 1,927.5 ms | 381.9 ms |
+| nghttp2 1.67.1 | 3,348.7 ms | 651.0 ms |
+
 ## Shared investigation and publication
 
 Publication interoperability was checked against v0.19.0 on Linux x64 with a local Turso 0.8.4 server. Each CLI pushed reviews staged by the other. A refresh preserved offline changes while incorporating another writer’s publication. Checkpointed replicas retained their pending changes across later pulls. A dropped commit acknowledgement was reconciled against seven complete upstream publications, and a retry advanced the local watermark and cleared the pending count. The C# CLI also recovered an interrupted replica file replacement before reopening it to the reference CLI.

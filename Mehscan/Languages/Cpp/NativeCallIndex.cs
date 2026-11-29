@@ -139,7 +139,8 @@ internal sealed class NativeCallIndex
             if (sep >= 5 && Identifier(text[(sep + 2)..^1])) Add(n, text[(sep + 2)..^1], text[5..^1]);
             return;
         }
-        int scope = Ancestors(n).First(i => Kind(i) is "compound_statement" or "namespace_definition" or "translation_unit");
+        int scope = Ancestors(n).FirstOrDefault(i => Kind(i) is "compound_statement" or "namespace_definition" or "translation_unit", -1);
+        if (scope < 0) return;
         string target = text["usingnamespace".Length..^1];
         for (int depth = 0; depth < 4 && Lookup(n, target) is { Namespace: true, Target: {} next } && next != target; depth++)
             target = next;

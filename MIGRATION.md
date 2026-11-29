@@ -119,6 +119,16 @@ On the Go source from Gogs v0.13.4 at `d958a47`, Release Native AOT increased SQ
 
 Go-only fresh-process medians on Gogs were 287.3 ms before the change, 334.6 ms after it, and 1449.2 ms for Rust over 11 rounds with four workers, rotating engine order, and a warm file cache.
 
+### Go catalog parity audit
+
+All 51 rule and relation YAML files at `586f3bb` have the same paths and Git blob IDs as the Rust v0.19.0 source pin `da94021`. The Go catalog has 34 rule IDs and 114 pattern alternatives. Eight IDs use the declarative evidence path with receiver or API checks. The other 26 are referenced by procedural Go collection code. The raw `matches` scan runs catalog patterns independently of evidence admission. [Reference catalog](https://github.com/meh-security/mehscan/tree/da94021/rules) · [Port rule dispatch](Mehscan/Languages/Go/GoRules.cs)
+
+Of 255 Go fixture observations from Rust, 235 match by rule, kind and byte range. Eighteen of the 20 unmatched observations come from procedural rules. The other two have identical YAML in both builds. The SQL parameterization fixture passes a bound argument with unresolved query text, so the port retains the query observation without granting a fixed-text proof. The Casbin fixture uses an undeclared receiver, where the port requires a bound Casbin type. Some procedural items also have port observations with different ranges. The separate path comparison matched 35 of the 46 Rust paths by endpoint ranges and state.
+
+A typed Otto probe identified an implementation gap beyond the fixture comparison. The port's catalog matcher found the `Run` call on the Otto receiver and the same spelling on a local type. Rust emitted evidence for the Otto call. The port emitted neither because its receiver check for this rule names other libraries. The existing pattern can support the correct receiver check with a lookalike test. [Otto YAML](rules/code/extended-boundaries.yml) · [Receiver gate](Mehscan/Languages/Go/GoRules.cs)
+
+On Gogs, the 113 remaining Rust-only SQL sites include 80 HTTP `Query` reads and six subprocess wrapper calls classified as SQL. Three direct calls use an unresolved XORM interface, and 24 are procedural call summaries. Trace those summaries to the callee's actual query text and bound values before using them as parity requirements. The catalog audit found no YAML-only change to apply for these differences. [Language-port checklist](docs/language-port-checklist.md#audit-reference-rule-coverage)
+
 ## Shared investigation and publication
 
 Publication interoperability was checked against v0.19.0 on Linux x64 with a local Turso 0.8.4 server. Each CLI pushed reviews staged by the other. A refresh preserved offline changes while incorporating another writer’s publication. Checkpointed replicas retained their pending changes across later pulls. A dropped commit acknowledgement was reconciled against seven complete upstream publications, and a retry advanced the local watermark and cleared the pending count. The C# CLI also recovered an interrupted replica file replacement before reopening it to the reference CLI.

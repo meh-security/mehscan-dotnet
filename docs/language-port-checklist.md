@@ -24,3 +24,11 @@ Use a pinned project revision and identical scan scope for the previous .NET bui
 Run the Release tests during development. For the final comparison, use Release Native AOT with the same worker count, output format, and cache conditions. Run fresh processes in alternating or rotated order and record median times alongside the coverage counts. [Scan benchmarks](../benchmarks/scan/README.md)
 
 In Miniflux, Go's missing cross-file receiver binding hid SQL sites even though the build scanned 322 files with zero parse failures. Indexing named struct fields recovered 123 sites previously seen only by the reference scanner. Value stayed at zero while the audit gained 112 fixed SQL proofs and Comprehensive grew from 2 to 18 reviews. [Miniflux comparison](../MIGRATION.md#go-cross-file-sql-receiver-resolution)
+
+## Audit reference rule coverage
+
+Compare the path and Git blob ID of each rule and relation YAML file against the pinned reference. For each relevant rule, find where the language pass dispatches it, resolves the receiver and captures the operands. Include procedural evidence rules from the reference source and paths that use the resulting observations.
+
+Use `scan --format matches` to isolate the port's catalog matches, then `scan --format json` to check whether the language pass emits those matches as evidence. A YAML-only change fits when the rule already runs with the correct bindings and the gap is a pattern, capture, or rule field the existing runtime consumes. A missing dispatch, rejected receiver, wrong argument mapping in code, or absent flow summary needs an implementation change. [Catalog compiler](../Mehscan/Scanning/RuleCatalog.cs) · [Go rule dispatch](../Mehscan/Languages/Go/GoRules.cs)
+
+Compare each reference-only observation by capability, source range, receiver and operand. Check for an equivalent observation at a different span and verify any fixed or bound input before changing review admission. Record whether the case is covered, a justified difference, or an open gap. Use a focused positive case and a same-name negative case before rerunning fixtures and a representative repository. [Go catalog audit](../MIGRATION.md#go-catalog-parity-audit)

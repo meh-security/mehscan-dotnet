@@ -59,7 +59,7 @@ The scanner discovers files and plans the changed-file scope once. It groups sel
 3. Use `context.Workers` for file-level parallelism. For cross-file rules, build the project index before collecting results. On an impact scan, `context.Discovered` supplies surrounding files for resolution and the input batch defines which files to report. The Ruby pass shows a small two-stage implementation. [Scan context](Mehscan/Scanning/ScanContext.cs) · [Ruby scanner](Mehscan/Languages/Ruby/RubyScanner.cs)
 4. If review packets need language-specific source context, keep the implementation under the family’s `Review/` directory and connect it through the review dispatcher. Embedded-language readers live under `Templates/`. [Review dispatch](Mehscan/Review/Context/LanguageReviewContext.cs) · [JavaScript review context](Mehscan/Languages/JavaScript/Review/JavaScriptReviewContext.cs)
 
-For each cross-file binding you add, exercise the rule with the declaration in the caller's file and in a sibling file, and include a same-name declaration from a different scope or package. Compare raw evidence, source paths, and review admission separately on a representative repository so a smaller review queue can be traced to either fixed-operand proofs or gaps in evidence.
+Use the [language-port checklist](docs/language-port-checklist.md) to verify cross-file resolution, compare scan coverage and review admission, and measure Release Native AOT performance.
 
 ## Scanning JavaScript and TypeScript
 

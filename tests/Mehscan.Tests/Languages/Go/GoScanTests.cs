@@ -129,6 +129,37 @@ public sealed class GoScanTests
         Assert.Contains(scan.SecurityPaths!, path => path.SinkEvidenceId == queries[1].Id && path.State == "direct");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ResolvesHttpFieldsWhenTheDeclarationMovesToAnotherFile(bool split)
+    {
+        using var source = new TestRepository();
+        source.Write("go.mod", "module example.test/books\n");
+        const string declaration = "import web \"net/http\"\ntype service struct { request *web.Request; client *web.Client }\n";
+        const string calls = """
+            type mock struct{}
+            func (mock) Do(string) {}
+            func (mock) FormValue(string) {}
+            func catalogue(s *service, imitation mock) {
+                s.request.FormValue("title")
+                s.request.URL.Query().Get("category")
+                s.client.Do(s.request)
+                imitation.Do("ignored")
+                imitation.FormValue("ignored")
+            }
+            """;
+        if (split) source.Write("service.go", "package books\n" + declaration);
+        source.Write("catalogue.go", "package books\n" + (split ? "" : declaration) + calls + "\n");
+
+        var evidence = source.Evidence(workers: 2).Evidence.OfType<GoEvidence>().ToArray();
+        Assert.Equal(["\"title\"", "\"category\""], evidence.Where(e => e.RuleId == "go-http-request-data")
+            .Select(e => e.Captures!["name"].Text));
+        var outbound = Assert.Single(evidence, e => e.RuleId == "go-outbound-http");
+        Assert.Equal("s.request", outbound.Captures!["request"].Text);
+        Assert.Equal("catalogue.go", outbound.Location.Path);
+    }
+
     [Fact]
     public void ResolvesNestedStructFieldsInTheirDeclaringPackage()
     {

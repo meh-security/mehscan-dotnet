@@ -5,6 +5,7 @@ namespace Mehscan;
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, WriteIndented = true)]
+[JsonSerializable(typeof(Dictionary<string, SourceConfiguration>))]
 [JsonSerializable(typeof(Query<List<SourceMatch>>))]
 [JsonSerializable(typeof(Query<SourceMatch>))]
 [JsonSerializable(typeof(MatchReport))]

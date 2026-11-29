@@ -31,7 +31,8 @@ internal static partial class ReviewBundles
                 "query_structure" => role == "query" && (Words(f,"remaining_checks").SequenceEqual([JavaDocument.FixedSqlTextProof]) ||
                     Words(f,"remaining_checks").SequenceEqual([CsharpDocument.FixedSqlTextProof]) ||
                     Words(f,"remaining_checks").SequenceEqual([JavaScriptDocument.FixedSqlTextProof]) ||
-                    Words(f,"remaining_checks").SequenceEqual([GoDocument.FixedSqlProof])),
+                    Words(f,"remaining_checks").SequenceEqual([GoDocument.FixedSqlProof]) ||
+                    Words(f,"remaining_checks").SequenceEqual([RustDocument.FixedSqlProof])),
                 "fixed_filesystem_path" or "temporary_filesystem_path" => role == "path" && !Words(f,"remaining_checks").Contains("partial_semantic_context"),
                 _ => false
             });
@@ -55,6 +56,9 @@ internal static partial class ReviewBundles
     private static bool Superseded(JsonNode e, JsonObject[] local)
     {
         string? rule = Str(e["rule_id"]);
+        if (rule == "rust-filesystem-write")
+            return local.Any(other => Str(other["rule_id"]) == "rust-archive-entry-write-review" &&
+                JsonNode.DeepEquals(other["location"], e["location"]));
         if (rule == "csharp-cookie-httponly-flag" && CaptureText(e,"http_only") == "false")
             return local.Any(other => Str(other["rule_id"]) == "csharp-session-cookie-policy-risk" && Num(other["location"]!["start"]!["line"]) <= Num(e["location"]!["start"]!["line"]) &&
                 Num(other["location"]!["end"]!["line"]) >= Num(e["location"]!["end"]!["line"]));
@@ -96,7 +100,8 @@ internal static partial class ReviewBundles
         if (cap is "filesystem_read" or "filesystem_write")
             return Words(e,"cwe_candidates").Contains("CWE-22") && KnownString(e,"path") && (e["captures"]?["filesystem_source"] == null || KnownString(e,"filesystem_source"));
         string? role = cap switch { "database_query" => "query", "dynamic_code_execution" => "code", "template_evaluation" => "template", "outbound_network_request" => "endpoint",
-            "redirect" => "location", "html_output" => "content", "format_string_output" => "format", _ => null };
+            "redirect" => "location", "html_output" => "content", "format_string_output" => "format",
+            "deserialization" when Str(e["rule_id"]) == "rust-data-deserialization" => "payload", _ => null };
         return role != null && KnownString(e,role);
     }
 
@@ -150,7 +155,10 @@ internal static partial class ReviewBundles
             var roles = new[] { "secure", "http_only", "httponly", "value" }.Where(r => e["captures"]?[r] != null).ToArray();
             if (roles.Length != 0 && roles.All(r => string.Equals(CaptureText(e,r),"true",StringComparison.OrdinalIgnoreCase) || CaptureText(e,r) == "CookieSecurePolicy.Always" || e["context"]?["literals"]?[r]?["value"]?["kind"]?.ToString() == "boolean" && (bool?)e["context"]?["literals"]?[r]?["value"]?["value"] == true)) return true;
         }
-        if (cap == "tls_configuration" && rule == "csharp-tls-certificate-validation" && string.Equals(CaptureText(e,"decision"),"false",StringComparison.OrdinalIgnoreCase)) return true;
+        if (cap == "tls_configuration" &&
+            (rule == "csharp-tls-certificate-validation" && string.Equals(CaptureText(e,"decision"),"false",StringComparison.OrdinalIgnoreCase) ||
+             rule == "rust-reqwest-tls-verification" && e["context"]?["literals"]?["verification"]?["value"]?["value"]
+                 is JsonValue flag && flag.TryGetValue<bool>(out bool disabled) && !disabled)) return true;
         string Text(bool line)
         {
             var loc = e["location"]!;

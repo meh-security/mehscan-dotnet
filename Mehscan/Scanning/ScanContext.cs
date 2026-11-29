@@ -1,8 +1,9 @@
 namespace Mehscan;
 
-internal sealed class ScanContext(List<SourceFile> discovered, ImpactScope? scope, int jobs, bool includeTests, ScanProfile? profile)
+internal sealed class ScanContext(List<SourceFile> discovered, ImpactScope? scope, int jobs, bool includeTests, ScanProfile? profile, bool includeReviewQuestions = false)
 {
     public List<SourceFile> Discovered => discovered;
+    public bool IncludeReviewQuestions => includeReviewQuestions;
     public bool IncludeTests => includeTests;
     public bool IsImpactScan => scope?.ResultPolicy == "impact_scope";
     public ScanProfile? Profile => profile;

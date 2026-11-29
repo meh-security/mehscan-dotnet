@@ -6,13 +6,13 @@ namespace Mehscan;
 
 internal static class ScanReport
 {
-    public static JsonObject Read(Repository repo, bool includeTests, int jobs, ChangeRequest? changes, ScanProfile? profile = null)
+    public static JsonObject Read(Repository repo, bool includeTests, int jobs, ChangeRequest? changes, ScanProfile? profile = null, bool includeReviewQuestions = false)
     {
         using var timer = profile?.Measure("scan");
         List<string> excluded = [];
         List<SourceFile> files;
         using (profile?.Measure("discovery")) files = repo.Discover(includeTests: includeTests, listLinks: true, ignoredSubtrees: excluded);
-        var result = Scanner.Evidence(files.Where(f => !f.IsLink).ToList(), includeTests, jobs, changes, true, profile);
+        var result = Scanner.Evidence(files.Where(f => !f.IsLink).ToList(), includeTests, jobs, changes, true, profile, includeReviewQuestions);
         using var finalization = profile?.Measure("finalization");
         JsonArray evidence, paths;
         using (profile?.Measure("report_materialization"))
@@ -23,6 +23,8 @@ internal static class ScanReport
         var diagnostics = new JsonArray();
         foreach (string message in result.Diagnostics) diagnostics.Add((JsonNode)new JsonObject { ["level"] = "warning", ["message"] = message });
         var coverage = Coverage(files, result, evidence, excluded, !Directory.Exists(repo.Root), diagnostics, profile);
+        if (result.Configurations is { Count: > 0 } configurations)
+            coverage["source_configurations"] = JsonSerializer.SerializeToNode(configurations, OutputContext.Default.DictionaryStringSourceConfiguration);
         if (result.ImpactScope is { ResultPolicy: "changed_locations" } scope)
             RetainChanged(scope, evidence, paths);
         JsonObject report = new() { ["schema_version"] = "2.1", ["root"] = ".", ["evidence"] = evidence, ["coverage"] = coverage };
@@ -102,7 +104,7 @@ internal static class ScanReport
             bool outside = included != null && !included.Contains(path);
             var entry = entries.GetValueOrDefault(path);
             string? language = file.Language?.ToString().ToLowerInvariant();
-            if (entry?.Status == "ignored") language = null;
+            if (entry?.Status == "ignored" && result.Configurations?.ContainsKey(path) != true) language = null;
             if (entry != null && (EjsScripts.Supports(path) || VueSfc.Supports(path)) && entry.Status != "ignored") language = entry.Language;
             string? reason = null, omit = null;
             string status = "ignored";

@@ -44,6 +44,31 @@ public sealed class ManagedSyntaxTests
     }
 
     [Fact]
+    public void RustPatternsCaptureRawStringsWithoutReadingNestedComments()
+    {
+        const string source = """
+            /// Example containing Unicode
+            fn publish() {
+                /* draft /* publish("ignored"); */ ignored */
+                publish(r##"café "# 🌱"##);
+                publish("final");
+                let scale = 1.25e2f32;
+            }
+            """;
+        var tree = new SyntaxTree(Language.Rust, Encoding.UTF8.GetBytes(source));
+        Assert.False(tree[0].HasError);
+        var pattern = new Pattern(Language.Rust, "publish($MESSAGE)");
+        var matcher = pattern.ForTree(tree);
+        var matched = new List<string>();
+        foreach (int _ in matcher.FindAll())
+        {
+            var capture = Assert.IsType<CaptureRange>(matcher.Capture("MESSAGE"));
+            matched.Add(Encoding.UTF8.GetString(tree.Source[capture.Start..capture.End]));
+        }
+        Assert.Equal(["r##\"café \"# 🌱\"##", "\"final\""], matched);
+    }
+
+    [Fact]
     public void FunctionFieldsAndAncestorsUseTheSameIndex()
     {
         var tree = new SyntaxTree(Language.Typescript, "function caption(name: string) { return name; }"u8.ToArray());

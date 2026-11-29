@@ -113,6 +113,7 @@ def main():
         ('Html', 'html', 'src/parser.c'),
         ('Java', 'java', 'src/parser.c'),
         ('JavaScript', 'javascript', 'src/parser.c'),
+        ('Rust', 'rust', 'src/parser.c'),
         ('TypeScript', 'typescript', 'typescript/src/parser.c'),
         ('Tsx', 'typescript', 'tsx/src/parser.c'),
     ):

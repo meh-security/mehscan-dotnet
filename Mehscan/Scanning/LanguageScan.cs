@@ -14,6 +14,7 @@ internal static class LanguageScan
         new([Language.Java], [], JavaScanner.Scan),
         new([Language.Go], [], GoScanner.Scan),
         new([Language.Csharp], [], CsharpScanner.Scan),
+        new([Language.Rust], [], RustSourceScanner.Scan),
         new([Language.Ruby], [], RubyScanner.Scan),
         new([], TemplateScanner.Extensions, TemplateScanner.Scan),
     ];
@@ -48,6 +49,7 @@ internal static class LanguageScan
         bool sourceEvidence = false;
         List<DirectPath> paths = [];
         List<string> diagnostics = [];
+        Dictionary<string, SourceConfiguration>? configurations = null;
         for (int i = 0; i < batches.Length; i++)
         {
             var pass = Passes[i];
@@ -63,12 +65,17 @@ internal static class LanguageScan
             rules.AddRange(result.Rules);
             foreach (var file in result.Files) paths.AddRange(file.Paths);
             if (result.Diagnostics != null) diagnostics.AddRange(result.Diagnostics);
+            if (result.Configurations != null)
+            {
+                configurations ??= new(StringComparer.Ordinal);
+                foreach (var (path, configuration) in result.Configurations) configurations.Add(path, configuration);
+            }
         }
 
         reports.Sort((a, b) => ChangedSnapshot.PathOrder.Compare(a.Coverage.Path, b.Coverage.Path));
         var coverage = reports.Select(f => f.Coverage).ToArray();
         context.Profile?.Count("files", coverage.Count(c => c.Status != "unreadable"));
         return new(sourceEvidence ? "mehscan.source-evidence/v1" : "mehscan.native-call-evidence/v1", ".", [.. rules],
-            coverage, reports.SelectMany(f => f.Items).ToArray(), reportScope, sourceEvidence ? paths.OrderBy(p => p.Id, StringComparer.Ordinal).ToArray() : null) { Diagnostics = [.. diagnostics] };
+            coverage, reports.SelectMany(f => f.Items).ToArray(), reportScope, sourceEvidence ? paths.OrderBy(p => p.Id, StringComparer.Ordinal).ToArray() : null) { Diagnostics = [.. diagnostics], Configurations = configurations };
     }
 }

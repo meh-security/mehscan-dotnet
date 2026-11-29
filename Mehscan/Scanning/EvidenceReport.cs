@@ -11,9 +11,12 @@ internal sealed record ResolvedSymbol(string Canonical, string Observed, string 
 internal sealed record ResourcePolicy(string State, string Basis);
 internal sealed record OperandFact(string Role, string Kind, Location Location, string Value, string[] RemainingChecks);
 internal sealed record EvidenceCoverage(string Path, string Language, string Status, int EvidenceCount, string? Detail = null);
+internal sealed record ConfigurationDependency(SourceMatch Declaration, string SourceSha256, string TargetPath);
+internal sealed record SourceConfiguration(Availability Availability, ConfigurationDependency[] Dependencies);
 internal sealed record EvidenceReport(string SchemaVersion, string Root, string[] ImplementedRules, EvidenceCoverage[] Coverage,
     EvidenceItem[] Evidence, ImpactScope? ImpactScope, DirectPath[]? SecurityPaths = null)
 {
+    [JsonIgnore] internal Dictionary<string, SourceConfiguration>? Configurations { get; init; }
     [JsonIgnore] internal string[] Diagnostics { get; init; } = [];
 }
 
@@ -22,6 +25,7 @@ internal sealed record EvidenceReport(string SchemaVersion, string Root, string[
 [JsonDerivedType(typeof(JavaScriptEvidence))]
 [JsonDerivedType(typeof(JavaEvidence))]
 [JsonDerivedType(typeof(GoEvidence))]
+[JsonDerivedType(typeof(RustEvidence))]
 [JsonDerivedType(typeof(DotnetEvidence))]
 internal abstract record EvidenceItem;
 

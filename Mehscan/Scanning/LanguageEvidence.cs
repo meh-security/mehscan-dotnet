@@ -12,4 +12,5 @@ internal sealed record FileEvidence<T>(EvidenceCoverage Coverage, List<T> Eviden
     public override IReadOnlyList<EvidenceItem> Items => Evidence;
 }
 
-internal sealed record LanguageEvidence(FileEvidence[] Files, string[] Rules, string[]? Diagnostics = null);
+internal sealed record LanguageEvidence(FileEvidence[] Files, string[] Rules, string[]? Diagnostics = null,
+    Dictionary<string, SourceConfiguration>? Configurations = null);

@@ -138,7 +138,8 @@ internal static partial class ReviewBundles
                 }
                 else open.Add("What is the effective runtime or deployed control value at the authoritative layer?");
             }
-            if (kind == "sensitive_operation" && !conditionalNoSql) open.Add("Does the observed sensitive operation establish a concrete weakness in this context?");
+            if (kind == "sensitive_operation" && !conditionalNoSql)
+                open.Add(RustBoundaryQuestion(anchor) ?? "Does the observed sensitive operation establish a concrete weakness in this context?");
             bool HasHelper(string name) => facts.Any(f => Str(f["symbol"]) == name &&
                 Str(f["role"]) is "helper_definition_context" or "captured_definition_context" or "imported_member_definition_context");
             if (Tagged(anchor, "review-invariant:authoritative-value-binding") && CaptureText(anchor, "authority_helper") is {} authority && !HasHelper(authority))

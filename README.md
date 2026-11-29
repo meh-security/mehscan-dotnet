@@ -1,6 +1,6 @@
 # Mehscan for .NET 11
 
-Mehscan’s .NET 11 CLI runs structural queries, declarative rules and evidence scans for C#, Razor, Blazor, Web Forms, Go, Java, JavaScript, JSX, TypeScript, TSX, EJS, Vue, Ruby, C and C++. Scans can target a directory, Git changes or a file list. The C# ast-grep matcher and its internal tree-sitter runtime parse C#, Go, HTML, Java, JavaScript, JSX, TypeScript and TSX directly from UTF-8. The remaining structural-query languages use native tree-sitter. [Port status and verification](MIGRATION.md)
+Mehscan’s .NET 11 CLI runs structural queries, declarative rules and evidence scans for C#, Razor, Blazor, Web Forms, Go, Rust, Java, JavaScript, JSX, TypeScript, TSX, EJS, Vue, Ruby, C and C++. Scans can target a directory, Git changes or a file list. The C# ast-grep matcher and its internal tree-sitter runtime parse C#, Go, HTML, Java, JavaScript, JSX, Rust, TypeScript and TSX directly from UTF-8. The remaining structural-query languages use native tree-sitter. [Port status and verification](MIGRATION.md)
 
 ## Build and run
 
@@ -74,6 +74,12 @@ Run `mehscan scan ./service --format json` for Java evidence and bounded source 
 ## Scanning Go
 
 Run `mehscan scan ./service --format json` for Go evidence and paths. The Go pass resolves import aliases, receiver types, struct fields, and unique helpers within a package or across scanned packages in a `go.mod` module. It also resolves supported methods promoted through embedded types. It covers HTTP and gRPC inputs, `database/sql`, pgx, sqlx, GORM, XORM, MongoDB, LDAP, process launches, filesystem operations, templates, cookies and transport policy. Fixed SQL stays in evidence and its proof is available in the review inventory audit. Traced SQL inputs enter Value and unresolved query observations enter Comprehensive. [Go verification](MIGRATION.md#go)
+
+## Scanning Rust
+
+Run `mehscan scan ./crate --format json` for Rust evidence and paths. The parser and analyzer run in C# and read `.rs` files, discovered Cargo manifests, and source module declarations. The scan recognizes Axum, Actix, Warp and Iron inputs or output boundaries, SQL and MongoDB calls, filesystem operations, process execution, and outbound HTTP. A Cargo target can supply receiver field types and helper return types from other included files. Test-only modules are excluded by default.
+
+`investigate review-inventory` also prepares source-bound Rust questions about allocation, archives, unsafe memory, parser availability and credential policy. It preserves fixed SQL proofs and groups unresolved SQL calls by their local query producer when available. Use `investigate rust-advisories` for the separate offline Cargo.lock check. [Rust port verification and limits](MIGRATION.md#rust)
 
 ## Repository investigation
 

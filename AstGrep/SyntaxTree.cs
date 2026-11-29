@@ -97,6 +97,7 @@ public sealed class SyntaxTree
             Language.Csharp => CSharpGrammar.Language,
             Language.Go => GoGrammar.Language,
             Language.Java => JavaGrammar.Language,
+            Language.Rust => RustGrammar.Language,
             Language.Javascript => JavaScriptGrammar.Language,
             Language.Typescript => TypeScriptGrammar.Language,
             Language.Tsx => TsxGrammar.Language,
@@ -153,7 +154,6 @@ public sealed class SyntaxTree
                 Language.C => tree_sitter_c(), Language.Cpp => tree_sitter_cpp(),
                 Language.Kotlin => tree_sitter_kotlin(),
                 Language.Python => tree_sitter_python(), Language.Php => tree_sitter_php(),
-                Language.Rust => tree_sitter_rust(),
                 Language.Ruby => tree_sitter_ruby(), _ => throw new ArgumentOutOfRangeException(nameof(language))
             };
             kinds = new string?[ts_language_symbol_count(Handle)];

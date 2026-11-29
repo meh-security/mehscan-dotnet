@@ -28,7 +28,7 @@ internal static partial class ReviewBundles
             if (!git) key = "mehscan-local-folder:v1:" + Digest(root);
         }
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        var scan = ScanReport.Read(repository, false, Math.Min(32, Environment.ProcessorCount), changes, timing);
+        var scan = ScanReport.Read(repository, false, Math.Min(32, Environment.ProcessorCount), changes, timing, includeReviewQuestions: true);
         scanTime = System.Diagnostics.Stopwatch.GetElapsedTime(started);
         job?.Profile?.Finish("scan");
         scan["root"] = root;
@@ -37,6 +37,8 @@ internal static partial class ReviewBundles
         var catalog = SourceCatalog(root, files.Values, key, sourceKey, out var fingerprint);
         var cache = new JsonObject { ["identity_catalog"] = catalog, ["schema_version"] = "38", ["portable_input_fingerprint"] = true,
             ["source_fingerprint"] = fingerprint, ["include_review_material"] = material, ["scan"] = scan };
+        if (HasAnalyzedRust(scan["coverage"]!["languages"]!["rust"]))
+            cache["rust_configuration_revision"] = RustSourceScanner.ReviewRevision;
         job?.Profile?.Finish("source_load");
         BuildReviewEntries(files, scan, catalog, cache, material, job);
         return FindingContract.ReadInventory(JsonSerializer.SerializeToElement(cache, OutputContext.Default.JsonObject));
@@ -123,7 +125,7 @@ internal static partial class ReviewBundles
                 bool sink = Str(anchor["kind"]) == "sink", covered = allUsed.Contains(id);
                 string path = EvidencePath(anchor);
                 bool exactQuerySite = Str(anchor["capability"]) == "database_query" &&
-                    (files[path].Language is AstGrep.Language.Java or AstGrep.Language.Go || Tagged(anchor, CsharpDocument.SqlOperandResearchTag) ||
+                    (files[path].Language is AstGrep.Language.Java or AstGrep.Language.Go or AstGrep.Language.Rust || Tagged(anchor, CsharpDocument.SqlOperandResearchTag) ||
                      Tagged(anchor, JavaScriptDocument.SdkQueryResearchTag) && Words(anchor, "cwe_candidates").SequenceEqual(["CWE-89"]));
                 bool duplicate = covered || (sink && CoveredByPath(anchor, pathSinks[path], exactQuerySite)) || Superseded(anchor, local);
                 bool suppressed = duplicate || FixedOperand(anchor) || FixedJavaScriptOperand(anchor) || (Str(anchor["rule_id"]) == "csharp-cookie-httponly-flag" && CaptureText(anchor, "http_only") == "true");
@@ -194,7 +196,7 @@ internal static partial class ReviewBundles
             entry["value_hint"] = new JsonObject { ["reason"] = "conditional_nosql_operand_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Comprehensive follow-up needs to verify the values returned by each reachable branch and how the database API interprets the predicate." };
         else if (kind == "observation" && (Tagged(anchor, JavaScriptDocument.SdkQueryResearchTag) || Tagged(anchor, JavaDocument.OperandResearchTag) ||
-                 Tagged(anchor, CsharpDocument.SqlOperandResearchTag) || Tagged(anchor, GoDocument.SqlResearchTag)))
+                 Tagged(anchor, CsharpDocument.SqlOperandResearchTag) || Tagged(anchor, GoDocument.SqlResearchTag) || Tagged(anchor, RustDocument.SqlResearchTag)))
             entry["value_hint"] = new JsonObject { ["reason"] = "sdk_query_operand_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Trace the exact query operand through its caller, helper, or branch to determine whether input can alter query structure." };
         else if (MediumImpactHint(anchor) is {} hint) entry["value_hint"] = hint;

@@ -22,14 +22,17 @@ internal static partial class ReviewBundles
         if (scan["impact_scope"] is JsonObject scope) CheckSnapshot(scope, root);
         var languages = scan["coverage"]!["languages"]!;
         Require(languages["cpp"] == null || Str(cache["cpp_effect_revision"]) == "exceptional-collection-cleanup-v3", "C++ inventory configuration changed");
-        var rust = languages["rust"];
-        bool analyzedRust = Num(rust?["scanned"]) > 0 || Num(rust?["parse_failed"]) > 0 || Num(rust?["evidence"]) > 0;
-        Require(!analyzedRust || Str(cache["rust_configuration_revision"]) == "typed-source-and-raw-memory-v22", "Source inventory configuration changed");
+        string? rustRevision = Str(cache["rust_configuration_revision"]);
+        Require(!HasAnalyzedRust(languages["rust"]) || rustRevision is "typed-source-and-raw-memory-v22" or RustSourceScanner.ReviewRevision,
+            "Source inventory configuration changed");
         Require(RepositoryFingerprint(root) == Str(cache["source_fingerprint"]), "Review inventory is stale: source files changed");
         ValidateSourceQuestions(root, cache);
         inputFingerprint = InventoryFingerprint(cache);
         return cache;
     }
+
+    private static bool HasAnalyzedRust(JsonNode? rust) =>
+        Num(rust?["scanned"]) > 0 || Num(rust?["parse_failed"]) > 0 || Num(rust?["evidence"]) > 0;
 
     private static string InventoryFingerprint(JsonObject cache)
     {

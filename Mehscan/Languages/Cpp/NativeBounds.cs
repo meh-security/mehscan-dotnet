@@ -69,7 +69,20 @@ internal sealed partial class NativeDocument
     private bool RejectGuard(int branch, int use) => Function(branch) == Function(use) && branch < use &&
         Applicable(branch) && Flow.At(branch).State == "reachable" && Flow.At(use).State == "reachable" &&
         Covers(branch, use) && Dominates(branch, use) && Inside(use, Parent(branch)) &&
-        !Inside(use, branch) && Field(branch, "alternative") < 0 && Rejects(Field(branch, "consequence"));
+        !Inside(use, branch) && Field(branch, "alternative") < 0 && RejectsBefore(Field(branch, "consequence"), use);
+
+    private bool RejectsBefore(int branch, int use)
+    {
+        while (Kind(branch) == "compound_statement") branch = Children(branch).LastOrDefault(-1);
+        if (Kind(branch) is "return_statement" or "throw_statement") return Applicable(branch);
+        if (Kind(branch) is not ("break_statement" or "continue_statement") || !Applicable(branch)) return false;
+        bool exitsSwitch = Kind(branch) == "break_statement";
+        foreach (int owner in tree.Ancestors(branch))
+            if (Kind(owner) is "for_statement" or "while_statement" or "do_statement" or "for_range_loop" ||
+                exitsSwitch && Kind(owner) == "switch_statement")
+                return Inside(use, owner);
+        return false;
+    }
 
     private Clamp? CheckClamp(Call call, FunctionSites sites, int body, Axis axis)
     {
@@ -134,6 +147,7 @@ internal sealed partial class NativeDocument
     private bool WideOne(int node) => Text(node) is "1ull" or "1ULL" or "1LLU" or "1llu";
 
     private const string RemainingEngine = "tree-sitter c-family remaining-input relationship";
+    private const string RemainingPathEngine = "mehscan c-family remaining-input relationship 1";
     private static readonly string[] RemainingCwes = ["CWE-190", "CWE-125"];
 
     private void CollectRemainingInput(int scope, FunctionSites sites)
@@ -175,9 +189,7 @@ internal sealed partial class NativeDocument
                     !RejectGuard(guard, read.Node) || !Applicable(read.Node) || !ReadsExtent(read, cursor, length) ||
                     !Unchanged(sites, cursor, guard, read.Node) || !Unchanged(sites, length, guard, read.Node)) continue;
                 bool effective = !wrapping && (SameLocal(CompareLimit(separateCursorCheck, cursor), total) ||
-                    Within(body, "if_statement").Any(b => b < guard && RejectGuard(b, guard) &&
-                        SameLocal(CompareLimit(Unwrap(Field(b, "condition")), cursor), total) &&
-                        Unchanged(sites, cursor, b, guard) && Unchanged(sites, total, b, guard)));
+                    CursorWithinTotal(sites, body, cursor, total, guard));
                 EmitRemaining(read, guard, condition, cursor, length, total, wrapping, effective);
                 break;
             }
@@ -225,7 +237,7 @@ internal sealed partial class NativeDocument
         var sink = Observe(call.Node, "c-family-remaining-input-read", "sink", "remaining_input_read", RemainingCwes,
             ["native", "remaining-input-sensitive-read", effective ? "remaining-input:validated" : "remaining-input:wrapping-check"],
             RemainingEngine, [("decoded_extent", length), ("source_cursor", cursor), ("buffer_operation", call.Node)], [source.Id, validation.Id]);
-        Relationship(source, sink, RemainingCwes, "mehscan c-family remaining-input relationship 1",
+        Relationship(source, sink, RemainingCwes, RemainingPathEngine,
             wrapping ? "offset_plus_extent_check_can_wrap_before_comparison" : "cursor_lower_bound_for_remaining_extent_unproven",
             effective ? validation : null, effective ? null : [Step("ineffective_protection", validation)], keySuffix: "\0CWE-125", depth: 1);
     }

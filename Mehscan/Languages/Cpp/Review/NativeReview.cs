@@ -54,6 +54,22 @@ internal static partial class ReviewBundles
                     "Do the guards and clamps keep both copy axes inside the destination before the write under the effective arithmetic widths?",
                 "mehscan c-family remaining-input relationship 1" =>
                     "Does the same cursor stay within the available size, and does the decoded extent fit in the remaining bytes without overflow before the read?",
+                "mehscan c-family domain-bound relationship 1" =>
+                    "Does the effective rejecting branch constrain the same input quantity to the destination's state-derived limit before the memory operation?",
+                "mehscan c-family documented-invalidation relationship 1" =>
+                    "Does the caller handle the documented invalidating status on every branch before using the same pointer again?",
+                "mehscan c-family ownership-contract relationship 1" =>
+                    "Is the ownership flag set on the exact stored allocation before an exceptional exit can leave cleanup to the gated release?",
+                "mehscan c-family callback-lifetime relationship 1" =>
+                    "Does the callback restore the original state before returning, and can the wrapper dereference callback-local storage after the callback returns?",
+                "mehscan c-family allocation-size relationship 1" =>
+                    "Does the SIZE_MAX-derived bound actually govern this allocation extent after alignment, macro expansion, and the target's integer-width conversions?",
+                "mehscan c-family exceptional-state relationship 1" =>
+                    "Can a recoverable exceptional path leave this required member absent, and does a fatal invariant check run before the indexed dereference?",
+                "mehscan bounded-drogon-request-identity 1" when V(sink, "capability") == "authentication" =>
+                    "Which filter verifies the request's token before it continues to this route?",
+                "mehscan bounded-drogon-request-identity 1" =>
+                    "Does the authenticated principal own the exact resource selected by the route, and where is the owner check enforced?",
                 "mehscan c-family serialized-blob extent relationship 1" =>
                     "Does the returned blob length match the same fixed-layout extent before allocation and copy, including all rejecting branches?",
                 "mehscan c-family loaded-memory-extent relationship 1" =>
@@ -69,15 +85,18 @@ internal static partial class ReviewBundles
         private bool NativePathFacts(List<JsonObject> facts, JsonObject sink, JsonObject[] steps)
         {
             bool limited = false;
-            if (V(sink, "rule_id") != "c-family-subtracted-copy-extent") return false;
-            foreach (var step in steps.Where(s => V(s, "kind") == "assignment"))
+            string rule = V(sink, "rule_id");
+            if (rule is not ("c-family-subtracted-copy-extent" or "c-family-post-invalidation-use")) return false;
+            foreach (var step in steps)
             {
                 if (Str(step["evidence_id"]) is not {} id || !input.Evidence.TryGetValue(id, out var evidence)) continue;
-                foreach (string key in new[] { "definition", "defined_copy" })
+                if (evidence["captures"] is not JsonObject captures) continue;
+                foreach (var (key, capture) in captures)
                 {
-                    if (evidence["captures"]?[key] is not {} capture || !input.Files.ContainsKey(EvidencePath(capture))) continue;
+                    if (capture == null || !(key is "definition" or "defined_copy" or "member_initializers" or "contract_definition" ||
+                        key.StartsWith("rejecting_definition_", StringComparison.Ordinal)) || !input.Files.ContainsKey(EvidencePath(capture))) continue;
                     facts.Add(SourceFact("captured_definition_context", GroupSymbol(sink), capture["location"]!,
-                        Start(capture), End(capture), V(sink, "id"), "mehscan source-owned native copy contract 1", ref limited, margin: 0));
+                        Start(capture), End(capture), V(sink, "id"), "mehscan source-owned native contract 1", ref limited, margin: 0));
                 }
             }
             return limited;

@@ -13,8 +13,10 @@ internal sealed partial class NativeDocument
         bool signed = MightCopy() || HasText("malloc"u8) || HasText("calloc"u8) || HasText("realloc"u8) || HasText("memset"u8) || HasText("bcopy"u8);
         bool filesystem = HasText("open"u8);
         bool serialized = MightCopy() && HasText("sizeof"u8);
+        bool domain = remaining && HasText("?"u8);
+        bool architecture = HasText("size_t"u8) && HasText("#define"u8) && HasText("alloc"u8) && HasText("&"u8);
         bool multiply = HasText("*="u8) && HasText("uint32_t"u8);
-        if (!(xml || archive || metadata || heap || curl || sql || region || remaining || signed || filesystem || serialized || multiply)) return;
+        if (!(xml || archive || metadata || heap || curl || sql || region || remaining || signed || filesystem || serialized || multiply || architecture)) return;
 
         foreach (var (scope, sites) in Scopes())
         {
@@ -26,10 +28,12 @@ internal sealed partial class NativeDocument
             if (sql) CloseSqlLiterals(sites);
             if (region) CollectDestinationRegions(scope, sites);
             if (remaining) CollectRemainingInput(scope, sites);
+            if (domain) CollectDomainLimits(scope, sites);
             if (signed) CollectSignedSizes(scope, sites);
             if (filesystem) CollectFilesystemOpens(sites);
             if (serialized) CollectSerializedExtents(scope, sites);
             if (multiply) CollectFixedWidthMultiplication(scope, sites);
+            if (architecture) CollectArchitectureExtents(sites);
         }
     }
 

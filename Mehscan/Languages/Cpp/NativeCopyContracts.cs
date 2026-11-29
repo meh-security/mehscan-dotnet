@@ -1,59 +1,12 @@
 namespace Mehscan;
 
-internal sealed record NativeCopyEffect(int Arity, int Source, int Count, SourceMatch Definition, SourceMatch Operation);
-internal sealed record NativeCopyIndex(string Path, string[] Headers, Dictionary<string, NativeCopyEffect?> Effects);
-
-internal sealed class NativeCopyProject(IEnumerable<NativeCopyIndex> indexes)
-{
-    private readonly Dictionary<string, NativeCopyIndex> documents = indexes.ToDictionary(index => index.Path,
-        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-
-    internal Dictionary<string, NativeCopyEffect?> Visible(string path)
-    {
-        var visible = new Dictionary<string, NativeCopyEffect?>(StringComparer.Ordinal);
-        if (!documents.ContainsKey(path)) return visible;
-        var pending = new Queue<string>();
-        var visited = new HashSet<string>(documents.Comparer);
-        pending.Enqueue(path);
-        while (pending.TryDequeue(out string? next))
-        {
-            if (!visited.Add(next) || !documents.TryGetValue(next, out var document)) continue;
-            foreach (var (name, effect) in document.Effects)
-                if (!visible.TryAdd(name, effect)) visible[name] = null;
-            foreach (string header in document.Headers) pending.Enqueue(header);
-        }
-        return visible;
-    }
-}
-
+internal sealed record NativeCopyEffect(int Arity, int Source, int Count, SourceMatch Definition, SourceMatch Operation,
+    SourceMatch? Initializers = null);
 internal sealed partial class NativeDocument
 {
     private const string CopyEngine = "tree-sitter c-family defined-copy subtraction relationship";
     private const string CopyPathEngine = "mehscan c-family defined-copy subtraction relationship 1";
     private static readonly string[] CopyCwes = ["CWE-191", "CWE-195", "CWE-125"];
-
-    internal NativeCopyIndex IndexCopyContracts()
-    {
-        var includes = new List<string>();
-        foreach (int include in Within(0, "preproc_include"))
-        {
-            int path = Field(include, "path");
-            if (Kind(path) != "string_literal" || !WellFormed(include) || Available(include).State != "always") continue;
-            if (Literals.Evaluate(path).Value is not StringLiteral { Value: var header } ||
-                header.Length == 0 || header.Contains('\0') || Path.IsPathRooted(header)) continue;
-            try { includes.Add(Path.GetFullPath(header, Path.GetDirectoryName(file.FullPath)!)); }
-            catch (ArgumentException) { }
-        }
-        var effects = new Dictionary<string, NativeCopyEffect?>(StringComparer.Ordinal);
-        bool candidate = MightCopy();
-        foreach (int function in Within(0, "function_definition"))
-        {
-            if (!Names.FreeFunctionName(function, out string name)) continue;
-            var effect = candidate ? SummarizeCopy(function) : null;
-            if (!effects.TryAdd(name, effect)) effects[name] = null;
-        }
-        return new(file.FullPath, [..includes], effects);
-    }
 
     private bool MightCopy() => HasText("memcpy"u8) || HasText("memmove"u8) || HasText("copy_n"u8);
 
@@ -77,7 +30,9 @@ internal sealed partial class NativeDocument
         int from = ParameterIndex(parametersInOrder, sourceOperand), count = ParameterIndex(parametersInOrder, countOperand);
         if (from < 0 || count < 0 || from == count || !ScalarInteger(countOperand, out _, out _) ||
             Kind(Field(parametersInOrder[from], "declarator")) is not ("pointer_declarator" or "array_declarator")) return null;
-        return new(parametersInOrder.Length, from, count, Match(function), Match(operation));
+        int initializers = Children(function).FirstOrDefault(n => Kind(n) == "field_initializer_list", -1);
+        if (initializers >= 0 && (Within(initializers, "assignment_expression").Any() || Within(initializers, "update_expression").Any())) return null;
+        return new(parametersInOrder.Length, from, count, Match(function), Match(operation), initializers < 0 ? null : Match(initializers));
     }
 
     private int ParameterIndex(int[] parameters, int argument)
@@ -103,10 +58,11 @@ internal sealed partial class NativeDocument
         return true;
     }
 
-    internal void CollectCopyRelationships(NativeCopyProject project)
+    internal void CollectCopyRelationships(NativeSourceProject project)
     {
         if (!HasText("-"u8)) return;
         var visible = project.Visible(file.FullPath);
+        if (tree.Language == AstGrep.Language.Cpp) CollectConstructorCopies(project);
         if (!MightCopy() && !visible.Values.Any(e => e != null)) return;
         foreach (var (function, sites) in Scopes())
         {
@@ -120,14 +76,7 @@ internal sealed partial class NativeDocument
                     from = call.Arg(effect.Source);
                     count = call.Arg(effect.Count);
                 }
-                count = Unwrap(count);
-                if (Kind(count) != "binary_expression" || !Is(Field(count, "operator"), "-"u8) ||
-                    !Unsigned(Unwrap(Field(count, "right")), out ulong amount) || amount == 0 || !Applicable(call.Node)) continue;
-                int input = Unwrap(Field(count, "left"));
-                if (!ScalarInteger(input, out int declaration, out bool volatileRead) || !Covers(declaration, call.Node)) continue;
-                bool operands = !volatileRead && call.Args.All(a => Unwrap(a) == count || PlainCopyOperand(a));
-                int guard = operands ? FindRejectingGuard(sites, body, input, declaration, call.Node, amount) : -1;
-                EmitCopy(call, from, count, input, declaration, effect, guard, operands);
+                TraceCopy(call.Node, call.Args, from, count, effect, sites, body, project);
             }
         }
     }
@@ -137,11 +86,24 @@ internal sealed partial class NativeDocument
         volatileRead = false;
         if (!IntegerType(use, out int type, out declaration)) return false;
         volatileRead = Flag(declaration, "volatile"u8);
+        return ScalarType(type, ref volatileRead);
+    }
+
+    private bool ScalarType(int type, ref bool volatileRead, int depth = 0)
+    {
+        if (type < 0 || depth >= 6) return false;
         string spelling = Text(type);
         int separator = spelling.LastIndexOf("::", StringComparison.Ordinal);
         string terminal = separator < 0 ? spelling : spelling[(separator + 2)..];
-        int localType = Names.BindingDeclaration(use, terminal);
-        if (Kind(localType) is "class_specifier" or "struct_specifier") return false;
+        int localType = Names.BindingDeclaration(type, terminal);
+        if (separator < 0 && Kind(localType) is "class_specifier" or "struct_specifier" or "enum_specifier") return false;
+        if (separator < 0 && Kind(localType) is "type_definition" or "alias_declaration")
+        {
+            if (Field(localType, "declarator") is >= 0 and var declarator &&
+                Kind(declarator) is not ("type_identifier" or "identifier")) return false;
+            volatileRead |= Flag(localType, "volatile"u8);
+            return ScalarType(Field(localType, "type"), ref volatileRead, depth + 1);
+        }
         return spelling is "int" or "unsigned" or "unsigned int" or "long" or "long int" or "unsigned long" or
             "long long" or "unsigned long long" or "short" or "unsigned short" or "ssize_t" or "ptrdiff_t" ||
             terminal is "size_t" or "int8_t" or "uint8_t" or "int16_t" or "uint16_t" or "int32_t" or "uint32_t" or "int64_t" or "uint64_t";
@@ -150,6 +112,9 @@ internal sealed partial class NativeDocument
     private bool PlainCopyOperand(int operand)
     {
         operand = Unwrap(operand);
+        if (Kind(operand) == "binary_expression" && Is(Field(operand, "operator"), "+"u8) &&
+            Kind(Unwrap(Field(operand, "left"))) == "identifier" && Unsigned(Unwrap(Field(operand, "right")), out _))
+            return PlainCopyOperand(Field(operand, "left"));
         if (Kind(operand) is "number_literal" or "string_literal" or "null") return true;
         if (Kind(operand) != "identifier") return false;
         int binding = Names.BindingDeclaration(operand, Text(operand));
@@ -158,26 +123,46 @@ internal sealed partial class NativeDocument
             ScalarInteger(operand, out _, out bool volatileRead) && !volatileRead;
     }
 
-    private void EmitCopy(Call call, int from, int count, int input, int declaration, NativeCopyEffect? effect, int guard, bool stable)
+    private void TraceCopy(int site, int[] operands, int from, int count, NativeCopyEffect? effect, FunctionSites sites, int body, NativeSourceProject project)
+    {
+        count = Unwrap(count);
+        if (Kind(count) != "binary_expression" || !Is(Field(count, "operator"), "-"u8) ||
+            !Unsigned(Unwrap(Field(count, "right")), out ulong amount) || amount == 0 || !Applicable(site)) return;
+        int input = Unwrap(Field(count, "left"));
+        if (!ScalarInteger(input, out int declaration, out bool volatileRead) || !Covers(declaration, site)) return;
+        bool stable = !volatileRead && operands.All(a => Unwrap(a) == count || PlainCopyOperand(a));
+        int guard = stable ? FindRejectingGuard(sites, body, input, declaration, site, amount) : -1;
+        SourceMatch[]? rejectionDefinitions = null;
+        if (stable && guard < 0 && tree.Language == AstGrep.Language.Cpp)
+            (guard, rejectionDefinitions) = FindCallGuard(project, sites, input, site, amount);
+        EmitCopy(site, from, count, input, declaration, effect, guard, stable, rejectionDefinitions);
+    }
+
+    private void EmitCopy(int site, int from, int count, int input, int declaration, NativeCopyEffect? effect, int guard, bool stable,
+        SourceMatch[]? rejectionDefinitions)
     {
         var origin = Observe(count, "c-family-subtracted-copy-input", "source", "integer_extent_input", CopyCwes,
             ["native", "defined-copy-subtraction"], CopyEngine, [("value", input), ("declaration", declaration)]);
-        var contract = Observe(call.Node, "c-family-defined-copy-contract", "resource", "memory_copy_contract", CopyCwes,
-            ["native", "defined-copy-subtraction"], CopyEngine,
-            effect == null ? [("source_operand", from), ("standard_copy", call.Node)] : [("source_operand", from)]);
+        var contract = Observe(site, "c-family-defined-copy-contract", "resource", "memory_copy_contract", CopyCwes,
+            effect?.Initializers == null ? ["native", "defined-copy-subtraction"] :
+                ["native", "defined-copy-subtraction", "copy-effect:member-initializer-effects-unresolved"], CopyEngine,
+            effect == null ? [("source_operand", from), ("standard_copy", site)] : [("source_operand", from)]);
         if (effect != null)
         {
             contract.Captures["definition"] = effect.Definition;
             contract.Captures["defined_copy"] = effect.Operation;
+            if (effect.Initializers != null) contract.Captures["member_initializers"] = effect.Initializers;
         }
 
         var proof = guard < 0 ? null : Observe(guard, "c-family-copy-subtraction-lower-bound", "validation",
             "memory_extent_lower_bound_validation", CopyCwes, ["native", "defined-copy-subtraction"], CopyEngine,
             [("lower_bound_check", guard)], [origin.Id]);
+        if (proof != null && rejectionDefinitions != null)
+            for (int i = 0; i < rejectionDefinitions.Length; i++) proof.Captures[$"rejecting_definition_{i}"] = rejectionDefinitions[i];
         string[] related = proof == null ? [origin.Id, contract.Id] : [origin.Id, contract.Id, proof.Id];
         string[] tags = stable ? ["native", "defined-copy-subtraction"] :
             ["native", "defined-copy-subtraction", "copy-effect:operand-evaluation-unresolved"];
-        var sink = Observe(call.Node, "c-family-subtracted-copy-extent", "sink", "subtracted_memory_extent", CopyCwes, tags,
+        var sink = Observe(site, "c-family-subtracted-copy-extent", "sink", "subtracted_memory_extent", CopyCwes, tags,
             CopyEngine, [("extent", count), ("source", from)], related);
         Relationship(origin, sink, CopyCwes, CopyPathEngine, "subtracted_copy_count_lower_bound_unproven", proof,
             [Step("assignment", contract)], depth: effect == null ? 0 : 1);

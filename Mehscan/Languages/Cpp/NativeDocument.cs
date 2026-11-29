@@ -17,6 +17,8 @@ internal sealed partial class NativeDocument(SourceFile file, SourceText source,
     private NativeLiterals Literals => literals ??= new(tree, Names);
     private NativeReachability Flow => flow ??= new(tree, Names, Literals);
     private readonly Dictionary<string, int> evidenceIndices = new(StringComparer.Ordinal);
+    internal string FullPath => file.FullPath;
+    private Language SyntaxLanguage => tree.Language;
     internal List<CallEvidence> Evidence { get; } = [];
     internal List<DirectPath> Paths { get; } = [];
 
@@ -39,8 +41,18 @@ internal sealed partial class NativeDocument(SourceFile file, SourceText source,
             if (Kind(n) == kind) yield return n;
     }
     private bool Inside(int node, int scope) => scope >= 0 && node >= scope && node < tree[scope].Next;
-    private bool WellFormed(int n) => n >= 0 && !tree[n].HasError && !tree[n].Missing &&
-        (!recovered || !tree.Ancestors(n).Any(a => tree[a].Kind == ushort.MaxValue));
+    private bool WellFormed(int n)
+    {
+        if (n < 0 || tree[n].HasError || tree[n].Missing) return false;
+        if (!recovered) return true;
+        foreach (int ancestor in tree.Ancestors(n))
+        {
+            if (tree[ancestor].Kind == ushort.MaxValue) return false;
+            // An intact function can supply its own lexical context inside a recovered file.
+            if (Kind(ancestor) == "function_definition" && !tree[ancestor].HasError) break;
+        }
+        return true;
+    }
     private Availability Available(int n) => Conditions.At(tree[n].Start, tree[n].End);
     private bool Applicable(int n) => WellFormed(n) && Available(n).State != "excluded" && Flow.At(n).State != "unreachable";
     private bool HasText(ReadOnlySpan<byte> value) => source.Bytes.AsSpan().IndexOf(value) >= 0;
@@ -61,7 +73,7 @@ internal sealed partial class NativeDocument(SourceFile file, SourceText source,
         return n;
     }
 
-    internal void Collect(PatternSet<RulePattern> rules, NativeCopyProject project)
+    internal void Collect(PatternSet<RulePattern> rules, NativeSourceProject project)
     {
         foreach (var hit in Scanner.Matches(tree, source, rules, true, null)) CollectCatalog(hit);
         IndexEvidence();
@@ -69,11 +81,16 @@ internal sealed partial class NativeDocument(SourceFile file, SourceText source,
         LinkLocalInputs();
         CollectArithmetic();
         CollectCopyRelationships(project);
+        CollectInvalidationContracts(project);
         if (tree.Language == Language.Cpp)
         {
             CollectCppOwnership();
             CollectContainerReviews();
         }
+    }
+
+    internal void DeduplicatePaths()
+    {
         if (Paths.Count > 1)
         {
             var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -191,12 +208,15 @@ internal sealed partial class NativeDocument(SourceFile file, SourceText source,
         if (engine == CopyEngine)
             return EvidenceId.Hash("ev-", string.Create(System.Globalization.CultureInfo.InvariantCulture,
                 $"{file.Relative}\0{rule}\0{span.Start}:{span.End}"));
+        if (engine == RequiredStateEngine)
+            return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{rule}:{file.Relative}:{span.Start}:{span.End}");
         string id = EvidenceId.For(file.Relative, rule, span.Start, span.End);
-        return engine is RemainingEngine or BlobEngine or LoadedEngine ? "ev_" + id[3..] : id;
+        return engine is RemainingEngine or BlobEngine or LoadedEngine or InvalidationEngine ? "ev_" + id[3..] : id;
     }
 
     private CallEvidence Observe(int node, string rule, string kind, string capability, string[] cwes, string[] tags, string engine,
-        (string Role, int Node)[] operands, string[]? related = null, string confidence = "high", string? identity = null)
+        (string Role, int Node)[] operands, string[]? related = null, string confidence = "high", string? identity = null,
+        int locationNode = -1, Availability? availability = null)
     {
         var captures = new Dictionary<string, SourceMatch>(operands.Length, StringComparer.Ordinal);
         var facts = new Dictionary<string, LiteralFact>(operands.Length, StringComparer.Ordinal);
@@ -209,7 +229,10 @@ internal sealed partial class NativeDocument(SourceFile file, SourceText source,
         if (recovered) tags = [..tags, "parse-recovery:locally-complete"];
         var item = Make(node, rule, kind, capability, cwes, tags, engine, captures, facts, confidence,
             callee: Field(node, "function"), related: related);
-        return Record(identity == null ? item : item with { Id = EvidenceId.For(file.Relative, identity, tree[node].Start, tree[node].End) });
+        if (identity != null) item = item with { Id = EvidenceId.For(file.Relative, identity, tree[node].Start, tree[node].End) };
+        if (locationNode >= 0) item = item with { Location = Locate(locationNode) };
+        if (availability != null) item = item with { Availability = availability };
+        return Record(item);
     }
 
     private CallEvidence Record(CallEvidence item)
@@ -236,7 +259,8 @@ internal sealed partial class NativeDocument(SourceFile file, SourceText source,
     {
         bool safe = protection != null;
         string state = safe ? "protected" : "unknown";
-        string id = EvidenceId.Hash(engine == "mehscan c-family serialized-blob extent relationship 1" ? "path_" : "path-", $"{producer.Id}\0{use.Id}\0{keyPrefix}{(safe ? "Protected" : "Unknown")}{keySuffix}");
+        string id = EvidenceId.Hash(engine is "mehscan c-family serialized-blob extent relationship 1" or InvalidationPathEngine or RemainingPathEngine
+            ? "path_" : "path-", $"{producer.Id}\0{use.Id}\0{keyPrefix}{(safe ? "Protected" : "Unknown")}{keySuffix}");
         PathStep[] steps = [Step("source", producer), .. (via ?? []),
             .. (protection == null ? [] : new[] { Step("protection", protection) }), Step("sink", use)];
         string[]? controls = protection != null ? [protection.Id] : null;
@@ -245,24 +269,28 @@ internal sealed partial class NativeDocument(SourceFile file, SourceText source,
 
     private static PathStep Step(string kind, CallEvidence evidence) => new(kind, evidence.Location, evidence.Id);
 
-    internal void RetainChanged(ChangedRange[]? lines)
+    internal static void RetainChanged(NativeDocument?[] documents, Dictionary<string, ChangedFile> changes)
     {
-        if (lines is not { Length: > 0 }) return;
-        Paths.RemoveAll(p => !p.Steps.Any(s => Scanner.Overlaps(lines, s.Location)));
+        bool Changed(Location location) => changes.TryGetValue(location.Path, out var changed) &&
+            (changed.ChangedLines is not { Length: > 0 } lines || Scanner.Overlaps(lines, location));
         var keep = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var path in Paths)
+        foreach (var doc in documents.OfType<NativeDocument>())
         {
-            keep.Add(path.SourceEvidenceId);
-            keep.Add(path.SinkEvidenceId);
-            foreach (var step in path.Steps) if (step.EvidenceId != null) keep.Add(step.EvidenceId);
-            if (path.ProtectionEvidenceIds != null) keep.UnionWith(path.ProtectionEvidenceIds);
+            doc.Paths.RemoveAll(p => !p.Steps.Any(s => Changed(s.Location)));
+            foreach (var path in doc.Paths)
+            {
+                keep.Add(path.SourceEvidenceId);
+                keep.Add(path.SinkEvidenceId);
+                foreach (var step in path.Steps) if (step.EvidenceId != null) keep.Add(step.EvidenceId);
+                if (path.ProtectionEvidenceIds != null) keep.UnionWith(path.ProtectionEvidenceIds);
+            }
+            foreach (var item in doc.Evidence)
+            {
+                if (!Changed(item.Location)) continue;
+                keep.Add(item.Id);
+                if (item.RelatedEvidence != null) keep.UnionWith(item.RelatedEvidence);
+            }
         }
-        foreach (var item in Evidence)
-        {
-            if (!Scanner.Overlaps(lines, item.Location)) continue;
-            keep.Add(item.Id);
-            if (item.RelatedEvidence != null) keep.UnionWith(item.RelatedEvidence);
-        }
-        Evidence.RemoveAll(item => !keep.Contains(item.Id));
+        foreach (var doc in documents.OfType<NativeDocument>()) doc.Evidence.RemoveAll(item => !keep.Contains(item.Id));
     }
 }

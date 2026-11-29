@@ -95,7 +95,7 @@ internal sealed partial class NativeDocument
         for (int i = sites.Changes.Count - 1; i >= 0; i--)
         {
             int update = sites.Changes[i];
-            if (update >= use) continue;
+            if (update >= use || Inside(use, update)) continue;
             if (update <= initializer) break;
             int operand = Field(update, Kind(update) == "update_expression" ? "argument" : "left");
             if (!SameLocal(operand, use) || !Applicable(update)) continue;

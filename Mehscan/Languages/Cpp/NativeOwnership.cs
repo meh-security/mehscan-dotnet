@@ -27,8 +27,13 @@ internal sealed partial class NativeDocument
 
     private int DeclaratorNode(int node)
     {
-        for (; node >= 0; node = Field(node, "declarator"))
+        while (node >= 0)
+        {
             if (Kind(node) == "identifier") return node;
+            int child = Field(node, "declarator");
+            node = child < 0 && Kind(node) is "reference_declarator" or "parenthesized_declarator"
+                ? Children(node).FirstOrDefault(n => Kind(n) != "type_qualifier", -1) : child;
+        }
         return -1;
     }
 
@@ -48,16 +53,29 @@ internal sealed partial class NativeDocument
                 SameLocal(binding.Local, c.Arg(0)) && GlobalApi(c).Length != 0 && Applicable(c.Node)).ToArray();
             var normal = releases.LastOrDefault(c => Ancestor(c.Node, "compound_statement") == body &&
                 IsStraightStatement(c.Node, body) && Covers(allocation.Node, c.Node));
-            if (normal.Args == null || !Unchanged(sites, binding.Local, binding.Site, normal.Node)) continue;
+            if (normal.Args == null || sites.Changes.Any(update => update > binding.Site && update < normal.Node &&
+                !OppositeBranches(allocation.Node, update) && Applicable(update) &&
+                SameLocal(binding.Local, Field(update, Kind(update) == "update_expression" ? "argument" : "left")))) continue;
 
             foreach (int exit in Within(body, "return_statement"))
             {
                 if (exit <= binding.Site || exit >= normal.Node || Function(exit) != function || !Applicable(exit) ||
-                    !Covers(allocation.Node, exit) || GuardedNullExit(exit, binding.Local) ||
+                    !Covers(allocation.Node, exit) || OppositeBranches(allocation.Node, exit) || GuardedNullExit(exit, binding.Local) ||
                     SameLocal(Children(exit).FirstOrDefault(-1), binding.Local) ||
-                    !tree.Ancestors(exit).TakeWhile(n => n != body).Any(n => Kind(n) is "if_statement" or "switch_statement") ||
-                    sites.Calls.Any(c => c.Node > binding.Site && c.Node < exit && c.Name.TrimStart(':') != "free" &&
-                        c.Args.Any(a => SameLocal(a, binding.Local)))) continue;
+                    !tree.Ancestors(exit).TakeWhile(n => n != body).Any(n => Kind(n) is "if_statement" or "switch_statement")) continue;
+                int failingCall = -1;
+                bool escaped = false;
+                foreach (var c in sites.Calls.Where(c => c.Node > binding.Site && c.Node < exit && !OppositeBranches(allocation.Node, c.Node) &&
+                        !OppositeBranches(c.Node, exit) && c.Name.TrimStart(':') != "free" &&
+                        c.Args.Any(a => SameLocal(a, binding.Local))))
+                {
+                    if (AssignedLocal(c.Node) is {} result && !SameLocal(result.Local, binding.Local) &&
+                        GuardedNullExit(exit, result.Local) && Dominates(c.Node, exit) && Covers(c.Node, exit) &&
+                        Unchanged(sites, result.Local, result.Site, exit))
+                        failingCall = c.Node;
+                    else { escaped = true; break; }
+                }
+                if (escaped) continue;
 
                 var origin = Observe(binding.Site, "c-family-local-heap-allocation", "source", "local_heap_allocation", HeapCwe,
                     ["native", "local-heap-allocation"], HeapEngine, [("local", binding.Local), ("allocation", allocation.Node)]);
@@ -69,12 +87,30 @@ internal sealed partial class NativeDocument
                 var protection = before.Args == null ? null : Observe(before.Node, "c-family-early-exit-deallocation", "validation",
                     "early_exit_deallocation", HeapCwe, ["native", "same-block-release-before-return"], HeapEngine,
                     [("local", before.Arg(0)), ("early_release", before.Node), ("early_exit", exit)], [release.Id]);
+                PathStep[]? openSteps = null;
+                if (protection == null)
+                {
+                    openSteps = [new("ineffective_protection", Locate(exit), null, "early return bypasses contract release")];
+                    if (failingCall >= 0)
+                        openSteps = [..openSteps, new("assignment", Locate(failingCall), null, "check whether the failing callee assumes ownership")];
+                }
                 Relationship(origin, release, HeapCwe, "mehscan c-family local-heap-lifetime relationship 1",
-                    "early_exit_bypasses_same_scope_heap_release", protection,
-                    protection == null ? [new("ineffective_protection", Locate(exit), null, "early return bypasses contract release")] : null,
-                    keyPrefix: $"{tree[exit].Start}\0");
+                    failingCall < 0 ? "early_exit_bypasses_same_scope_heap_release" : "ownership_transfer_on_failing_callee_unproven", protection,
+                    openSteps, keyPrefix: $"{tree[exit].Start}\0");
             }
         }
+    }
+
+    private bool OppositeBranches(int first, int second)
+    {
+        foreach (int branch in tree.Ancestors(first))
+        {
+            if (Kind(branch) is "function_definition" or "lambda_expression") break;
+            if (Kind(branch) is not ("if_statement" or "conditional_expression") || !Inside(second, branch)) continue;
+            int yes = Field(branch, "consequence"), no = Field(branch, "alternative");
+            if (Inside(first, yes) && Inside(second, no) || Inside(first, no) && Inside(second, yes)) return true;
+        }
+        return false;
     }
 
     private bool IsStraightStatement(int node, int block) => Kind(Parent(node)) == "expression_statement" && Parent(Parent(node)) == block;

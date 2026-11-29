@@ -349,6 +349,58 @@ internal sealed class NativeCallIndex
         return true;
     }
 
+    internal string QualifiedName(int node, string name) => name.StartsWith("::", StringComparison.Ordinal)
+        ? name[2..] : Qualify(NamespacePath(node), name);
+
+    internal string? OwnedProjectName(int node, string spelling, Func<string, bool> exists, bool types, int depth = 0)
+    {
+        if (depth >= 6 || spelling.Length == 0) return null;
+        EnsureIndexed();
+        string name = string.Concat(spelling.Where(c => !char.IsWhiteSpace(c)));
+        bool absolute = name.StartsWith("::", StringComparison.Ordinal);
+        if (absolute) name = name[2..];
+        var parts = name.Split("::");
+        if (!parts.All(part => Identifier(part) && !Macro(part, node))) return null;
+        if (absolute) return exists(name) ? name : null;
+        if (Lookup(node, parts[0]) is {} binding)
+        {
+            int tail = name.IndexOf("::", StringComparison.Ordinal);
+            if (binding.Namespace && binding.Target is {} ns && tail >= 0)
+                return OwnedProjectName(binding.Node, ns + name[tail..], exists, types, depth + 1);
+            if (Kind(binding.Node) == "using_declaration" && binding.Target is {} imported && tail < 0)
+                return OwnedProjectName(binding.Node, imported, exists, types, depth + 1);
+            if (types && Kind(binding.Node) == "alias_declaration" && tail < 0)
+            {
+                int type = Field(binding.Node, "type");
+                return type < 0 ? null : OwnedProjectName(binding.Node, Compact(type), exists, true, depth + 1);
+            }
+            if (!binding.Namespace && (types ? Kind(binding.Node) is not ("class_specifier" or "struct_specifier") :
+                Kind(binding.Node) != "function_definition")) return null;
+        }
+        if (!types && (Ancestors(node).Any(n => Kind(n) is "class_specifier" or "struct_specifier") ||
+            Ancestors(node).Where(n => Kind(n) == "function_definition")
+                .Any(n => FunctionName(Field(n, "declarator"))?.Contains("::", StringComparison.Ordinal) == true))) return null;
+        foreach (string prefix in Prefixes(NamespacePath(node)))
+        {
+            string candidate = Qualify(prefix, name);
+            if (exists(candidate)) return candidate;
+        }
+        string? found = null;
+        foreach (int scope in Ancestors(node))
+        {
+            if (!imports.TryGetValue(scope, out var namespaces)) continue;
+            foreach (var (ns, offset) in namespaces)
+            {
+                if (offset > tree[node].Start) continue;
+                string candidate = Qualify(ns, name);
+                if (!exists(candidate)) continue;
+                if (found != null && found != candidate) return null;
+                found = candidate;
+            }
+        }
+        return found;
+    }
+
     internal bool StandardTemplate(int node, string name)
     {
         EnsureIndexed();

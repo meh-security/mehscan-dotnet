@@ -14,8 +14,52 @@ internal sealed partial class NativeDocument
         if (!(borrow || exception)) return;
         foreach (var (function, sites) in Scopes())
         {
-            if (borrow) CollectVectorPublications(function, sites);
+            if (borrow)
+            {
+                CollectVectorPublications(function, sites);
+                CollectVectorElementCalls(function, sites);
+            }
             if (exception) CollectExceptionalCollection(function, sites);
+        }
+    }
+
+    private void CollectVectorElementCalls(int function, FunctionSites sites)
+    {
+        var reported = new HashSet<(int Declaration, int Loop)>();
+        foreach (var publication in sites.Calls)
+        {
+            if (!Member(publication, out int outward, out string method) || method is not ("insert" or "emplace" or "push_back" or "emplace_back") ||
+                Names.Macro(method, publication.Node) || !Applicable(publication.Node)) continue;
+            int loop = Loop(publication.Node);
+            int outwardDeclaration = Declares(outward);
+            if (loop < 0 || outwardDeclaration < 0 || outwardDeclaration >= loop) continue;
+            foreach (int argument in publication.Args)
+            {
+                int node = Unwrap(argument);
+                if (Kind(node) != "call_expression" || !Applicable(node)) continue;
+                var borrow = Site(node);
+                if (!Member(borrow, out int vector, out string accessor) ||
+                    accessor is not ("back" or "front" or "at" or "data") || Names.Macro(accessor, node) ||
+                    SameLocal(vector, outward)) continue;
+                int declaration = Declares(vector), type = Field(declaration, "type");
+                if (declaration < 0 || declaration >= loop || !Applicable(declaration) || type < 0 ||
+                    !Names.StandardTemplate(type, "vector") || reported.Contains((declaration, loop))) continue;
+
+                var growth = sites.Calls.FindLastIndex(c => c.Node < publication.Node && Loop(c.Node) == loop &&
+                    Member(c, out int target, out string change) && change is "resize" or "reserve" or "push_back" or "emplace_back" or "insert" &&
+                    SameLocal(target, vector) && !Names.Macro(change, c.Node) && Applicable(c.Node) &&
+                    Dominates(c.Node, publication.Node) && Unchanged(sites, vector, c.Node, node));
+                if (growth < 0) continue;
+                int mutation = sites.Calls[growth].Node;
+                var availability = Available(mutation);
+                if (availability.State == "always") availability = Available(node);
+                Observe(node, VectorPublicationRule, "sensitive_operation", "container_borrow_lifetime", ["CWE-416"],
+                    ["native-container-borrow-review", "loop-carried-reference-publication", "storage-effect-and-later-use-require-review"],
+                    "bounded C++ persistent-vector borrow relationship", [("container_binding", declaration), ("mutation_0", mutation),
+                        ("borrow_0", node), ("outward_call_0", publication.Node), ("outward_storage_0", outwardDeclaration),
+                        ("iteration", Bounded(loop)), ("operation_definition", Bounded(function))], confidence: "medium", availability: availability);
+                reported.Add((declaration, loop));
+            }
         }
     }
 

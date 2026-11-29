@@ -3,12 +3,15 @@ using AstGrep;
 namespace Mehscan;
 
 internal sealed record Callee(SourceMatch Observed, string Resolution, string? Canonical);
-internal sealed record NativeEvidenceContext(bool Comment, Availability Availability, Reachability Reachability, Dictionary<string, LiteralFact> Literals);
+internal sealed record NativeEvidenceContext(bool Comment, Availability Availability, Reachability Reachability,
+    Dictionary<string, LiteralFact> Literals, NativeHttpRoute[]? HttpRoutes = null, ResourcePolicy? ResourcePolicy = null);
 internal sealed record CallEvidence(string Id, string RuleId, string Kind, string Capability, string Confidence, string[] CweCandidates,
     Location Location, string? EnclosingSymbol, Callee Callee, Dictionary<string, SourceMatch> Captures, Availability Availability,
-    Reachability Reachability, Dictionary<string, LiteralFact> Literals, EvidenceProvenance Provenance, string[] Tags, string[]? RelatedEvidence = null) : EvidenceItem
+    Reachability Reachability, Dictionary<string, LiteralFact> Literals, EvidenceProvenance Provenance, string[] Tags, string[]? RelatedEvidence = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] NativeHttpRoute[]? HttpRoutes = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] ResourcePolicy? Policy = null) : EvidenceItem
 {
-    public NativeEvidenceContext Context => new(false, Availability, Reachability, Literals);
+    public NativeEvidenceContext Context => new(false, Availability, Reachability, Literals, HttpRoutes, Policy);
 }
 
 internal static class NativeEvidence
@@ -32,7 +35,7 @@ internal static class NativeEvidence
     internal static LanguageEvidence Scan(SourceFile[] files, ScanContext context)
     {
         var documents = new NativeDocument?[files.Length];
-        var indexes = new NativeCopyIndex?[files.Length];
+        var indexes = new NativeSourceIndex?[files.Length];
         var reports = new FileEvidence<CallEvidence>[files.Length];
         using var timing = context.Profile?.Measure("native_source");
 
@@ -49,7 +52,7 @@ internal static class NativeEvidence
                 using (context.Profile?.Measure("parse_context")) tree = new(language, source.Bytes);
                 bool damaged = ParseErrors.HasUnsupported(tree);
                 var doc = new NativeDocument(file, source, tree, damaged);
-                indexes[i] = doc.IndexCopyContracts();
+                indexes[i] = doc.IndexProjectContracts();
                 documents[i] = doc;
                 reports[i] = new(new(file.Relative, label, damaged ? "parse_failed" : "scanned", 0,
                     damaged ? "parser produced ERROR or missing nodes; retained evidence from intact syntax" : null), doc.Evidence, doc.Paths);
@@ -60,7 +63,8 @@ internal static class NativeEvidence
             }
         });
 
-        var project = new NativeCopyProject(indexes.OfType<NativeCopyIndex>());
+        var project = new NativeSourceProject(indexes.OfType<NativeSourceIndex>());
+        project.IndexInvalidationPrototypes(documents, context.Workers);
         Parallel.For(0, files.Length, context.Workers, i =>
         {
             if (documents[i] is not {} doc || context.Changes != null && !context.Changes.ContainsKey(files[i].Relative)) return;
@@ -69,9 +73,19 @@ internal static class NativeEvidence
             using (context.Profile?.Measure("rule_compilation"))
                 catalog = (files[i].Language == Language.C ? C : Cpp).Value;
             doc.Collect(catalog, project);
-            doc.RetainChanged(context.Changes?.GetValueOrDefault(files[i].Relative)?.ChangedLines);
-            reports[i] = reports[i] with { Coverage = reports[i].Coverage with { EvidenceCount = doc.Evidence.Count } };
         });
+        var recordTypes = NativeDocument.HeaderRecordResolver(documents, project);
+        foreach (var doc in documents) doc?.CollectRequiredState(recordTypes);
+        NativeDocument.LinkPersistentOwnership(documents, recordTypes);
+        NativeDocument.LinkCallbackLifetimes(documents, project, recordTypes);
+        NativeDocument.LinkDrogonRoutes(documents);
+        if (context.Changes != null) NativeDocument.RetainChanged(documents, context.Changes);
+        for (int i = 0; i < reports.Length; i++)
+            if (documents[i] is {} doc)
+            {
+                doc.DeduplicatePaths();
+                reports[i] = reports[i] with { Coverage = reports[i].Coverage with { EvidenceCount = doc.Evidence.Count } };
+            }
         var rules = RuleIds.Concat(files.Any(f => f.Language == Language.C) && C.IsValueCreated ? C.Value.Items.Select(p => p.Definition.Id) : [])
             .Concat(files.Any(f => f.Language == Language.Cpp) && Cpp.IsValueCreated ? Cpp.Value.Items.Select(p => p.Definition.Id) : [])
             .Concat(reports.SelectMany(f => f.Evidence.Select(e => e.RuleId))).Distinct(StringComparer.Ordinal).ToArray();

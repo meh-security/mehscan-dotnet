@@ -4,7 +4,7 @@ namespace Mehscan;
 
 internal static class RustSourceScanner
 {
-    internal const string ReviewRevision = "managed-rust-source-v2";
+    internal const string ReviewRevision = "managed-rust-source-v3";
 
     private sealed record Catalog(PatternSet<RulePattern> Patterns, IReadOnlyDictionary<string, RuleDefinition> Definitions);
     private static readonly Lazy<Catalog> Rules = new(() =>

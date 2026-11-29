@@ -134,10 +134,10 @@ internal sealed partial class RustDocument
                 Catalog(n, "rust-file-content-input", operands);
                 Catalog(n, read, operands);
                 break;
-            case "std::fs::File::open":
+            case "std::fs::File::open" or "tokio::fs::File::open":
                 Catalog(n, read, operands);
                 break;
-            case "std::fs::File::create" or "std::fs::remove_file" or "std::fs::remove_dir" or "std::fs::remove_dir_all":
+            case "std::fs::File::create" or "tokio::fs::File::create" or "std::fs::remove_file" or "std::fs::remove_dir" or "std::fs::remove_dir_all":
                 Catalog(n, write, operands);
                 break;
             case "std::fs::write" when call.Arg(1) >= 0:
@@ -180,6 +180,8 @@ internal sealed partial class RustDocument
         var call = Site(n);
         if (call.Node < 0 || call.Function < 0) return false;
         if (CallPath(call) is "std::fs::OpenOptions::new" or "std::fs::File::options") return true;
+        if (call.Arguments.Length == 1 && call.Method is "mode" or "custom_flags")
+            return OpenFlags(call.Receiver, flags, depth + 1);
         if (!ModeFlag(call.Method) || !OpenFlags(call.Receiver, flags, depth + 1)) return false;
         flags[call.Method] = Boolean(call.Arg(0));
         return true;

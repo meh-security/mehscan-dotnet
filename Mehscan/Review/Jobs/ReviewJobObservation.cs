@@ -34,11 +34,12 @@ internal static partial class ReviewBundles
                 auxiliary |= javaScriptNames.Value.ExactCallerOrigins(facts, path, symbol, (int)Num(anchor["location"]!["start"]!["byte_offset"])!, origin.Operand);
             input.Profile?.Finish("observation_origin");
             var invariant = items.Select(OperationInvariant).FirstOrDefault(v => v != null);
+            var rustBoundary = RustBoundaryContract(anchor);
             const string conditionalQuestion = "What does each reachable branch return, and how does the database API interpret the composed predicate?";
-            string title = Str(invariant?["title"]) ?? origin?.Title ??
+            string title = Str(invariant?["title"]) ?? rustBoundary?.Title ?? origin?.Title ??
                 (conditionalNoSql ? "Review a conditional NoSQL predicate operand" :
                     $"Review non-path {string.Join("/", Sorted(Words(anchor, "cwe_candidates")))} observation for {Capability(anchor).ToLowerInvariant()}");
-            string question = Str(invariant?["security_question"]) ?? Str(origin?.Policy["security_question"]) ??
+            string question = Str(invariant?["security_question"]) ?? rustBoundary?.Question ?? Str(origin?.Policy["security_question"]) ??
                 (conditionalNoSql ? conditionalQuestion : V(anchor, "capability") == "resource_access" && Words(anchor, "cwe_candidates").Contains("CWE-639") ?
                 "Does this resource selection allow a protected read, disclosure or action beyond the caller's intended authority? Establish the actual effect and applicable policy; a selected key or observable response difference alone is not a bypass." :
                 $"Does the supplied context establish a concrete weakness involving {string.Join(", ", Sorted(items.Select(Capability)))}, rather than only the observed syntax or API boundary?");
@@ -49,11 +50,12 @@ internal static partial class ReviewBundles
             if (marker) semantics.Add("This review-admission marker establishes the boundary and effect named by its tags. It requires review of the named invariant but does not establish that the invariant is violated.");
             if (kind == "security_configuration" && V(anchor, "rule_id") != "csharp-minimal-anonymous-state-change-review")
                 semantics.Add("Repository configuration evidence does not prove the effective deployed value or which application, framework, proxy, gateway, ingress, mesh, or platform layer owns it.");
-            var basis = new JsonObject { ["relationship"] = Str(invariant?["relationship"]) ?? Str(origin?.Policy["relationship"]) ?? "bounded_non_path_observation",
+            var basis = new JsonObject { ["relationship"] = Str(invariant?["relationship"]) ?? rustBoundary?.Relationship ??
+                Str(origin?.Policy["relationship"]) ?? "bounded_non_path_observation",
                 ["security_question"] = question, ["observations"] = MapObjects(items.DistinctBy(e => V(e, "rule_id")).Select(Basis)), ["deterministic_facts"] = ScanReport.Strings(semantics) };
             AddGuidance(basis, items);
             var established = items.Select(e => $"Observed {DebugLabel(V(e, "kind"))} rule {e["rule_id"]} for {Capability(e)} at {EvidencePath(e)}:{Start(e)}; this observation alone does not establish a source-to-sink relationship.").ToList();
-            if (marker) established.Add($"The bounded classifier recorded `{CaptureText(anchor, "operation") ?? "unknown operation"}` as a candidate operation with a `{CaptureText(anchor, "effect") ?? "mutation"}` text hint for `{Words(anchor, "tags").FirstOrDefault(t => t.StartsWith("review-invariant:"))?[17..] ?? "security"}` review. Verify the registered boundary and executable effect; names, documentation and this marker do not establish a mutation or missing control.");
+            if (marker && rustBoundary == null) established.Add($"The bounded classifier recorded `{CaptureText(anchor, "operation") ?? "unknown operation"}` as a candidate operation with a `{CaptureText(anchor, "effect") ?? "mutation"}` text hint for `{Words(anchor, "tags").FirstOrDefault(t => t.StartsWith("review-invariant:"))?[17..] ?? "security"}` review. Verify the registered boundary and executable effect; names, documentation and this marker do not establish a mutation or missing control.");
             string rule = V(anchor, "rule_id");
             string? cookieOmission = CookieOmission(rule);
             if (cookieOmission != null) established.Add(CookieOmissionFact(cookieOmission));

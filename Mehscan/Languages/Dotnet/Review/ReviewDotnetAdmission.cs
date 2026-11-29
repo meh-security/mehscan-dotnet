@@ -56,9 +56,6 @@ internal static partial class ReviewBundles
     private static bool Superseded(JsonNode e, JsonObject[] local)
     {
         string? rule = Str(e["rule_id"]);
-        if (rule == "rust-filesystem-write")
-            return local.Any(other => Str(other["rule_id"]) == "rust-archive-entry-write-review" &&
-                JsonNode.DeepEquals(other["location"], e["location"]));
         if (rule == "csharp-cookie-httponly-flag" && CaptureText(e,"http_only") == "false")
             return local.Any(other => Str(other["rule_id"]) == "csharp-session-cookie-policy-risk" && Num(other["location"]!["start"]!["line"]) <= Num(e["location"]!["start"]!["line"]) &&
                 Num(other["location"]!["end"]!["line"]) >= Num(e["location"]!["end"]!["line"]));

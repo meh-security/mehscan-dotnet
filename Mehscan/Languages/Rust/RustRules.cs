@@ -6,7 +6,8 @@ internal sealed partial class RustDocument
 {
     private static bool CommandType(string type) => type is "std::process::Command" or "tokio::process::Command";
     private static bool PgClient(string type) => type is "postgres::Client" or "postgres::Transaction" or "tokio_postgres::Client" or "tokio_postgres::Transaction";
-    private static bool ReqwestClient(string type) => type is "reqwest::Client" or "reqwest::blocking::Client";
+    private static bool ReqwestClient(string type) => type is "reqwest::Client" or "reqwest::blocking::Client" or
+        "reqwest_middleware::ClientWithMiddleware";
     private static bool PathType(string type) => type is "std::path::Path" or "std::path::PathBuf";
     private static bool SqlQueryFunction(string name) => name is "sqlx::query" or "sqlx::query_as" or "sqlx::query_scalar" or
         "sqlx::query_with" or "sqlx::query_as_with" or "sqlx::query_scalar_with" or "diesel::sql_query" or "diesel::dsl::sql_query";

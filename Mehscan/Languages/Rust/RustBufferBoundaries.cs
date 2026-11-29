@@ -33,7 +33,7 @@ internal sealed partial class RustDocument
     {
         int pointer = call.Arg(0), length = call.Arg(1), capacity = call.Arg(2);
         if (capacity < 0 || VectorPointerOrigin(pointer) is not {} origin || origin.ManuallyDropped) return;
-        if (CallsIn(function).Any(c => c.Node > origin.Acquisition && c.Node < call.Node && Scope(c.Node) == Scope(call.Node) &&
+        if (CallsIn(function).Any(c => c.Node > origin.Acquisition && c.Node < call.Node && Inside(call.Node, Scope(c.Node)) &&
             CallPath(c) is "std::mem::forget" or "core::mem::forget" && SameValue(c.Arg(0), origin.Receiver))) return;
 
         Marker(call.Node, "rust-vector-ownership-review", RawMemory,
@@ -70,6 +70,8 @@ internal sealed partial class RustDocument
         // Directly sized storage or an actual same-owner write is required to
         // ask about a prefix. A bare set_len stays in the generic memory pass.
         if (write < 0 && (capacity < 0 || !SameValue(initializer.Arg(0), length))) return false;
+        if (capacity < 0 && write >= 0 && CopyOperation(CallPath(Site(write))) &&
+            VectorPointerOrigin(Site(write).Arg(0)) != null) return false;
         if (write >= 0 && CallsIn(function).Any(c => c.Node > write && c.Node < publication.Node && SameValue(c.Receiver, receiver) &&
             c.Method is "reserve" or "reserve_exact" or "resize" or "resize_with" or "shrink_to_fit" or "insert" or "push"))
             return false;

@@ -19,6 +19,7 @@ internal sealed partial class RustDocument(SourceFile file, SourceText source, S
     private readonly Dictionary<int, string> receiverTypes = [];
     private readonly List<int> patterns = [];
     private readonly List<int> functions = [];
+    private readonly Dictionary<int, (int Site, string Reason)> blockExits = [];
     private bool ironPrelude;
 
     internal string Path => file.Relative;
@@ -106,6 +107,17 @@ internal sealed partial class RustDocument(SourceFile file, SourceText source, S
                 case "for_expression":
                     int body = Field(n, "body");
                     if (body >= 0) BindPattern(Field(n, "pattern"), n, body, -1, Field(n, "value"));
+                    break;
+                case "let_condition":
+                    int block = Field(Parent(n), Kind(Parent(n)) == "while_expression" ? "body" : "consequence");
+                    if (block >= 0) BindPattern(Field(n, "pattern"), n, block, -1, -1);
+                    break;
+                case "match_arm":
+                    int match = Field(n, "pattern");
+                    BindPattern(Children(match).FirstOrDefault(-1), match, n, -1, -1);
+                    break;
+                case "return_expression" or "break_expression" or "continue_expression" when Admitted(n):
+                    IndexBlockExit(n);
                     break;
                 case "assignment_expression" or "compound_assignment_expr":
                     writes.Add(n);
@@ -204,12 +216,14 @@ internal sealed partial class RustDocument(SourceFile file, SourceText source, S
         return result;
     }
 
-    private bool IsHidden(int use, string name, bool localValue)
+    private bool IsHidden(int use, string name, bool localValue, bool pathPrefix = false, int outerScope = -1)
     {
         if (localValue && Lookup(use, name) != null) return true;
         if (!declarations.TryGetValue(name, out var items)) return false;
         int module = ModuleScope(use);
-        return items.Any(n => Scope(n) >= module && Inside(use, Scope(n)));
+        return items.Any(n => Scope(n) >= module && Scope(n) > outerScope && Inside(use, Scope(n)) &&
+            (!pathPrefix || Kind(n) is not ("function_item" or "macro_definition")) &&
+            !(pathPrefix && Kind(n) == "extern_crate_declaration" && Field(n, "alias") < 0));
     }
 
     private int ModuleScope(int n)
@@ -232,36 +246,61 @@ internal sealed partial class RustDocument(SourceFile file, SourceText source, S
             foreach (var candidate in candidates)
             {
                 if (!Inside(use, candidate.Scope) || candidate.Scope < module || candidate.Scope < scope) continue;
-                if (candidate.Scope > scope) { scope = candidate.Scope; imported = candidate.Path; }
-                else if (imported != candidate.Path) imported = null;
+                string target = candidate.Path;
+                int split = target.IndexOf("::", StringComparison.Ordinal);
+                if (split > 0 && LocalDeclaration(candidate.Site, target[..split], "mod_item") >= 0)
+                    target = "self::" + target;
+                if (candidate.Scope > scope) { scope = candidate.Scope; imported = target; }
+                else if (imported != target) imported = null;
             }
         }
-        if (localValue && Lookup(use, first) != null) return "";
-        if (scope >= 0) return imported == null ? "" : imported + (separator < 0 ? "" : path[separator..]);
+        if (localValue && separator < 0 && Lookup(use, first) != null) return "";
+        if (scope >= 0)
+            return imported == null || IsHidden(use, first, localValue: false, pathPrefix: separator >= 0, outerScope: scope) ? "" :
+                imported + (separator < 0 ? "" : path[separator..]);
         if (LocalDeclaration(use, first, "mod_item") >= 0) return "self::" + path;
-        return IsHidden(use, first, localValue: false) ? "" : path;
+        return IsHidden(use, first, localValue: false, pathPrefix: separator >= 0) ? "" : path;
     }
 
-    private int Unwrap(int n)
+    private int Unwrap(int n, bool unwrapAwait = true)
     {
-        while (Kind(n) is "reference_expression" or "parenthesized_expression" or "try_expression" or "await_expression" or "type_cast_expression")
+        while (true)
         {
+            string kind = Kind(n);
+            if (kind == "unsafe_block" && Children(n).FirstOrDefault(-1) is >= 0 and var block &&
+                Children(block).Take(2).ToArray() is [var tail] && Kind(tail) is not ("expression_statement" or "let_declaration"))
+            {
+                n = tail;
+                continue;
+            }
+            if (kind is not ("reference_expression" or "parenthesized_expression" or "try_expression" or "await_expression" or "type_cast_expression"))
+                return n;
+            if (!unwrapAwait && kind == "await_expression") return n;
             int value = Field(n, "value");
             n = value >= 0 ? value : Children(n).FirstOrDefault(-1);
         }
-        return n;
     }
 
-    private string DeclaredType(int n, int depth = 0)
+    private string DeclaredType(int n, int depth = 0, bool conditionalAlias = false)
     {
         if (depth >= BindingDepth || n < 0) return "";
-        if (Kind(n) is "reference_type" or "pointer_type") return DeclaredType(Field(n, "type"), depth + 1);
+        if (Kind(n) is "reference_type" or "pointer_type") return DeclaredType(Field(n, "type"), depth + 1, conditionalAlias);
         int baseType = Kind(n) == "generic_type" ? Field(n, "type") : n;
         string observed = Text(baseType);
+        if (Kind(baseType) == "type_identifier" && imports.ContainsKey(observed) && tree.Ancestors(baseType).Any(ancestor =>
+            Kind(ancestor) is "function_item" or "impl_item" or "struct_item" or "enum_item" or "type_item" &&
+            Children(Field(ancestor, "type_parameters")).Any(parameter => Named(parameter, "name") == observed)))
+            return observed;
         string canonical = Canonical(baseType, observed, localValue: false);
         if (canonical == "Vec" && PreludeVec(n)) return "std::vec::Vec";
         if (canonical is "actix_web::web::Data" or "std::sync::Arc" or "alloc::sync::Arc" or "std::boxed::Box" or "alloc::boxed::Box" or "std::rc::Rc")
             return DeclaredType(FirstTypeArgument(n), depth + 1);
+        if (canonical.Length == 0 && LocalDeclaration(baseType, observed, "type_item", conditionalAlias) is >= 0 and var alias)
+            return DeclaredType(Field(alias, "type"), depth + 1, conditionalAlias);
+        if (canonical.Contains("::", StringComparison.Ordinal) && project.Resolve(this, baseType, canonical, "type_item") is {} imported)
+            return imported.Document.DeclaredType(imported.Document.Field(imported.Node, "type"), depth + 1);
+        if (canonical.Contains("::", StringComparison.Ordinal) && project.CanonicalImport(this, baseType, canonical) is {} reexport)
+            return reexport;
         return canonical.Length == 0 && Kind(baseType) == "type_identifier" ? observed : canonical;
     }
 
@@ -296,8 +335,11 @@ internal sealed partial class RustDocument(SourceFile file, SourceText source, S
     {
         if (Kind(n) == "identifier")
         {
-            if (Lookup(n, Text(n)) is not {} binding || !Stable(binding, n)) return "";
+            if (Lookup(n, Text(n)) is not {} binding) return "";
             if (binding.Type >= 0) return DeclaredType(binding.Type);
+            if (!Stable(binding, n)) return "";
+            if (Kind(binding.Site) == "let_condition" && Named(Field(binding.Site, "pattern"), "type") == "Some" &&
+                Type(Field(binding.Site, "value"), depth + 1) == "tar::Entry") return "tar::Entry";
             string type = Type(binding.Value, depth + 1);
             if (Kind(binding.Site) == "for_expression") return type == "tar::Entries" ? "tar::Entry" : "";
             return type;
@@ -330,6 +372,7 @@ internal sealed partial class RustDocument(SourceFile file, SourceText source, S
                     DeclaredType(Children(call.TypeArguments).FirstOrDefault(-1)),
                 ("actix_web::dev::ServiceRequest" or "actix_web::dev::ServiceResponse", "request") => "actix_web::HttpRequest",
                 ("tar::Archive", "entries") => "tar::Entries",
+                ("tar::Entries", "next") => "tar::Entry",
                 ("zip::ZipArchive" or "zip::read::ZipArchive", "by_index" or "by_name" or "by_index_raw" or "by_name_raw") => "zip::read::ZipFile",
                 ("http::Request" or "reqwest::Request", "headers") => "http::HeaderMap",
                 ("std::fs::OpenOptions", "open") => "std::fs::File",
@@ -344,10 +387,15 @@ internal sealed partial class RustDocument(SourceFile file, SourceText source, S
         return canonical switch
         {
             "Vec::new" or "Vec::with_capacity" when PreludeVec(n) => "std::vec::Vec",
+            "std::vec::Vec::with_capacity" => "std::vec::Vec",
+            "alloc::vec::Vec::with_capacity" => "alloc::vec::Vec",
+            "std::mem::MaybeUninit::uninit" or "std::mem::MaybeUninit::zeroed" => "std::mem::MaybeUninit",
+            "core::mem::MaybeUninit::uninit" or "core::mem::MaybeUninit::zeroed" => "core::mem::MaybeUninit",
             "std::fs::File::options" => "std::fs::OpenOptions",
             "reqwest::Client::builder" => "reqwest::ClientBuilder",
             "reqwest::blocking::Client::builder" => "reqwest::blocking::ClientBuilder",
             "std::fs::File::open" or "std::fs::File::create" => "std::fs::File",
+            "tokio::fs::File::open" or "tokio::fs::File::create" => "tokio::fs::File",
             "postgres::Client::connect" => "postgres::Client",
             "tar::Archive::new" => "tar::Archive",
             "zip::ZipArchive::new" or "zip::read::ZipArchive::new" => "zip::ZipArchive",

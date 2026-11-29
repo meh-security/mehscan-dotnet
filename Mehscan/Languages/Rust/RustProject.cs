@@ -176,6 +176,14 @@ internal sealed partial class RustProject
             Find(roots[0] with { Name = document.InlineModule(site, roots[0].Name) }, path, kind, 0) : null;
     }
 
+    internal string? CanonicalImport(RustDocument document, int site, string path)
+    {
+        if (!physical.TryGetValue(document, out var roots) || roots.Count != 1) return null;
+        var origin = roots[0] with { Name = document.InlineModule(site, roots[0].Name) };
+        return Find(origin, path, "use_declaration", 0) is { } import ?
+            import.Document.ImportTarget(import.Node, path[(path.LastIndexOf("::", StringComparison.Ordinal) + 2)..]) : null;
+    }
+
     private (RustDocument Document, int Node)? Find(Module origin, string path, string kind, int depth, bool exported = false)
     {
         if (depth >= 8 || path.Length == 0) return null;
@@ -220,6 +228,8 @@ internal sealed partial class RustProject
         var (document, body) = sites[0];
         int result = document.ModuleDeclaration(body, name, kind, exported);
         if (result >= 0) return (document, result);
+        if (kind == "use_declaration")
+            return document.ModuleImportSite(body, name, exported) is >= 0 and var import ? (document, import) : null;
         string? reexport = document.ModuleImport(body, name, exported);
         return reexport == null || reexport == path ? null : Find(module, reexport, kind, depth + 1);
     }
@@ -296,4 +306,20 @@ internal sealed partial class RustDocument
         }
         return result;
     }
+
+    internal int ModuleImportSite(int body, string name, bool exported)
+    {
+        if (!imports.TryGetValue(name, out var entries)) return -1;
+        int site = -1;
+        foreach (var entry in entries)
+        {
+            if (entry.Scope != body || Available(entry.Site).State != "always" || exported && !IsExported(entry.Site)) continue;
+            if (site >= 0) return -1;
+            site = entry.Site;
+        }
+        return site;
+    }
+
+    internal string? ImportTarget(int site, string name) =>
+        imports.TryGetValue(name, out var entries) ? entries.FirstOrDefault(entry => entry.Site == site)?.Path : null;
 }

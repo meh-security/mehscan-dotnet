@@ -22,7 +22,8 @@ internal sealed partial class RustDocument
             CollectArchive(call, function);
             CollectArchiveLinkWrite(call, function);
             CollectArchivePermissions(call, canonical, function);
-            if (SafeFunction(function)) CollectMemory(call, canonical, function);
+            CollectRawOwnership(call, canonical, function);
+            if (MemoryOperation(call, canonical) && SafeFunction(function)) CollectMemory(call, canonical, function);
             CollectCredentialBoundary(call, function);
             CollectProtocolBoundary(call, function);
             CollectPanicCleanup(call, canonical, function);
@@ -30,6 +31,8 @@ internal sealed partial class RustDocument
             CollectDecoderBackReference(call, function);
             CollectCarrierPublication(call, function);
         }
+        if (source.Bytes.AsSpan().IndexOf("drop_in_place"u8) >= 0)
+            foreach (int n in calls) CollectPanicCleanupHelper(Site(n), Function(n));
         for (int n = 1; n < tree.Count; n++)
         {
             switch (Kind(n))
@@ -57,31 +60,47 @@ internal sealed partial class RustDocument
         bool factory = canonical is "std::vec::Vec::with_capacity" or "alloc::vec::Vec::with_capacity" ||
             canonical == "Vec::with_capacity" && PreludeVec(call.Node);
         bool growth = call.Method is "reserve" or "reserve_exact" or "try_reserve" or "try_reserve_exact" or "resize" or "resize_with" &&
-            Vector(Type(call.Receiver));
+            AllocationVector(call.Receiver);
         if (factory && ZipTargetAllocation(call, function)) return;
-        if (factory || growth) AllocationReview(call.Node, extent, function, growth ? call.Receiver : -1);
+        if ((factory || growth) && Reachable(call.Node).State != "unreachable")
+            AllocationReview(call.Node, extent, function, growth ? call.Receiver : -1);
+    }
+
+    private bool AllocationVector(int receiver)
+    {
+        if (Vector(Type(receiver))) return true;
+        if (ReceiverMember(Unwrap(receiver), 0) is {} member)
+            return Vector(member.Document.DeclaredType(member.Document.Field(member.Node, "type"), conditionalAlias: true));
+        return Vector(DeclaredType(LocalTypeNode(receiver), conditionalAlias: true));
     }
 
     private void CollectRepeatAllocation(int n)
     {
-        if (Macro(n) != "vec" || !Admitted(n)) return;
+        if (Macro(n) is not ("vec" or "std::vec" or "alloc::vec") || !Admitted(n) || Reachable(n).State == "unreachable") return;
         int tokens = Children(n).LastOrDefault(-1);
         var parts = tree.Children(tokens).Where(part => !tree[part].Extra).ToArray();
-        if (parts.Length != 5 || Kind(parts[2]) != ";" || Kind(parts[3]) != "identifier") return;
+        int separator = Array.FindIndex(parts, part => Kind(part) == ";");
+        if (separator < 0 || separator + 2 >= parts.Length || Kind(parts[separator + 1]) != "identifier") return;
+        bool cast = parts.Length == separator + 5 && Text(parts[separator + 2]) == "as" && Text(parts[separator + 3]) == "usize";
+        if (!cast && parts.Length != separator + 3) return;
         int function = Function(n);
-        if (Kind(function) == "function_item") AllocationReview(n, parts[3], function, -1);
+        if (Kind(function) == "function_item") AllocationReview(n, parts[separator + 1], function, -1, cast);
     }
 
-    private void AllocationReview(int node, int extent, int function, int receiver)
+    private void AllocationReview(int node, int extent, int function, int receiver, bool decodedOnly = false)
     {
         int arithmetic = SizeArithmetic(extent, 0);
-        int parameter = ParameterOrigin(extent, function, 0, allowCallDependencies: arithmetic >= 0);
-        var read = parameter < 0 ? ReadExtent(extent, function) : null;
+        // A provider argument alone cannot explain the length of an awaited result.
+        // Explicit size arithmetic warrants review of the result's units and limits.
+        int parameter = decodedOnly ? -1 :
+            ParameterOrigin(extent, function, 0, allowCallDependencies: true, stopAtAwait: arithmetic < 0);
+        var read = parameter < 0 ? ReadExtent(extent, node, function, receiver) : null;
         if (read is {} bytes) parameter = bytes.Parameter;
-        if (parameter < 0) return;
+        if (parameter < 0 && read == null) return;
         var operands = Operands(("allocation", node), ("extent", extent), ("allocation_definition", function),
             ("input_parameter", parameter), ("allocation_receiver", receiver), ("read_fill", read?.Read ?? -1),
-            ("decoded_length", read?.Decode ?? -1));
+            ("decoded_length", read?.Decode ?? -1), ("length_buffer", read?.Buffer ?? -1),
+            ("allocation_guard", read?.Guard ?? -1), ("reader_type", read?.ReaderType ?? -1));
         Marker(node, "rust-allocation-extent-review", Allocation, operands, ["CWE-789", "CWE-400"], "rust-allocation-extent");
         if (arithmetic >= 0)
             Marker(node, "rust-allocation-extent-arithmetic-review", Allocation,
@@ -100,34 +119,34 @@ internal sealed partial class RustDocument
         return call.Receiver >= 0 && IsValueMethod(call.Method) ? SizeArithmetic(call.Receiver, depth + 1) : -1;
     }
 
-    private int ParameterOrigin(int expression, int function, int depth, bool allowCallDependencies = false)
+    private int ParameterOrigin(int expression, int function, int depth, bool allowCallDependencies = false, bool stopAtAwait = false)
     {
-        int n = Unwrap(expression);
+        int n = Unwrap(expression, unwrapAwait: !stopAtAwait);
         if (depth >= BindingDepth || n < 0 || tree[n].End - tree[n].Start > 4096 || Function(n) != function) return -1;
         if (Kind(n) == "identifier")
         {
             if (Lookup(n, Text(n)) is not {} binding || !Stable(binding, n)) return -1;
             return Kind(binding.Site) == "parameter" && binding.Scope == function ? binding.Site :
                 binding.Value >= 0 && !Children(binding.Site).Any(i => Kind(i) == "mutable_specifier") ?
-                    ParameterOrigin(binding.Value, function, depth + 1, allowCallDependencies) : -1;
+                    ParameterOrigin(binding.Value, function, depth + 1, allowCallDependencies, stopAtAwait) : -1;
         }
         if (Kind(n) == "call_expression")
         {
             var call = Site(n);
-            if (IsValueMethod(call.Method) || call.Method is "len" or "try_into" or "saturating_add" or "checked_add" or "checked_mul")
+            if (allowCallDependencies || IsValueMethod(call.Method) || call.Method is "len" or "try_into" or "saturating_add" or "checked_add" or "checked_mul")
             {
-                int fromReceiver = ParameterOrigin(call.Receiver, function, depth + 1, allowCallDependencies);
+                int fromReceiver = ParameterOrigin(call.Receiver, function, depth + 1, allowCallDependencies, stopAtAwait);
                 if (fromReceiver >= 0) return fromReceiver;
             }
             if (allowCallDependencies)
                 foreach (int argument in call.Arguments)
-                    if (ParameterOrigin(argument, function, depth + 1, true) is >= 0 and var origin) return origin;
+                    if (ParameterOrigin(argument, function, depth + 1, true, stopAtAwait) is >= 0 and var origin) return origin;
             return -1;
         }
-        if (Kind(n) == "field_expression") return ParameterOrigin(Field(n, "value"), function, depth + 1, allowCallDependencies);
+        if (Kind(n) == "field_expression") return ParameterOrigin(Field(n, "value"), function, depth + 1, allowCallDependencies, stopAtAwait);
         if (Kind(n) is "binary_expression" or "index_expression" or "unary_expression")
             foreach (int child in Children(n))
-                if (ParameterOrigin(child, function, depth + 1, allowCallDependencies) is >= 0 and var origin) return origin;
+                if (ParameterOrigin(child, function, depth + 1, allowCallDependencies, stopAtAwait) is >= 0 and var origin) return origin;
         return -1;
     }
 
@@ -140,7 +159,7 @@ internal sealed partial class RustDocument
             string type = Type(call.Receiver);
             bool extraction = type is "tar::Archive" or "zip::ZipArchive" or "zip::read::ZipArchive" && call.Method is "unpack" or "extract";
             bool entry = type == "tar::Entry" && call.Method is "unpack" or "unpack_in";
-            if (extraction || entry)
+            if ((extraction || entry) && Reachable(n).State != "unreachable")
             {
                 Marker(n, entry ? "rust-archive-entry-extraction-review" : "rust-archive-extraction-review", Archive,
                     Operands(("archive_operation", n), ("archive_receiver", call.Receiver), ("destination", call.Arg(0)),
@@ -150,7 +169,7 @@ internal sealed partial class RustDocument
             return;
         }
 
-        if (!observations.TryGetValue(("rust-filesystem-write", n), out var write) ||
+        if (!observations.TryGetValue(("rust-filesystem-write", n), out var write) || Reachable(n).State == "unreachable" ||
             !write.Operands.TryGetValue("path", out int destination) || ArchiveName(destination, 0) is not (>= 0 and var name)) return;
         Marker(n, "rust-archive-entry-write-review", Archive,
             Operands(("archive_operation", n), ("archive_entry_name", name), ("destination", destination), ("archive_definition", function)),
@@ -170,34 +189,39 @@ internal sealed partial class RustDocument
         return call.Arguments.Length == 0 && IsValueMethod(call.Method) ? ArchiveName(call.Receiver, depth + 1) : -1;
     }
 
+    private static bool MemoryOperation(Call call, string canonical) => call.Method is
+        "set_len" or "get_unchecked" or "get_unchecked_mut" or "add" or "sub" or "offset" or
+        "assume_init" or "assume_init_ref" or "assume_init_mut" or "assume_init_read" or "assume_init_drop" ||
+        canonical is "std::slice::from_raw_parts" or "std::slice::from_raw_parts_mut" or "core::slice::from_raw_parts" or
+        "core::slice::from_raw_parts_mut" or "std::mem::transmute" or "core::mem::transmute" or
+        "std::mem::transmute_copy" or "core::mem::transmute_copy";
+
     private void CollectMemory(Call call, string canonical, int function)
     {
         int n = call.Node, first = call.Arg(0), second = call.Arg(1);
-        if (observations.ContainsKey((SliceSink, n)) || Ancestor(n, "unsafe_block") >= 0 && CollectBufferPublication(call, function)) return;
+        if (Reachable(n).State == "unreachable" || observations.ContainsKey((SliceSink, n)) ||
+            Ancestor(n, "unsafe_block") >= 0 && CollectBufferPublication(call, function)) return;
         if (first < 0 && call.Receiver < 0) return;
         string type = Type(call.Receiver);
         int typeNode = LocalTypeNode(call.Receiver);
         string typeKind = Kind(typeNode);
-        bool pointer = typeKind == "pointer_type";
+        bool pointer = typeKind == "pointer_type" ||
+            call.Method is "add" or "sub" or "offset" && PointerAcquisition(call.Receiver) >= 0;
         string? rule = (canonical, call.Method) switch
         {
             ("std::slice::from_raw_parts" or "std::slice::from_raw_parts_mut" or "core::slice::from_raw_parts" or "core::slice::from_raw_parts_mut", _)
-                when second >= 0 => "rust-safe-raw-memory-boundary-review",
-            ("std::ptr::copy" or "std::ptr::copy_nonoverlapping" or "core::ptr::copy" or "core::ptr::copy_nonoverlapping", _)
-                when call.Arg(2) >= 0 => "rust-safe-raw-memory-boundary-review",
-            ("Vec::from_raw_parts" or "std::vec::Vec::from_raw_parts" or "alloc::vec::Vec::from_raw_parts", _)
-                when call.Arg(2) >= 0 => "rust-vector-metadata-review",
+                when second >= 0 && Visibility(function).Length != 0 && PointerParameter(first, function) >= 0 =>
+                    "rust-safe-raw-memory-boundary-review",
             ("std::mem::transmute" or "core::mem::transmute" or "std::mem::transmute_copy" or "core::mem::transmute_copy", _) =>
                 "rust-transmute-representation-review",
             (_, "set_len") when Vector(type) => "rust-vector-length-publication-review",
             (_, "get_unchecked" or "get_unchecked_mut") when Vector(type) || typeKind == "array_type" => "rust-unchecked-index-review",
             (_, "add" or "sub" or "offset") when pointer => "rust-pointer-offset-review",
-            (_, "assume_init" or "assume_init_ref" or "assume_init_mut" or "assume_init_read")
+            (_, "assume_init" or "assume_init_ref" or "assume_init_mut" or "assume_init_read" or "assume_init_drop")
                 when type is "std::mem::MaybeUninit" or "core::mem::MaybeUninit" => "rust-assume-initialized-review",
             _ => null
         };
         if (rule == null || Ancestor(n, "unsafe_block") < 0) return;
-        if (rule == "rust-vector-metadata-review") CollectVectorOwnership(call, function);
         string cwe = rule switch
         {
             "rust-assume-initialized-review" => "CWE-457",
@@ -222,13 +246,14 @@ internal sealed partial class RustDocument
 
     private void CollectParserIndex(int n)
     {
-        if (!Admitted(n)) return;
+        if (!Admitted(n) || Reachable(n).State == "unreachable") return;
         int function = Function(n);
         if (Kind(function) != "function_item") return;
         var parts = Children(n).ToArray();
         if (parts.Length != 2 || ParameterOrigin(parts[0], function, 0) is not (>= 0 and var parameter)) return;
         int type = Field(parameter, "type");
-        if (Kind(type) != "reference_type" || !ByteSlice(Field(type, "type"))) return;
+        int referent = Field(type, "type");
+        if (Kind(type) != "reference_type" || !ByteSlice(referent) || tree.Children(referent).Any(child => Kind(child) == ";")) return;
         ParserReview(n, parameter, function);
     }
 

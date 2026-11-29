@@ -197,6 +197,24 @@ Median full-repository JSON scan times used seven rotating fresh-process runs pe
 | Vaultwarden | 6,043.0 ms | 4,484.2 ms | 4,461.4 ms |
 | ripgrep | 1,246.9 ms | 289.2 ms | 259.2 ms |
 
+### Rust v0.19.0 review parity
+
+Rust review follows type aliases and reexports to vector receivers, including fields and source-owned helper return types. Allocation review follows successful reads and primitive decodes to the same allocation and retains rejecting guards as evidence. It also recognizes typed async reader fields and signed size reads, with checks for shadowed methods and overwritten headers. [Read extents](Mehscan/Languages/Rust/RustReadExtents.cs)
+
+Raw memory review covers copy ranges, bitwise ownership, vector layout, and destructor helpers. Review follows initialized-prefix publication through a carrier to a public constructor when the storage and size witnesses match. Archive review follows typed entry extraction, metadata permissions, and writes through a source-owned helper. Private parser reviews account for exact chunks and same-chunk length filters, and decoder reviews trace both slice and pointer back-references. Review jobs carry operation-specific questions and source captures. [Raw ownership](Mehscan/Languages/Rust/RustRawOwnership.cs) · [Cleanup helpers](Mehscan/Languages/Rust/RustCleanupHelpers.cs) · [Review contracts](Mehscan/Languages/Rust/Review/RustReviewContext.cs)
+
+Release Native AOT matched all 146 v0.19.0 reviews by rule, function and line across 95 upstream source snippets. It emitted six additional reviews. The port preserved all 65 reference observation IDs and all ten reference path IDs across nine fixture directories. All 213 Release tests passed, and the CLI reopened a v2 managed review inventory.
+
+The app comparison counted Rust source observations and reviews on the same revisions used above. Review-site matching used path, line and rule family, including the Rocket rule names. Scan times are medians of three alternating fresh-process JSON scans on Linux x64 with four workers and a warm file cache. The .NET reports were identical with one and four workers.
+
+| Application | Rust observations / Value / Comprehensive | .NET AOT observations / Value / Comprehensive | Reference Value / Comprehensive sites matched | Rust / .NET scan time |
+| --- | ---: | ---: | ---: | ---: |
+| Vaultwarden | 57 / 13 / 17 | 475 / 17 / 33 | 13 of 13 / 17 of 17 | 6,003.6 / 4,523.5 ms |
+| ripgrep | 24 / 52 / 52 | 23 / 56 / 56 | 51 of 52 / 51 of 52 | 1,269.2 / 284.1 ms |
+| Miniserve | 26 / 5 / 5 | 23 / 5 / 5 | 5 of 5 / 5 of 5 | 217.8 / 104.0 ms |
+
+The ripgrep difference comes from a fixed Git command in the build script, which the port closes. Additional Vaultwarden reviews include Reqwest dispatches with unresolved destinations and allocation size calculations. The measured parity covers these workloads and the upstream snippets. General dynamic dispatch, generic substitution and macro expansion still have partial coverage.
+
 ## Shared investigation and publication
 
 Publication interoperability was checked against v0.19.0 on Linux x64 with a local Turso 0.8.4 server. Each CLI pushed reviews staged by the other. A refresh preserved offline changes while incorporating another writer’s publication. Checkpointed replicas retained their pending changes across later pulls. A dropped commit acknowledgement was reconciled against seven complete upstream publications, and a retry advanced the local watermark and cleared the pending count. The C# CLI also recovered an interrupted replica file replacement before reopening it to the reference CLI.

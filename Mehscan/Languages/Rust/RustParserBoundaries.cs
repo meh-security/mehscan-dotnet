@@ -70,15 +70,55 @@ internal sealed partial class RustDocument
     private (int Iterator, int MinimumLength) ChunkSource(int expression)
     {
         int n = ValueOrigin(expression);
-        if (Kind(n) == "identifier" && Lookup(n, Text(n)) is { Value: >= 0 } binding &&
-            Kind(binding.Site) == "for_expression" && Stable(binding, n))
-            n = ValueOrigin(binding.Value);
+        if (Kind(n) == "identifier")
+        {
+            if (Lookup(n, Text(n)) is not {} binding || !Stable(binding, n)) return (-1, 0);
+            int parameters = Parent(binding.Site), closure = Parent(parameters);
+            var map = Site(Parent(Parent(closure)));
+            if (Kind(parameters) != "closure_parameters" || Kind(closure) != "closure_expression" || map.Method != "map" ||
+                map.Arguments.Length != 1 || map.Arg(0) != closure || !Inside(expression, closure)) return (-1, 0);
+            n = ValueOrigin(map.Receiver);
+        }
+        int guardLength = 0;
         var iterator = Site(n);
+        if (iterator.Method == "filter")
+        {
+            if (iterator.Arguments.Length != 1 || ChunkGuardLength(iterator.Arg(0)) is not (> 0 and var minimum)) return (-1, 0);
+            guardLength = minimum;
+            iterator = Site(ValueOrigin(iterator.Receiver));
+        }
         if (iterator.Method is not ("chunks" or "chunks_exact" or "rchunks" or "rchunks_exact") ||
             iterator.Arguments.Length != 1 || Integer(iterator.Arg(0)) is not (> 0 and var size) ||
-            !ByteOperand(iterator.Receiver)) return (-1, 0);
+            !ChunkByteOperand(iterator.Receiver)) return (-1, 0);
         bool exact = iterator.Method is "chunks_exact" or "rchunks_exact";
-        return (iterator.Node, exact ? size : 0);
+        return (iterator.Node, exact ? size : Math.Min(size, guardLength));
+    }
+
+    private int ChunkGuardLength(int closure)
+    {
+        if (Kind(closure) != "closure_expression" ||
+            Children(Field(closure, "parameters")).Take(2).ToArray() is not [var parameter] || Kind(parameter) != "identifier")
+            return 0;
+        int comparison = Unwrap(Field(closure, "body"));
+        if (Kind(comparison) != "binary_expression") return 0;
+        string op = Named(comparison, "operator");
+        int left = Field(comparison, "left"), right = Field(comparison, "right");
+        if (op is "<=" or "<") (left, right) = (right, left);
+        else if (op is not (">=" or ">")) return 0;
+        var len = Site(Unwrap(left));
+        int receiver = Unwrap(len.Receiver);
+        if (len.Method != "len" || len.Arguments.Length != 0 || Kind(receiver) != "identifier" ||
+            Lookup(receiver, Text(receiver))?.Name != parameter || Integer(right) is not (< int.MaxValue and var minimum)) return 0;
+        return minimum + (op is ">" or "<" ? 1 : 0);
+    }
+
+    private bool ChunkByteOperand(int expression)
+    {
+        if (ByteOperand(expression)) return true;
+        if (CallDefinition(Site(ValueOrigin(expression))) is not {} producer) return false;
+        var doc = producer.Document;
+        int type = doc.Field(producer.Node, "return_type");
+        return Vector(doc.DeclaredType(type)) && doc.Text(doc.FirstTypeArgument(type)) == "u8";
     }
 
     private bool ByteOperand(int n)
@@ -95,25 +135,61 @@ internal sealed partial class RustDocument
     {
         int body = Field(loop, "body"), function = Function(loop);
         if (body < 0 || Kind(function) != "function_item" || Reachable(loop).State == "unreachable") return;
-        foreach (int update in Within(body, "assignment_expression"))
+        foreach (int statement in Children(body))
         {
+            int update = UnwrapStatement(statement);
+            if (Kind(update) != "assignment_expression") continue;
             int cursor = Field(update, "left");
-            if (Kind(cursor) != "identifier" || Lookup(cursor, Text(cursor)) is not {} binding) continue;
+            if (Kind(cursor) != "identifier" || Lookup(cursor, Text(cursor)) is not {} binding ||
+                binding.Site >= loop || !Children(binding.Site).Any(n => Kind(n) == "mutable_specifier")) continue;
             int read = ValueOrigin(Field(update, "right"));
-            if (Kind(read) != "index_expression") continue;
-            var pieces = Children(read).ToArray();
-            if (pieces is not [var input, var index] || !ByteOperand(input) || Kind(index) != "identifier" ||
-                Lookup(index, Text(index)) != binding) continue;
-            foreach (var growth in CallsIn(function))
-            {
-                if (!Inside(growth.Node, body) || growth.Method is not ("push" or "extend" or "extend_from_slice") ||
-                    !Vector(Type(growth.Receiver)) || Kind(growth.Arg(0)) != "identifier" ||
-                    Lookup(growth.Arg(0), Text(growth.Arg(0))) != binding) continue;
-                Marker(update, "rust-input-chain-growth-review", Parser, Operands(("cursor_update", update), ("input_read", read),
-                    ("growth", growth.Node), ("loop_definition", loop), ("parser_definition", function)), ["CWE-400", "CWE-834"],
-                    "input-linked-parser-growth");
-                return;
-            }
+            if (Kind(read) != "index_expression" || Children(read).ToArray() is not [var table, var index] ||
+                !SameBinding(index, cursor)) continue;
+            int input = ParameterOrigin(table, function, 0);
+            int type = Field(Field(input, "type"), "type");
+            if (Kind(type) != "array_type" || Text(Children(type).FirstOrDefault(-1)) is not ("u8" or "u16" or "u32" or "u64" or "usize"))
+                continue;
+            var growth = CallsIn(function).FirstOrDefault(call => Parent(Parent(call.Node)) == body &&
+                call.Method is "push" or "extend" or "extend_from_slice" && Vector(Type(call.Receiver)));
+            if (growth.Arguments == null || BoundedChain(body, loop, cursor, growth.Node)) continue;
+            Marker(growth.Node, "rust-input-chain-growth-review", Parser, Operands(("cursor_update", update), ("input_read", read),
+                ("input_parameter", input), ("growth", growth.Node), ("loop_definition", loop),
+                ("parser_definition", function)), ["CWE-400", "CWE-834"], "input-linked-parser-growth");
+            return;
         }
+    }
+
+
+    private bool BoundedChain(int block, int loop, int cursor, int growth)
+    {
+        foreach (int statement in Children(block))
+        {
+            if (statement >= growth) break;
+            int branch = UnwrapStatement(statement);
+            if (Kind(branch) != "if_expression" ||
+                Kind(UnwrapStatement(Children(Field(branch, "consequence")).FirstOrDefault(-1))) is not
+                    ("break_expression" or "return_expression")) continue;
+            int condition = Field(branch, "condition");
+            if (Kind(condition) == "unary_expression" && tree.Text(condition).StartsWith("!"u8))
+            {
+                var insert = Site(Children(condition).FirstOrDefault(-1));
+                int receiver = Unwrap(insert.Receiver);
+                if (insert.Method == "insert" && SameBinding(insert.Arg(0), cursor) &&
+                    Lookup(receiver, Text(receiver)) is { Value: >= 0 } set && set.Site < loop &&
+                    Type(receiver) is "std::collections::HashSet" or "std::collections::BTreeSet" &&
+                    !Within(block, "call_expression").Any(n => n != insert.Node && SameBinding(Site(n).Receiver, receiver)) &&
+                    !writes.Any(n => Inside(n, block) && SameBinding(Field(n, "left"), receiver))) return true;
+            }
+            if (Kind(condition) != "binary_expression" || Named(condition, "operator") is not (">" or ">=")) continue;
+            int counter = Field(condition, "left");
+            if (Kind(counter) != "identifier" || SameBinding(counter, cursor) || Integer(Field(condition, "right")) == null ||
+                Lookup(counter, Text(counter)) is not { Value: >= 0 } initial || initial.Site >= loop ||
+                Integer(initial.Value) == null) continue;
+            var updates = writes.Where(n => Inside(n, block) && SameBinding(Field(n, "left"), counter)).Take(2).ToArray();
+            if (updates is [var step] && step < branch && Parent(Parent(step)) == block &&
+                Kind(step) == "compound_assignment_expr" && Named(step, "operator") == "+=" &&
+                Integer(Field(step, "right")) is > 0) return true;
+        }
+        return false;
     }
 }

@@ -19,7 +19,7 @@ internal sealed partial class RustDocument
         for (int depth = 0; depth < BindingDepth; depth++)
         {
             var call = Site(n);
-            if (call.Receiver < 0 || call.Method is not ("unwrap" or "expect" or "ok" or "as_ref" or "as_mut" or "map_err")) break;
+            if (call.Receiver < 0 || call.Method is not ("unwrap" or "expect" or "ok" or "ok_or" or "ok_or_else" or "as_ref" or "as_mut" or "map_err")) break;
             n = ValueOrigin(call.Receiver);
         }
         return n;
@@ -34,6 +34,9 @@ internal sealed partial class RustDocument
         if (Kind(a) == "identifier" && Kind(b) == "identifier")
             return Lookup(a, Text(a)) is {} binding && Lookup(b, Text(b)) == binding;
         if (Kind(a) == "self" && Kind(b) == "self") return Function(a) == Function(b);
+        if (Kind(a) == "unary_expression" && Kind(b) == "unary_expression" &&
+            tree.Text(a).StartsWith("*"u8) && tree.Text(b).StartsWith("*"u8))
+            return SameValue(Children(a).FirstOrDefault(-1), Children(b).FirstOrDefault(-1), depth + 1);
         if (Kind(a) == "field_expression" && Kind(b) == "field_expression" && Named(a, "field") == Named(b, "field"))
             return SameValue(Field(a, "value"), Field(b, "value"), depth + 1);
         return Kind(a) == "integer_literal" && Kind(b) == "integer_literal" && Text(a) == Text(b);

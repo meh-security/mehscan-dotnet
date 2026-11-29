@@ -35,7 +35,7 @@ internal sealed partial class RustDocument
 
     private string? Enclosing(int node)
     {
-        int function = Ancestor(node, "function_item");
+        int function = Kind(node) == "function_item" ? node : Ancestor(node, "function_item");
         return function < 0 ? null : Named(function, "name");
     }
 
@@ -117,13 +117,31 @@ internal sealed partial class RustDocument
     {
         for (int child = n, parent = Parent(child); parent >= 0; child = parent, parent = Parent(child))
         {
+            if (Kind(parent) == "function_item") break;
+            if (blockExits.TryGetValue(parent, out var exit) && child > exit.Site)
+                return new("unreachable", exit.Reason);
             if (Kind(parent) != "if_expression") continue;
-            var condition = Boolean(Field(parent, "condition"));
-            if (condition == false && child == Field(parent, "consequence") ||
-                condition == true && child == Field(parent, "alternative"))
-                return new("unreachable", "constant branch condition");
+            var condition = Boolean(Unwrap(Field(parent, "condition")));
+            if (condition == false && child == Field(parent, "consequence"))
+                return new("unreachable", "condition_always_false");
+            if (condition == true && child == Field(parent, "alternative"))
+                return new("unreachable", "condition_always_true");
         }
         return new("reachable");
+    }
+
+    private void IndexBlockExit(int node)
+    {
+        int statement = Kind(Parent(node)) == "expression_statement" ? Parent(node) : node;
+        int block = Parent(statement);
+        if (Kind(block) != "block" || Available(statement).State != "always") return;
+        string reason = Kind(node) switch
+        {
+            "return_expression" => "after_return",
+            "break_expression" => "after_break",
+            _ => "after_continue"
+        };
+        blockExits.TryAdd(block, (statement, reason));
     }
 
     private bool? Boolean(int n) => Kind(n) == "boolean_literal" ? Text(n) == "true" : null;

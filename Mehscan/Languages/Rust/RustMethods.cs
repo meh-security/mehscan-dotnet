@@ -67,13 +67,15 @@ internal sealed partial class RustDocument
         return null;
     }
 
-    private int LocalDeclaration(int use, string name, string kind)
+    private int LocalDeclaration(int use, string name, string kind, bool conditional = false)
     {
         if (!declarations.TryGetValue(name, out var items)) return -1;
         int target = -1, bestScope = -1, module = ModuleScope(use);
         foreach (int item in items)
         {
-            if (Kind(item) != kind || Available(item).State != "always") continue;
+            if (Kind(item) != kind) continue;
+            string state = Available(item).State;
+            if (state != "always" && (!conditional || state != "conditional")) continue;
             int scope = Scope(item);
             if (scope < module || scope < bestScope || !Inside(use, scope)) continue;
             if (scope == bestScope) { target = -1; continue; }
@@ -115,6 +117,8 @@ internal sealed partial class RustDocument
         if (depth >= BindingDepth) return null;
         int n = Unwrap(expression);
         if (Kind(n) == "self") return Model(n, "Self", project);
+        if (Kind(n) == "unary_expression" && tree.Text(n).StartsWith("*"u8))
+            return OwnerOf(Children(n).FirstOrDefault(-1), depth + 1);
         if (Kind(n) == "identifier" && Lookup(n, Text(n)) is {} binding && Stable(binding, n))
             return binding.Type >= 0 ? ModelFromType(binding.Type, depth + 1) : OwnerOf(binding.Value, depth + 1);
         if (Kind(n) == "struct_expression") return Model(n, Named(n, "name"), project);
@@ -134,7 +138,7 @@ internal sealed partial class RustDocument
     private RustSite? ModelFromType(int type, int depth)
     {
         if (depth >= BindingDepth || type < 0) return null;
-        if (Kind(type) == "reference_type") return ModelFromType(Field(type, "type"), depth + 1);
+        if (Kind(type) is "reference_type" or "pointer_type") return ModelFromType(Field(type, "type"), depth + 1);
         if (Kind(type) == "generic_type")
         {
             string name = Canonical(type, TypeSpelling(type), localValue: false);

@@ -91,6 +91,9 @@ internal sealed partial class RustDocument
                     project.VectorEffect(trait, forward.Method) is not {} implementation) continue;
                 int length = implementation.Document.VectorLengthEffect(implementation.Node);
                 if (length < 0) continue;
+                if (owner == this && factory.Document == this &&
+                    CollectCarrierConstructor(call, factory.Node, initialization, publish.Node, forward, trait, length, implementation.Document))
+                    return;
                 AddEvidence(call.Node, BufferPublication, "sensitive_operation", "buffer_length_publication",
                     Operands(("carrier_call", call.Node), ("caller_definition", function)), ["CWE-457", "CWE-119"],
                     ["review-admission-marker", "rust-buffer-initialized-prefix", "drop-carrier"], "medium",

@@ -7,8 +7,9 @@ internal sealed partial class CsharpDocument
 {
     private const string Header = "csharp-raw-response-header", Disposition = "csharp-raw-content-disposition",
         GuardedHeader = "csharp-http-header-newline-rejection", TypedDisposition = "csharp-typed-content-disposition-control",
-        RenderedLog = "csharp-rendered-log-message", StructuredLog = "csharp-structured-log-template-control",
+        StructuredLog = "csharp-structured-log-template-control",
         SensitiveLog = "csharp-sensitive-value-logging-review", HtmlFile = "csharp-aspnet-html-file-response";
+    internal const string RenderedLog = "csharp-rendered-log-message";
     public static readonly string[] OutputRuleIds = [Header, Disposition, GuardedHeader, TypedDisposition,
         RenderedLog, StructuredLog, SensitiveLog, HtmlFile, BodyWrite, TrustedHtml, HtmlEncoding];
     private static readonly SearchValues<string> SensitiveTerms = SearchValues.Create(

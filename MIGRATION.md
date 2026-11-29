@@ -27,6 +27,8 @@ On the 71 upstream .NET fixture directories, Release Native AOT retained all 19 
 
 On the combined .NET fixture workload, fresh-process Native AOT scan medians were 152.6 ms at `6cc03ce` and 152.2 ms with the C# SQL proof pass. The repeat used 25 alternating pairs, four workers, and a warm file cache.
 
+The [C# and Razor parity audit](docs/dotnet-parity-audit.md) covers the same fixture corpus, generated reference probes, and fresh runs on Hangfire, eShop, and nopCommerce.
+
 ## JavaScript and TypeScript
 
 The C# ast-grep matcher and tree-sitter runtime parse JavaScript, JSX, TypeScript, TSX and HTML. The scanner resolves ES and CommonJS imports, barrel re-exports, TypeScript path mappings, and npm and pnpm workspace packages. The EJS and Vue adapters preserve original file positions for embedded scripts. Vue single-file analysis also inspects template directives and connects DOM operations to template refs.

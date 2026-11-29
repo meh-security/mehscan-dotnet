@@ -5,6 +5,45 @@ namespace Mehscan.Dotnet.Tests;
 public sealed class CsharpScanTests
 {
     [Fact]
+    public void RenderedLogReviewsRequireAPathToTheMessage()
+    {
+        using var source = new TestRepository();
+        using var artifacts = new TestRepository();
+        source.Write("PreviewController.cs", """
+            using Microsoft.AspNetCore.Mvc;
+            using Microsoft.Extensions.Logging;
+            public sealed class PreviewController : ControllerBase
+            {
+                private readonly ILogger<PreviewController> _logger;
+
+                [HttpGet("/preview")]
+                public IActionResult Preview([FromQuery] string message, [FromQuery] string resetToken)
+                {
+                    _logger.LogWarning(message);
+                    _logger.LogWarning(StatusMessage());
+                    _logger.LogInformation("Preview reset token {ResetToken}", resetToken);
+                    return Ok();
+                }
+
+                private static string StatusMessage() => "Preview prepared";
+            }
+            """);
+
+        var report = source.Evidence();
+        var logs = report.Evidence.OfType<DotnetEvidence>().Where(e => e.RuleId == CsharpDocument.RenderedLog).ToArray();
+        Assert.Equal(2, logs.Length);
+        var linked = Assert.Single(logs, e => e.Captures!["message"].Text == "message");
+        Assert.Contains(report.SecurityPaths!, path => path.SinkEvidenceId == linked.Id);
+
+        string inventory = Path.Combine(artifacts.Root, "inventory");
+        ReviewBundles.CreateInventory(source.Root, inventory, false, null, null, null, out _);
+        var entries = ReviewBundles.InventoryList(inventory, new(Selection: "comprehensive"))["entries"]!.AsArray();
+        var log = Assert.Single(entries, e => (string?)e?["rule_id"] == CsharpDocument.RenderedLog);
+        Assert.Equal("path", (string?)log?["review_kind"]);
+        Assert.Contains(entries, e => (string?)e?["rule_id"] == "csharp-sensitive-value-logging-review");
+    }
+
+    [Fact]
     public void MinimalRouteBindsItsQueryParameterToTheMatchingFileRead()
     {
         using var repo = new TestRepository();

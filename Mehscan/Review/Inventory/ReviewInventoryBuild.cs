@@ -133,7 +133,7 @@ internal static partial class ReviewBundles
                      Tagged(anchor, JavaScriptDocument.SdkQueryResearchTag) && Words(anchor, "cwe_candidates").SequenceEqual(["CWE-89"]));
                 bool duplicate = covered || (sink && CoveredByPath(anchor, pathSinks[path], exactQuerySite)) || Superseded(anchor, local);
                 bool suppressed = duplicate || FixedOperand(anchor) || FixedJavaScriptOperand(anchor) || (Str(anchor["rule_id"]) == "csharp-cookie-httponly-flag" && CaptureText(anchor, "http_only") == "true");
-                bool requiresPath = Tagged(anchor, "review-admission:source-sink-required") || sink &&
+                bool requiresPath = Str(anchor["rule_id"]) == CsharpDocument.RenderedLog || Tagged(anchor, "review-admission:source-sink-required") || sink &&
                     Str(anchor["capability"]) is ("filesystem_read" or "filesystem_write") && JavaScriptAnalysis.Supports(files[EvidencePath(anchor)].Language);
                 bool standalone = !suppressed && !requiresPath;
                 bool selected = pathOwned.Contains(id) || standalone && sink && source;

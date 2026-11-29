@@ -73,7 +73,7 @@ Run `mehscan scan ./service --format json` for Java evidence and bounded source 
 
 ## Scanning Go
 
-Run `mehscan scan ./service --format json` for Go evidence and paths. The Go pass resolves import aliases, receiver types, named struct fields, and unique helpers within a package or across scanned packages in a `go.mod` module. It covers HTTP and gRPC inputs, `database/sql`, pgx, sqlx, GORM, MongoDB, LDAP, process launches, filesystem operations, templates, cookies and transport policy. Fixed SQL stays in evidence and its proof is available in the review inventory audit. Traced SQL inputs enter Value and unresolved query observations enter Comprehensive. [Go verification](MIGRATION.md#go)
+Run `mehscan scan ./service --format json` for Go evidence and paths. The Go pass resolves import aliases, receiver types, struct fields, and unique helpers within a package or across scanned packages in a `go.mod` module. It also resolves supported methods promoted through embedded types. It covers HTTP and gRPC inputs, `database/sql`, pgx, sqlx, GORM, XORM, MongoDB, LDAP, process launches, filesystem operations, templates, cookies and transport policy. Fixed SQL stays in evidence and its proof is available in the review inventory audit. Traced SQL inputs enter Value and unresolved query observations enter Comprehensive. [Go verification](MIGRATION.md#go)
 
 ## Repository investigation
 

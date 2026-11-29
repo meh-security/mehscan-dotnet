@@ -111,6 +111,14 @@ On Miniflux 2.2.7 at `f99dff5`, all three builds scanned 322 files with zero par
 
 The Go pass links process launches and Gob decoding to keyed field initializers through bounded factory returns and uniquely resolved callers. It records the constructor and operand locations, including actual arguments supplied by the caller. Release Native AOT found both traced operations in Value on a three-file example and produced identical reports with one and four workers. All 186 Release tests passed. Miniflux and the 38 Go fixture directories matched the previous port byte for byte. On Miniflux, fresh-process medians were 334.5 ms before and 328.4 ms after over 11 alternating pairs with four workers and a warm file cache. The paired median ratio was 1.001. [Cross-file coverage](docs/cross-file-coverage.md#implementation-by-language)
 
+### Go embedded methods and ORM queries
+
+The port resolves known methods through uniquely promoted embedded receivers. Local members shadow promoted methods, and candidates at the same depth stay unresolved. Fluent query variables retain their inferred type across assignments while fixed SQL proofs still require a stable operand. XORM captures query text and bound values on typed `Engine` and `Session` receivers alongside the existing GORM checks.
+
+On the Go source from Gogs v0.13.4 at `d958a47`, Release Native AOT increased SQL observations from 53 to 349 across the same 214 files. It recovered 130 sites previously seen only by Rust v0.19.0 and preserved the 53 existing sites. The recovered sites included all 88 previously unmatched GORM-labeled sites. The 80 HTTP query reads stayed outside SQL evidence. Fixed-text proofs increased from 44 to 312 and SQL Comprehensive reviews increased from nine to 37. SQL Value remained zero. All 191 Release tests passed and all 38 Go fixture reports matched the prior port byte for byte. Miniflux kept the same SQL observations and gained two HTTP route registrations. [Gogs revision](https://github.com/gogs/gogs/tree/d958a47a0e9d8747e399c687fdb3ec64a3b1a736)
+
+Go-only fresh-process medians on Gogs were 287.3 ms before the change, 334.6 ms after it, and 1449.2 ms for Rust over 11 rounds with four workers, rotating engine order, and a warm file cache.
+
 ## Shared investigation and publication
 
 Publication interoperability was checked against v0.19.0 on Linux x64 with a local Turso 0.8.4 server. Each CLI pushed reviews staged by the other. A refresh preserved offline changes while incorporating another writer’s publication. Checkpointed replicas retained their pending changes across later pulls. A dropped commit acknowledgement was reconciled against seven complete upstream publications, and a retry advanced the local watermark and cleared the pending count. The C# CLI also recovered an interrupted replica file replacement before reopening it to the reference CLI.

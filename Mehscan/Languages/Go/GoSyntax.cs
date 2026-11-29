@@ -258,7 +258,8 @@ internal sealed partial class GoDocument(string path, string fullPath, SourceTex
 
     private string? BindingType(Binding binding, int use, int depth)
     {
-        if (binding.Value < 0 || Contains(binding.Value, use) || !Stable(binding, use)) return null;
+        // Assignment can change the value without changing the type inferred at declaration.
+        if (binding.Value < 0 || Contains(binding.Value, use)) return null;
         return binding.Slot switch
         {
             0 => Type(binding.Value, depth + 1),
@@ -275,7 +276,7 @@ internal sealed partial class GoDocument(string path, string fullPath, SourceTex
         string? owner = Type(receiver, depth + 1);
         if (owner != null && localTypes.TryGetValue(owner, out int declaration))
             return declaration >= 0 && declaration < n && Contains(Scope(declaration), n) && projectContext?.HasDeclaredType(this, owner) != true
-                ? ReadStructFields(declaration).GetValueOrDefault(field) : null;
+                ? ReadTypeMembers(declaration).Fields.GetValueOrDefault(field) : null;
         if (owner != null && projectContext?.FieldType(this, owner, field) is {} type) return type;
         return (owner, field) switch
         {
@@ -300,6 +301,7 @@ internal sealed partial class GoDocument(string path, string fullPath, SourceTex
             "database/sql.Open" or "database/sql.OpenDB" => "database/sql.DB",
             "github.com/jmoiron/sqlx.Open" or "github.com/jmoiron/sqlx.Connect" or "github.com/jmoiron/sqlx.MustConnect" or "github.com/jmoiron/sqlx.NewDb" => "github.com/jmoiron/sqlx.DB",
             "gorm.io/gorm.Open" => "gorm.io/gorm.DB",
+            "xorm.io/xorm.NewEngine" or "xorm.io/xorm.NewEngineWithDB" or "xorm.io/xorm.NewEngineWithParams" => "xorm.io/xorm.Engine",
             "encoding/gob.NewDecoder" => "encoding/gob.Decoder",
             "crypto/md5.New" => "crypto/md5.Hash",
             "os/exec.Command" or "os/exec.CommandContext" => "os/exec.Cmd",
@@ -321,7 +323,7 @@ internal sealed partial class GoDocument(string path, string fullPath, SourceTex
                     ? GoApi.Pgx + ".Client" : null
         };
         if (known != null) return known;
-        string? receiver = Type(call.Receiver, depth + 1);
+        string? receiver = MethodReceiver(call, depth + 1);
         return (receiver, call.Method) switch
         {
             ("net/http.Request", "Cookie") => "net/http.Cookie",
@@ -330,7 +332,9 @@ internal sealed partial class GoDocument(string path, string fullPath, SourceTex
             ("database/sql.DB", "Begin" or "BeginTx") => "database/sql.Tx",
             ("database/sql.DB", "Conn") => "database/sql.Conn",
             ("database/sql.DB" or "database/sql.Tx" or "database/sql.Conn", "Prepare" or "PrepareContext") => "database/sql.Stmt",
-            ("gorm.io/gorm.DB", _) => receiver,
+            ("gorm.io/gorm.DB", "DB") => "database/sql.DB",
+            ("gorm.io/gorm.DB", _) when GormChain(call.Method) => receiver,
+            ("xorm.io/xorm.Engine" or "xorm.io/xorm.Session", _) when XormChain(receiver, call.Method) => "xorm.io/xorm.Session",
             ("html/template.Template" or "text/template.Template", "Parse" or "Funcs" or "Delims" or "Option" or "New" or "Clone") => receiver,
             ("github.com/gorilla/sessions.CookieStore", "Get" or "New") => "github.com/gorilla/sessions.Session",
             (_, "Database") when Family(receiver, GoApi.Mongo) => GoApi.Mongo + ".Database",

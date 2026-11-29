@@ -2,7 +2,7 @@ using System.Text;
 
 namespace Mehscan;
 
-internal sealed class GoProject
+internal sealed partial class GoProject
 {
     private readonly record struct PackageKey(string Directory, string Name);
     internal readonly record struct Function(GoDocument Document, int Node);
@@ -11,7 +11,7 @@ internal sealed class GoProject
     private readonly HashSet<PackageKey> modulePackages;
     private readonly HashSet<(PackageKey Package, string Name)> declared;
     private readonly ILookup<(PackageKey Package, string Name), string> globals;
-    private readonly Dictionary<(PackageKey Package, string Owner), IReadOnlyDictionary<string, string>?> types = [];
+    private readonly Dictionary<(PackageKey Package, string Owner), GoTypeMembers?> types = [];
     private readonly HashSet<(PackageKey Package, string Owner, string Member)> changedFields = [];
     private readonly HashSet<string> unknownFieldWrites = new(StringComparer.Ordinal);
     private ILookup<string, (GoDocument Document, int Call)>? callsByName;
@@ -37,10 +37,10 @@ internal sealed class GoProject
         {
             UsesExec |= doc.Imports("os/exec");
             UsesGob |= doc.Imports("encoding/gob");
-            foreach (var (owner, fields) in doc.PackageFields())
+            foreach (var (owner, members) in doc.PackageMembers())
             {
                 var key = (Package(doc), owner);
-                if (!types.TryAdd(key, fields)) types[key] = null;
+                if (!types.TryAdd(key, members)) types[key] = null;
             }
         }
     }
@@ -112,7 +112,7 @@ internal sealed class GoProject
             if (package != caller && (member.Length == 0 || !Rune.IsUpper(Rune.GetRuneAt(member, 0)))) return null;
             owner = owner[(separator + 1)..];
         }
-        var type = types.GetValueOrDefault((package, owner))?.GetValueOrDefault(member);
+        var type = types.GetValueOrDefault((package, owner))?.Fields.GetValueOrDefault(member);
         return type != null && package != caller && types.ContainsKey((package, type)) ? module + "." + type : type;
     }
 
@@ -141,7 +141,7 @@ internal sealed class GoProject
     }
 
     internal bool StableField(GoDocument access, GoDocument doc, string owner, string member) =>
-        FieldOwner(doc, owner) is {} key && types.GetValueOrDefault(key)?.ContainsKey(member) == true &&
+        FieldOwner(doc, owner) is {} key && types.GetValueOrDefault(key)?.Fields.GetValueOrDefault(member) != null &&
         (key.Package == Package(access) || member.Length > 0 && Rune.IsUpper(Rune.GetRuneAt(member, 0))) &&
         !unknownFieldWrites.Contains(member) && !changedFields.Contains((key.Package, key.Owner, member)) &&
         !changedFields.Contains((key.Package, key.Owner, ""));
@@ -168,26 +168,13 @@ internal sealed partial class GoDocument
     internal IEnumerable<string> PackageNames() =>
         Functions.Keys.Concat(packageTypes.Select(n => Name(n, "name"))).Concat(bindings.Where(p => p.Value.Any(b => b.Scope == 0)).Select(p => p.Key));
 
-    internal IEnumerable<(string Name, IReadOnlyDictionary<string, string> Fields)> PackageFields()
+    internal IEnumerable<(string Name, GoTypeMembers Members)> PackageMembers()
     {
         foreach (int declaration in packageTypes)
         {
             string name = Name(declaration, "name");
-            if (name.Length > 0) yield return (name, ReadStructFields(declaration));
+            if (name.Length > 0) yield return (name, ReadTypeMembers(declaration));
         }
-    }
-
-    private IReadOnlyDictionary<string, string> ReadStructFields(int declaration)
-    {
-        int structure = Field(declaration, "type");
-        if (Kind(structure) != "struct_type" || !Valid(structure)) return System.Collections.Frozen.FrozenDictionary<string, string>.Empty;
-        int fields = Children(structure).FirstOrDefault(n => Kind(n) == "field_declaration_list", -1);
-        return Children(fields).Where(n => Kind(n) == "field_declaration")
-            .SelectMany(n => Children(n).Where(id => tree.FieldName(id) == "name")
-                .Select(id => (Name: Text(id), Type: DeclaredType(Field(n, "type")))))
-            .GroupBy(f => f.Name, StringComparer.Ordinal)
-            .Where(g => g.Count() == 1 && g.Single().Type != null)
-            .ToDictionary(g => g.Key, g => g.Single().Type!, StringComparer.Ordinal);
     }
 
     internal IEnumerable<(string Name, string Type)> PackageTypes()
@@ -234,7 +221,8 @@ internal sealed partial class GoDocument
                 foreach (int index in ParameterInputs(filter, parameters, 0).Distinct())
                     yield return new(this, function, index, "go-ldap-filter-query-summary");
             }
-            if (observation.Item.RuleId is "go-database-query" or "go-extended-sqlx-query" or "go-extended-pgx-query")
+            if (observation.Item.RuleId is "go-database-query" or "go-extended-sqlx-query" or "go-extended-pgx-query" or "go-xorm-query" &&
+                !observation.Item.Tags.Contains("query-role:structured-filter"))
             {
                 if (!observation.Operands.TryGetValue("query", out int query)) continue;
                 foreach (int index in ParameterInputs(query, parameters, 0).Distinct())

@@ -6,13 +6,18 @@ internal sealed partial class GoDocument
 {
     private void CollectDatabase(Call call)
     {
-        string? receiver = Type(call.Receiver);
+        string? receiver = MethodReceiver(call);
         string method = call.Method;
         bool context = method.EndsWith("Context", StringComparison.Ordinal);
         string operation = context ? method[..^7] : method;
         if (receiver == "gorm.io/gorm.DB")
         {
             CollectGorm(call);
+            return;
+        }
+        if (receiver is "xorm.io/xorm.Engine" or "xorm.io/xorm.Session")
+        {
+            CollectXorm(call, receiver);
             return;
         }
         if (Family(receiver, GoApi.Mongo) && receiver!.EndsWith(".Collection", StringComparison.Ordinal) &&
@@ -53,7 +58,7 @@ internal sealed partial class GoDocument
     {
         var prepare = Site(OriginValue(call.Receiver));
         if (prepare.Method is not ("Prepare" or "PrepareContext") ||
-            Type(prepare.Receiver) is not ("database/sql.DB" or "database/sql.Tx" or "database/sql.Conn")) return;
+            MethodReceiver(prepare) is not ("database/sql.DB" or "database/sql.Tx" or "database/sql.Conn")) return;
         int query = prepare.Arg(prepare.Method == "PrepareContext" ? 1 : 0);
         if (query < 0 || !FixedQuery(query, 0)) return;
         int first = context ? 1 : 0;
@@ -76,29 +81,6 @@ internal sealed partial class GoDocument
 
     [GeneratedRegex(@"\bwhere\s+(?:[a-z_]\w*\.)?(?:id|[a-z_]\w*_id)\s*=\s*(\?|\$[1-9]\d*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex SqlIdSlot();
-
-    private void CollectGorm(Call call)
-    {
-        if (call.Method is not ("Where" or "Or" or "Not" or "Raw" or "Exec" or "Order" or "Select" or "Group" or "Having" or "Joins" or "Table") || call.Arg(0) < 0) return;
-        int query = call.Arg(0);
-        bool structured = call.Method is "Where" or "Or" or "Not" && StructuredCondition(query);
-        List<string> tags = ["database", "gorm", call.Method];
-        if (structured) tags.AddRange(["query-role:structured-filter", "query-structure:gorm-condition-object"]);
-        var operands = Operands(("query", query), ("structured_filter", structured ? query : -1), ("parameters", call.Arg(1)));
-        for (int i = 2; i < call.Args.Length; i++) operands.Add("bound_argument_" + (i - 1), call.Args[i]);
-        Synthetic(call.Node, "go-gorm-query", "sink", "database_query", Cwes("CWE-89"), [.. tags], operands);
-        if (!structured && call.Method is "Where" or "Or" or "Not" or "Raw" or "Exec" or "Having" or "Joins" or "Select" &&
-            call.Arg(1) >= 0 && FixedQuery(query, 0))
-            Catalog(call.Node, "go-sql-parameterization", Operands(("parameter", call.Arg(1)), ("query", query)));
-    }
-
-    private bool StructuredCondition(int n)
-    {
-        string? type = Type(n);
-        if (type == null) return false;
-        if (type.StartsWith("map[", StringComparison.Ordinal) || type.StartsWith("struct{", StringComparison.Ordinal)) return true;
-        return Subtree(0).Any(i => Kind(i) == "type_spec" && Name(i, "name") == type && Kind(Field(i, "type")) == "struct_type");
-    }
 
     private bool FixedQuery(int n, int depth)
     {

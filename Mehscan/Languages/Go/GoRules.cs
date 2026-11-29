@@ -52,7 +52,7 @@ internal sealed partial class GoDocument
 
     private void CollectRequest(Call call)
     {
-        string? type = Type(call.Receiver);
+        string? type = MethodReceiver(call);
         bool request = type == "net/http.Request" && call.Method is "FormValue" or "PostFormValue" or "PathValue" or "Cookie" ||
             type == "github.com/gin-gonic/gin.Context" && call.Method is "PostForm" or "Query" or "Param" or "GetHeader" or "Cookie" ||
             Family(type, "github.com/labstack/echo") && call.Method is "QueryParam" or "Param" or "FormValue" ||
@@ -140,7 +140,7 @@ internal sealed partial class GoDocument
             case "github.com/gin-gonic/gin.BasicAuth": Symbols(call, "go-gin-basic-authentication"); break;
             case "crypto/hmac.New": Symbols(call, "go-hash-algorithm-selection"); break;
         }
-        string? receiver = Type(call.Receiver);
+        string? receiver = MethodReceiver(call);
         if (call.Method == "Do" && receiver == "net/http.Client" && call.Arg(0) >= 0)
             Catalog(call.Node, "go-outbound-http", Operands(("request", call.Arg(0))));
         if (call.Method == "Decode" && call.Arg(0) >= 0)

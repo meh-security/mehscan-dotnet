@@ -35,7 +35,11 @@ internal sealed partial class GoDocument
         bool standard = receiver is "database/sql.DB" or "database/sql.Tx" or "database/sql.Conn";
         bool pgx = Family(receiver, GoApi.Pgx);
         bool sqlx = Family(receiver, "github.com/jmoiron/sqlx");
-        if (!standard && !pgx && !sqlx) return;
+        if (!standard && !pgx && !sqlx)
+        {
+            CollectXormInterface(call, receiver);
+            return;
+        }
         if (operation is not ("Query" or "QueryRow" or "Exec" or "Prepare" or "NamedExec" or "NamedQuery" or "Get" or "Select" or "Queryx" or "QueryRowx" or "Preparex" or "PrepareNamed")) return;
         if (!sqlx && operation is "NamedExec" or "NamedQuery" or "Get" or "Select" or "Queryx" or "QueryRowx" or "Preparex" or "PrepareNamed") return;
         int at = pgx && operation == "Prepare" ? 2 : pgx || context ? 1 : 0;

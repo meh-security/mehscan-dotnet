@@ -30,7 +30,7 @@ internal sealed partial class GoDocument
         "go-dynamic-code-restriction" => Site(n).Canonical == "plugin.Open" && Site(Site(n).Arg(0)).Canonical == "path/filepath.Base",
         "go-redirect-destination-validation" => Subtree(n).Any(i => Kind(i) == "call_expression" && Site(i) is { Method: "IsAbs" } call && Type(call.Receiver) == "net/url.URL"),
         "go-url-destination-validation" => Subtree(n).Any(i => Kind(i) == "selector_expression" && Type(Field(i, "operand")) == "net/url.URL"),
-        "go-extended-dynamic-expression" => Family(Type(Site(n).Receiver), "github.com/dop251/goja") || Family(Type(Site(n).Receiver), "github.com/traefik/yaegi"),
+        "go-extended-dynamic-expression" => MethodReceiver(Site(n)) == GoApi.Otto + ".Otto",
         _ => false
     };
 

@@ -129,6 +129,16 @@ A typed Otto probe identified an implementation gap beyond the fixture compariso
 
 On Gogs, the 113 remaining Rust-only SQL sites include 80 HTTP `Query` reads and six subprocess wrapper calls classified as SQL. Three direct calls use an unresolved XORM interface, and 24 are procedural call summaries. Trace those summaries to the callee's actual query text and bound values before using them as parity requirements. The catalog audit found no YAML-only change to apply for these differences. [Language-port checklist](docs/language-port-checklist.md#audit-reference-rule-coverage)
 
+### Go receiver and SQL summary follow-up
+
+The Otto rule now binds the declared SDK type and aliased constructors. XORM interface evidence requires a concrete engine or session at a bound caller and compatible arguments at the other possible direct calls. The trace follows stable aliases and private parameters within the scan. ORM summaries follow the callee's query operand and report separately bound data as parameterization evidence. [Receiver checks](Mehscan/Languages/Go/GoRules.cs) · [Interface receivers](Mehscan/Languages/Go/GoInterfaceReceivers.cs) · [Focused tests](tests/Mehscan.Tests/Languages/Go/GoBoundaryTests.cs)
+
+The 24 Gogs call summaries from the audit pointed to 13 database handles, seven IDs or models used as data, two branch choices, and two backup inputs. The backup statements derive their SQL identifiers from schema metadata. The port keeps those arguments out of SQL-text summaries and retains the underlying operations for review where their query structure is unresolved.
+
+Release Native AOT recovered the three previously missed XORM calls on Gogs and bound 17 further interface calls. It produced bound-value summaries at 18 of the 24 audited caller sites. SQL observations rose from 349 to 371, fixed-text proofs from 312 to 332, and SQL Comprehensive reviews from 37 to 39. SQL Value remained zero. All 197 Release tests passed. The port matched its previous Miniflux report and all 38 Go fixture reports byte for byte.
+
+On the same Go-only Gogs input, fresh-process medians were 315.8 ms before and 336.9 ms after over 11 alternating pairs with four workers and a warm file cache.
+
 ## Shared investigation and publication
 
 Publication interoperability was checked against v0.19.0 on Linux x64 with a local Turso 0.8.4 server. Each CLI pushed reviews staged by the other. A refresh preserved offline changes while incorporating another writer’s publication. Checkpointed replicas retained their pending changes across later pulls. A dropped commit acknowledgement was reconciled against seven complete upstream publications, and a retry advanced the local watermark and cleared the pending count. The C# CLI also recovered an interrupted replica file replacement before reopening it to the reference CLI.

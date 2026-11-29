@@ -34,6 +34,7 @@ internal sealed partial class GoDocument
         "net/http.ResponseWriter" => name == "Header",
         "net/url.URL" => name is "Query" or "IsAbs" or "String",
         "encoding/gob.Decoder" => name == "Decode",
+        GoApi.Otto + ".Otto" => name == "Run",
         _ => false
     };
 

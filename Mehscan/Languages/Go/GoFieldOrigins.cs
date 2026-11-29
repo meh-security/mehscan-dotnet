@@ -36,9 +36,9 @@ internal sealed partial class GoDocument
         }
     }
 
-    private GoProject.Function? InvocationTarget(GoProject project, Call call)
+    private GoProject.Function? InvocationTarget(GoProject project, Call call, int depth = 0)
     {
-        if (call.Method.Length == 0) return null;
+        if (call.Method.Length == 0 || depth >= FlowDepth) return null;
         if (call.Receiver < 0 && Lookup(call.Function) != null) return null;
         var declaration = this;
         string? module = call.Module, receiver = null;
@@ -48,11 +48,12 @@ internal sealed partial class GoDocument
             if (receiver == null)
             {
                 var factory = Site(OriginValue(call.Receiver));
-                if (factory.Method.Length == 0 || factory.Receiver >= 0 && factory.Module == null ||
-                    factory.Receiver < 0 && Lookup(factory.Function) != null ||
-                    project.Resolve(this, factory.Module, null, factory.Method) is not {} target) return null;
+                if (InvocationTarget(project, factory, depth + 1) is not {} target) return null;
                 declaration = target.Document;
-                receiver = declaration.DeclaredType(declaration.Field(target.Node, "result"));
+                int result = declaration.Field(target.Node, "result");
+                if (declaration.Kind(result) == "parameter_list")
+                    result = declaration.Field(declaration.Children(result).FirstOrDefault(-1), "type");
+                receiver = declaration.DeclaredType(result);
                 if (receiver == null) return null;
             }
             if (declaration.localTypes.ContainsKey(receiver)) return null;
@@ -127,17 +128,8 @@ internal sealed partial class GoDocument
         var invocation = frame.Invocation;
         var call = invocation.Document.Site(invocation.Node);
         if (Contains(Field(function, "receiver"), binding.Name)) return invocation with { Node = call.Receiver };
-        int position = 0, slot = -1;
-        foreach (int declaration in Children(Field(function, "parameters")))
-        {
-            if (Kind(declaration) == "variadic_parameter_declaration") return null;
-            foreach (int name in Children(declaration).Where(n => tree.FieldName(n) == "name"))
-            {
-                if (name == binding.Name) slot = position;
-                position++;
-            }
-        }
-        return slot >= 0 && position == call.Args.Length ? invocation with { Node = call.Arg(slot) } : null;
+        var (slot, arity) = ParameterSlot(function, binding.Name);
+        return slot >= 0 && arity == call.Args.Length ? invocation with { Node = call.Arg(slot) } : null;
     }
 
     private bool EscapedBefore(Binding binding, int use)

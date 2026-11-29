@@ -49,7 +49,7 @@ internal static class GoScanner
             using var time = context.Profile?.Measure("analysis");
             doc.Collect(catalog.Patterns, catalog.Definitions, project);
         });
-        using (context.Profile?.Measure("go_project_context")) project.LinkCalls(parsed, IsReported);
+        using (context.Profile?.Measure("go_project_context")) project.LinkCalls(parsed, IsReported, context.Changes == null);
         Parallel.For(0, documents.Length, context.Workers, i =>
         {
             if (documents[i] is not {} doc || selected != null && !selected.Contains(doc.Path) ||

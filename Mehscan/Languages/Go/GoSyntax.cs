@@ -303,6 +303,7 @@ internal sealed partial class GoDocument(string path, string fullPath, SourceTex
             "gorm.io/gorm.Open" => "gorm.io/gorm.DB",
             "xorm.io/xorm.NewEngine" or "xorm.io/xorm.NewEngineWithDB" or "xorm.io/xorm.NewEngineWithParams" => "xorm.io/xorm.Engine",
             "encoding/gob.NewDecoder" => "encoding/gob.Decoder",
+            GoApi.Otto + ".New" => GoApi.Otto + ".Otto",
             "crypto/md5.New" => "crypto/md5.Hash",
             "os/exec.Command" or "os/exec.CommandContext" => "os/exec.Cmd",
             "os.Open" or "os.Create" or "os.OpenFile" => "os.File",
@@ -352,5 +353,6 @@ internal sealed partial class GoDocument(string path, string fullPath, SourceTex
         internal const string Ldap = "github.com/go-ldap/ldap";
         internal const string Mongo = "go.mongodb.org/mongo-driver";
         internal const string Pgx = "github.com/jackc/pgx";
+        internal const string Otto = "github.com/robertkrimen/otto";
     }
 }

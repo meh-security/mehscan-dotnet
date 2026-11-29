@@ -18,6 +18,7 @@ internal sealed partial class GoProject
     private readonly Dictionary<string, ILookup<Function, (GoDocument Document, int Call)>> fieldCallers = new(StringComparer.Ordinal);
     internal bool UsesExec { get; }
     internal bool UsesGob { get; }
+    internal bool UsesXorm { get; }
 
     internal GoProject(GoDocument[] documents)
     {
@@ -37,6 +38,7 @@ internal sealed partial class GoProject
         {
             UsesExec |= doc.Imports("os/exec");
             UsesGob |= doc.Imports("encoding/gob");
+            UsesXorm |= doc.Imports("xorm.io/xorm");
             foreach (var (owner, members) in doc.PackageMembers())
             {
                 var key = (Package(doc), owner);
@@ -116,10 +118,13 @@ internal sealed partial class GoProject
         return type != null && package != caller && types.ContainsKey((package, type)) ? module + "." + type : type;
     }
 
-    internal void LinkCalls(GoDocument[] documents, Func<Location, bool> isReported)
+    internal void LinkCalls(GoDocument[] documents, Func<Location, bool> isReported, bool resolveInterfaceCalls)
     {
+        if (resolveInterfaceCalls)
+            foreach (var doc in documents) doc.LinkXormReceivers(this, documents);
         var summaries = documents.SelectMany(doc => doc.Summarize()).ToLookup(summary => (summary.Document, summary.Function));
-        foreach (var doc in documents) doc.LinkCalls(this, summaries);
+        var names = summaries.Select(group => group.Key.Document.FunctionName(group.Key.Function)).ToHashSet(StringComparer.Ordinal);
+        foreach (var doc in documents) doc.LinkCalls(this, summaries, names);
 
         if (!documents.Any(doc => doc.HasFieldConsumers)) return;
         foreach (var doc in documents)
@@ -148,6 +153,14 @@ internal sealed partial class GoProject
 
     internal (GoDocument Document, int Call)? UniqueFieldCaller(GoDocument[] documents, Function target)
     {
+        using var matches = Callers(documents, target).GetEnumerator();
+        if (!matches.MoveNext()) return null;
+        var call = matches.Current;
+        return matches.MoveNext() ? null : call;
+    }
+
+    private IEnumerable<(GoDocument Document, int Call)> Callers(GoDocument[] documents, Function target)
+    {
         string name = target.Document.FunctionName(target.Node);
         if (!fieldCallers.TryGetValue(name, out var callers))
         {
@@ -156,10 +169,7 @@ internal sealed partial class GoProject
                 .Where(c => c.Target.HasValue).ToLookup(c => c.Target.GetValueOrDefault(), c => c.Site);
             fieldCallers.Add(name, callers);
         }
-        using var matches = callers[target].GetEnumerator();
-        if (!matches.MoveNext()) return null;
-        var call = matches.Current;
-        return matches.MoveNext() ? null : call;
+        return callers[target];
     }
 }
 
@@ -205,7 +215,7 @@ internal sealed partial class GoDocument
             Children(Field(function, "parameters")).Any(p => DeclaredType(Field(p, "type")) == "context.Context");
     }
 
-    internal sealed record CallSummary(GoDocument Document, int Function, int Argument, string Rule);
+    internal sealed record CallSummary(GoDocument Document, int Function, int Argument, string Rule, bool FromOrm = false);
 
     internal IEnumerable<CallSummary> Summarize()
     {
@@ -221,22 +231,24 @@ internal sealed partial class GoDocument
                 foreach (int index in ParameterInputs(filter, parameters, 0).Distinct())
                     yield return new(this, function, index, "go-ldap-filter-query-summary");
             }
-            if (observation.Item.RuleId is "go-database-query" or "go-extended-sqlx-query" or "go-extended-pgx-query" or "go-xorm-query" &&
+            if (observation.Item.RuleId is "go-database-query" or "go-extended-sqlx-query" or "go-extended-pgx-query" or "go-xorm-query" or "go-gorm-query" &&
                 !observation.Item.Tags.Contains("query-role:structured-filter"))
             {
                 if (!observation.Operands.TryGetValue("query", out int query)) continue;
+                bool orm = observation.Item.RuleId is "go-xorm-query" or "go-gorm-query";
                 foreach (int index in ParameterInputs(query, parameters, 0).Distinct())
-                    yield return new(this, function, index, "go-sql-parameter-query-summary");
+                    yield return new(this, function, index, "go-sql-parameter-query-summary", orm);
                 if (FixedQuery(query, 0))
                 {
                     foreach (var (role, arg) in observation.Operands)
-                        if (role == "arguments" || role.StartsWith("bound_argument_", StringComparison.Ordinal))
+                        if (role is "arguments" or "parameters" || role.StartsWith("bound_argument_", StringComparison.Ordinal))
                             foreach (int index in ParameterInputs(arg, parameters, 0).Distinct())
-                                yield return new(this, function, index, "go-sql-parameterization-summary-control");
+                                yield return new(this, function, index, "go-sql-parameterization-summary-control", orm);
                     if (String(OriginValue(query)) is {} sql && IdParameter(sql) is int slot && slot >= 0 &&
-                        observation.Operands.TryGetValue(slot == 0 ? "arguments" : "bound_argument_" + slot, out int operand))
+                        (observation.Operands.TryGetValue(slot == 0 ? "arguments" : "bound_argument_" + slot, out int operand) ||
+                            slot == 0 && observation.Operands.TryGetValue("parameters", out operand)))
                         foreach (int index in ParameterInputs(operand, parameters, 0).Distinct())
-                            yield return new(this, function, index, "go-sql-resource-filter-summary");
+                            yield return new(this, function, index, "go-sql-resource-filter-summary", orm);
                 }
             }
         }
@@ -258,18 +270,19 @@ internal sealed partial class GoDocument
         foreach (var argument in ParameterInputs(child, parameters, depth + 1)) yield return argument;
     }
 
-    internal void LinkCalls(GoProject project, ILookup<(GoDocument Document, int Function), CallSummary> summaries)
+    internal void LinkCalls(GoProject project, ILookup<(GoDocument Document, int Function), CallSummary> summaries, HashSet<string> names)
     {
         if (summaries.Count == 0) return;
         foreach (var node in calls)
         {
             var call = Site(node);
-            if (call.Receiver < 0 && Lookup(call.Function) != null) continue;
+            if (!names.Contains(call.Method) || call.Receiver < 0 && Lookup(call.Function) != null) continue;
             string? receiver = call.Module == null ? Type(call.Receiver) : null;
-            if (call.Receiver >= 0 && call.Module == null && receiver == null) continue;
-            if (project.Resolve(this, call.Module, receiver, call.Method) is not {} target) continue;
+            var direct = call.Module != null || call.Receiver < 0 || receiver != null ? project.Resolve(this, call.Module, receiver, call.Method) : null;
+            if ((direct ?? InvocationTarget(project, call)) is not {} target) continue;
             foreach (var summary in summaries[(target.Document, target.Node)])
             {
+                if (direct == null && !summary.FromOrm) continue;
                 int argument = call.Arg(summary.Argument);
                 if (argument < 0 || !Valid(argument)) continue;
                 switch (summary.Rule)

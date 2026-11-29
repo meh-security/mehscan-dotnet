@@ -2,7 +2,8 @@ using System.Collections.Frozen;
 
 namespace Mehscan;
 
-internal sealed record GoTypeMembers(IReadOnlyDictionary<string, string?> Fields, string?[] Embedded, bool IsStruct)
+internal sealed record GoTypeMembers(IReadOnlyDictionary<string, string?> Fields, string?[] Embedded, bool IsStruct,
+    IReadOnlySet<string>? InterfaceMethods = null)
 {
     internal static readonly GoTypeMembers Unknown = new(FrozenDictionary<string, string?>.Empty, [], false);
 }
@@ -16,6 +17,9 @@ internal sealed partial class GoProject
 
     internal bool IsStruct(GoDocument doc, string owner) =>
         FieldOwner(doc, owner) is {} key && types.GetValueOrDefault(key)?.IsStruct == true;
+
+    internal bool HasInterfaceMethod(GoDocument doc, string owner, string name) =>
+        FieldOwner(doc, owner) is {} key && types.GetValueOrDefault(key)?.InterfaceMethods?.Contains(name) == true;
 
     internal string? PromotedMethod(GoDocument doc, string owner, string name)
     {
@@ -70,6 +74,9 @@ internal sealed partial class GoDocument
     private GoTypeMembers ReadTypeMembers(int declaration)
     {
         int structure = Field(declaration, "type");
+        if (Kind(structure) == "interface_type" && Valid(structure))
+            return GoTypeMembers.Unknown with { InterfaceMethods = Children(structure).Where(n => Kind(n) == "method_elem")
+                .Select(n => Name(n, "name")).ToFrozenSet(StringComparer.Ordinal) };
         if (Kind(structure) != "struct_type" || !Valid(structure)) return GoTypeMembers.Unknown;
         int fields = Children(structure).FirstOrDefault(n => Kind(n) == "field_declaration_list", -1);
         Dictionary<string, string?> names = new(StringComparer.Ordinal);

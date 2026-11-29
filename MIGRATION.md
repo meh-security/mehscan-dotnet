@@ -91,9 +91,11 @@ On the Apache Fineract provider module at `417d183`, Release Native AOT reduced 
 
 Fineract scan medians were 1,097 ms at `33383ae` and 1,068 ms with fixed-SQL evaluation. Both were Release Native AOT builds with four scanner workers, a warm file cache, and seven alternating fresh-process scans per build.
 
+The [Java parity audit](docs/java-parity-audit.md) follows up on JDBC receiver narrowing, URLConnection consumers and fluent Spring Security, and records the remaining differences.
+
 ## C#, Java and JS/TS parity recheck
 
-Rust v0.19.0 and Release Native AOT were compared across 131 distinct upstream fixture directories and five application workloads. The family counts overlap on mixed-language fixtures. File coverage and parse status matched by path for all three families. The 51 rule and relation YAML files still match the Rust source pin `da94021` byte for byte. [Audit procedure](docs/language-port-checklist.md#audit-reference-rule-coverage)
+Rust v0.19.0 and Release Native AOT were compared across 131 distinct upstream fixture directories and five application workloads. The family counts overlap on mixed-language fixtures. File coverage and parse status matched by path for all three families. The 51 rule and relation YAML files still match the Rust source pin `da94021` byte for byte. [Audit procedure](docs/language-port-checklist.md#establish-the-reference-baseline-before-porting)
 
 | Fixture family | Directories | Matched observations by rule and byte range | Matched paths by endpoints and state | Comprehensive reviews, Rust → .NET |
 | --- | ---: | ---: | ---: | ---: |
@@ -143,7 +145,7 @@ Of 255 Go fixture observations from Rust, 235 match by rule, kind and byte range
 
 A typed Otto probe identified an implementation gap beyond the fixture comparison. The port's catalog matcher found the `Run` call on the Otto receiver and the same spelling on a local type. Rust emitted evidence for the Otto call. The port emitted neither because its receiver check for this rule names other libraries. The existing pattern can support the correct receiver check with a lookalike test. [Otto YAML](rules/code/extended-boundaries.yml) · [Receiver gate](Mehscan/Languages/Go/GoRules.cs)
 
-On Gogs, the 113 remaining Rust-only SQL sites include 80 HTTP `Query` reads and six subprocess wrapper calls classified as SQL. Three direct calls use an unresolved XORM interface, and 24 are procedural call summaries. Trace those summaries to the callee's actual query text and bound values before using them as parity requirements. The catalog audit found no YAML-only change to apply for these differences. [Language-port checklist](docs/language-port-checklist.md#audit-reference-rule-coverage)
+On Gogs, the 113 remaining Rust-only SQL sites include 80 HTTP `Query` reads and six subprocess wrapper calls classified as SQL. Three direct calls use an unresolved XORM interface, and 24 are procedural call summaries. Trace those summaries to the callee's actual query text and bound values before using them as parity requirements. The catalog audit found no YAML-only change to apply for these differences. [Language-port checklist](docs/language-port-checklist.md#establish-the-reference-baseline-before-porting)
 
 ### Go receiver and SQL summary follow-up
 

@@ -153,6 +153,36 @@ public sealed class JavaPolicyTests
     }
 
     [Fact]
+    public void FluentSpringSecurityRetainsChainScopeAndLaterControls()
+    {
+        using var repo = new TestRepository();
+        repo.Write("BookSecurity.java", """
+            import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+            import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+            import org.springframework.security.config.http.SessionCreationPolicy;
+            class BookSecurity {
+                void documentation(HttpSecurity http) throws Exception {
+                    http.securityMatcher("/**").securityMatcher("/docs/**", "/catalog.json")
+                        .authorizeHttpRequests(rules -> rules.anyRequest().permitAll())
+                        .csrf(AbstractHttpConfigurer::disable)
+                        .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
+                }
+                void publicSite(HttpSecurity http) throws Exception {
+                    http.authorizeHttpRequests(rules -> rules.anyRequest().permitAll());
+                }
+            }
+            """);
+
+        var evidence = repo.Evidence().Evidence.OfType<JavaEvidence>().ToArray();
+        var scoped = Assert.Single(evidence, e => e.RuleId == "java-spring-security-route-policy");
+        Assert.Equal("documentation", scoped.EnclosingSymbol);
+        Assert.Contains("/docs/**", scoped.Captures!["chain_matcher"].Text);
+        Assert.Equal("publicSite", Assert.Single(evidence, e => e.RuleId == "java-spring-security-broad-permit-all").EnclosingSymbol);
+        Assert.Equal("documentation", Assert.Single(evidence, e => e.RuleId == "java-spring-csrf-disabled-review").EnclosingSymbol);
+        Assert.Equal("documentation", Assert.Single(evidence, e => e.RuleId == "java-spring-stateless-session-control").EnclosingSymbol);
+    }
+
+    [Fact]
     public void XmlControlBindsToTheSameFactory()
     {
         using var repo = new TestRepository();

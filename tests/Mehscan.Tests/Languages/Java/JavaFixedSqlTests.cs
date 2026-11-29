@@ -6,6 +6,50 @@ namespace Mehscan.Java.Tests;
 public sealed class JavaFixedSqlTests
 {
     [Fact]
+    public void JdbcPatternsAreBoundOnlyWhereTheTypeCheckHolds()
+    {
+        using var source = new TestRepository();
+        source.Write("Migration.java", """
+            package catalog;
+            import java.sql.Statement;
+            import liquibase.database.jvm.JdbcConnection;
+            import org.springframework.jdbc.core.JdbcTemplate;
+            class Migration {
+                static final String QUERY = "select title from books";
+                Local.Db db;
+                void guarded(Object connection) throws Exception {
+                    if (!(connection instanceof JdbcConnection db)) {
+                        db.prepareStatement("custom operation");
+                        throw new IllegalArgumentException();
+                    }
+                    db.prepareStatement(QUERY);
+                }
+                void conditional(Object connection, String query) throws Exception {
+                    if (connection instanceof Statement statement) statement.executeQuery(query);
+                }
+                void custom(Object connection) {
+                    if (connection instanceof Local.Db local) local.prepareStatement("custom operation");
+                }
+                void template(JdbcTemplate jdbc, String query) {
+                    jdbc.update(connection -> connection.prepareStatement(query), keyHolder);
+                }
+                static class Local {
+                    interface Db { void prepareStatement(String query); }
+                }
+            }
+            """);
+
+        var evidence = source.Evidence().Evidence.OfType<JavaEvidence>().ToArray();
+        var queries = evidence.Where(e => e.RuleId == "java-database-query").ToArray();
+        Assert.Equal(3, queries.Length);
+        Assert.Contains(Assert.Single(queries, e => e.EnclosingSymbol == "guarded").Context.OperandFacts!,
+            fact => fact.RemainingChecks.Contains(JavaDocument.FixedSqlTextProof));
+        Assert.Equal("query", Assert.Single(queries, e => e.EnclosingSymbol == "conditional").Captures!["query"].Text);
+        Assert.Equal("query", Assert.Single(queries, e => e.EnclosingSymbol == "template").Captures!["query"].Text);
+        Assert.DoesNotContain(evidence, item => item.RuleId == "java-typed-persistence-query");
+    }
+
+    [Fact]
     public void FixedTextStaysInEvidenceWithoutSchedulingASqlReview()
     {
         using var source = new TestRepository();

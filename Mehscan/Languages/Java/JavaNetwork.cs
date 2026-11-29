@@ -40,28 +40,23 @@ internal sealed partial class JavaDocument
                     NetworkOperation(n, "java-spring-resttemplate-outbound-request", "sink", new() { ["endpoint"] = endpoint },
                         ["http", "ssrf", "spring", "rest-template", method], endpoint);
             }
-            else if (method == "openConnection" && Instance(receiver, "java.net.URL"))
-                NetworkOperation(n, "java-url-connection", "resource", new() { ["endpoint"] = receiver },
-                    ["jdk", "url-connection", "outbound-request:construction-context"]);
-            else if (method is "connect" or "getInputStream" or "getContent" or "getResponseCode" && UrlOrigin(receiver) is int url && url >= 0)
-                NetworkOperation(n, "java-url-connection-dispatch", "sink", new() { ["endpoint"] = url },
-                    ["jdk", "url-connection", "outbound-request:transport"], url);
             else if (method == "uri" && WebClientRequest(receiver) && Args(n) is [int target, ..])
                 NetworkOperation(n, "java-spring-webclient-outbound-request", "sink", new() { ["endpoint"] = target },
                     ["http", "ssrf", "spring", "web-client", "outbound-request:subscription-or-handoff-unresolved"], target);
             else if (method is "execute" or "executeOpen" && ApacheReceiver(receiver) && Args(n) is [int apache, ..])
                 NetworkOperation(n, "java-apache-http-dispatch", "sink", new() { ["request"] = apache },
                     ["http", "ssrf", "apache-http-client", "request-dispatch"]);
-            else CollectNetworkPolicy(n, method, receiver);
+            else if (!CollectUrlOperation(n, method, receiver)) CollectNetworkPolicy(n, method, receiver);
         }
         CollectTlsPolicy();
     }
 
-    private void NetworkOperation(int n, string rule, string kind, Dictionary<string, int> operands, string[] tags, int reviewOperand = -1)
+    private JavaEvidence? NetworkOperation(int n, string rule, string kind, Dictionary<string, int> operands, string[] tags,
+        int reviewOperand = -1, string[]? related = null)
     {
         if (reviewOperand >= 0 && Literal(reviewOperand).State != "known")
             tags = [.. tags, "review-origin:decision-critical", "review-language:java"];
-        Add(n, rule, kind, "outbound_network_request", operands, ["CWE-918"], tags, "high", NetworkEngine);
+        return Add(n, rule, kind, "outbound_network_request", operands, ["CWE-918"], tags, "high", NetworkEngine, related: related);
     }
 
     private int HttpEndpoint(int request, int depth = 0)
@@ -71,13 +66,6 @@ internal sealed partial class JavaDocument
         string operation = Operation(request);
         if (operation is "uri" or "newBuilder" && Args(request) is [int endpoint]) return endpoint;
         return Kind(request) == "method_invocation" ? HttpEndpoint(Receiver(request), depth + 1) : -1;
-    }
-
-    private int UrlOrigin(int connection, int depth = 0)
-    {
-        if (depth >= 5) return -1;
-        if (Lookup(connection) is {} binding && Stable(binding, connection)) return UrlOrigin(binding.Value, depth + 1);
-        return Operation(connection) == "openConnection" && Instance(Receiver(connection), "java.net.URL") ? Receiver(connection) : -1;
     }
 
     private bool WebClientRequest(int n) => Operation(n) is "get" or "post" or "put" or "patch" or "delete" or "method" &&

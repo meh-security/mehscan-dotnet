@@ -15,16 +15,21 @@ internal sealed partial class JavaDocument
         return method >= 0 && Parameters(method).Any(p => TypeMatches(FieldText(p, "type"), HttpSecurityType));
     }
 
-    private bool HttpSecurityBuilder(int receiver)
+    private bool HttpSecurityBuilder(int receiver) => HttpSecurityBuilderRoot(receiver) >= 0;
+
+    private int HttpSecurityBuilderRoot(int receiver)
     {
-        for (int depth = 0; depth < 6; depth++)
+        for (int depth = 0; depth < 12; depth++)
         {
-            if (Instance(receiver, HttpSecurityType)) return true;
-            if (Operation(receiver) is not ("authorizeHttpRequests" or "authorizeRequests" or "csrf" or "cors" or "sessionManagement" or "securityMatcher") ||
-                Args(receiver).Length != 1) return false;
+            if (Instance(receiver, HttpSecurityType)) return receiver;
+            string operation = Operation(receiver);
+            if (operation is not ("authorizeHttpRequests" or "authorizeRequests" or "csrf" or "cors" or "sessionManagement" or "securityMatcher" or
+                "securityMatchers" or "httpBasic" or "formLogin" or "exceptionHandling" or "requestCache" or "logout" or "headers" or
+                "oauth2Login" or "oauth2ResourceServer" or "oauth2Client")) return -1;
+            if (operation == "securityMatcher" ? Args(receiver).Length == 0 : Args(receiver).Length != 1) return -1;
             receiver = Receiver(receiver);
         }
-        return false;
+        return -1;
     }
 
     private void CollectWebPolicy()
@@ -59,8 +64,9 @@ internal sealed partial class JavaDocument
                 case "trace" or "debug" or "info" or "warn" or "error" or "log" when InstanceAny(receiver, LoggerTypes):
                     LoggingPolicy(n);
                     break;
-                case "requestMatchers" or "antMatchers" or "mvcMatchers" or "anyRequest" when SecurityDsl(n, "authorizeHttpRequests", "authorizeRequests"):
-                    RoutePolicy(n);
+                case "requestMatchers" or "antMatchers" or "mvcMatchers" or "anyRequest":
+                    int owner = SecurityDslOwner(n, "authorizeHttpRequests", "authorizeRequests");
+                    if (owner >= 0) RoutePolicy(n, owner);
                     break;
                 case "csrf" or "cors" or "sessionCreationPolicy" or "none" or "migrateSession" or "changeSessionId" or "newSession" when IsSecurityScope(n):
                     SecurityPolicy(n, receiver, method);
@@ -106,7 +112,7 @@ internal sealed partial class JavaDocument
                 ["CWE-532"], ["logging", "sensitive-value", "review-data-classification"]);
     }
 
-    private void RoutePolicy(int n)
+    private void RoutePolicy(int n, int owner)
     {
         int[] routes = Args(n);
         int routeNode = routes.FirstOrDefault(arg => Literal(arg).Value is StringLiteral, -1);
@@ -121,7 +127,19 @@ internal sealed partial class JavaDocument
                 _ => null
             };
             if (policy == null) continue;
-            var item = Add(n, "java-spring-security-route-policy", "resource", "authorization", new() { ["route"] = routeNode >= 0 ? routeNode : n }, ["CWE-862"],
+            var operands = new Dictionary<string, int> { ["route"] = routeNode >= 0 ? routeNode : n };
+            bool broad = false;
+            if (policy == "permit_all" && route is "*" or "/**" && (routes.Length == 0 || routes.All(arg => Literal(arg).Value is StringLiteral)))
+            {
+                int root = HttpSecurityBuilderRoot(Receiver(owner));
+                int matcher = OperationsInMethod(Method(owner)).FirstOrDefault(call => Operation(call) is "securityMatcher" or "securityMatchers" &&
+                    SameValue(HttpSecurityBuilderRoot(Receiver(call)), root) &&
+                    (Operation(call) != "securityMatcher" || !Args(call).Any(arg => Literal(arg).Value is StringLiteral { Value: "/**" })), -1);
+                if (matcher >= 0) operands["chain_matcher"] = matcher;
+                broad = matcher < 0;
+            }
+            var item = Add(n, broad ? "java-spring-security-broad-permit-all" : "java-spring-security-route-policy",
+                broad ? "security_configuration" : "resource", "authorization", operands, ["CWE-862"],
                 ["spring-security", "route-policy", "access:" + policy, "route:" + route], "high", SecurityEngine, evaluate: false);
             if (item != null)
             {
@@ -132,24 +150,27 @@ internal sealed partial class JavaDocument
         }
     }
 
-    private bool SecurityDsl(int n, params ReadOnlySpan<string> entrypoints)
+    private int SecurityDslOwner(int n, params ReadOnlySpan<string> entrypoints)
     {
         int receiver = Receiver(n);
         for (int depth = 0; depth < 12 && Kind(receiver) == "method_invocation"; depth++, receiver = Receiver(receiver))
-            if (entrypoints.Contains(Operation(receiver)) && Instance(Receiver(receiver), HttpSecurityType)) return true;
+            if (entrypoints.Contains(Operation(receiver)) && HttpSecurityBuilder(Receiver(receiver))) return receiver;
         int lambda = Ancestor(n, kind => kind == "lambda_expression");
-        if (lambda < 0) return false;
-        int call = Ancestor(lambda, kind => kind == "method_invocation");
+        if (lambda < 0 || Kind(receiver) != "identifier") return -1;
+        int arguments = tree[lambda].Parent;
+        int call = tree[arguments].Parent;
         int formal = Field(lambda, "parameters");
-        string first = Kind(formal) == "identifier" ? Text(formal) : Text(Named(formal).FirstOrDefault(-1));
-        return entrypoints.Contains(Operation(call)) && Instance(Receiver(call), HttpSecurityType) && first.Length > 0 && Text(receiver) == first;
+        int parameter = Kind(formal) == "identifier" ? formal : Named(formal).FirstOrDefault(-1);
+        string first = Kind(parameter) == "identifier" ? Text(parameter) : FieldText(parameter, "name");
+        return Field(call, "arguments") == arguments && entrypoints.Contains(Operation(call)) && HttpSecurityBuilder(Receiver(call)) &&
+            first.Length > 0 && Text(receiver) == first ? call : -1;
     }
 
     private void SecurityPolicy(int n, int receiver, string method)
     {
         if (method is "csrf" or "cors")
         {
-            if (!Instance(receiver, HttpSecurityType)) return;
+            if (!HttpSecurityBuilder(receiver)) return;
             int parent = tree[n].Parent;
             bool disabled = Operation(parent) == "disable" && Receiver(parent) == n ||
                 Args(n).Any(arg => Kind(arg) is "method_reference" or "lambda_expression" &&
@@ -163,13 +184,13 @@ internal sealed partial class JavaDocument
                 WebPolicy(n, "spring-cors-defaults-review", "security_configuration", "http_request_handling", [], ["CWE-942"],
                     ["spring-security", "cors", "configuration-source-review", "review-effective-origins"]);
         }
-        else if (method == "sessionCreationPolicy" && Args(n) is [int policy] && SecurityDsl(n, "sessionManagement"))
+        else if (method == "sessionCreationPolicy" && Args(n) is [int policy] && SecurityDslOwner(n, "sessionManagement") >= 0)
         {
             bool stateless = IsConstant(policy, "org.springframework.security.config.http.SessionCreationPolicy", "STATELESS");
             WebPolicy(n, stateless ? "spring-stateless-session-control" : "spring-session-creation-review", "security_configuration", "authentication", new() { ["policy"] = policy },
                 ["CWE-384"], ["spring-security", "session", stateless ? "stateless" : "stateful-review"]);
         }
-        else if (Operation(receiver) == "sessionFixation" && SecurityDsl(n, "sessionManagement"))
+        else if (Operation(receiver) == "sessionFixation" && SecurityDslOwner(n, "sessionManagement") >= 0)
         {
             bool disabled = method == "none";
             WebPolicy(n, disabled ? "spring-session-fixation-disabled" : "spring-session-fixation-control", "security_configuration", "authentication", [],

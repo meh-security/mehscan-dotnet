@@ -25,7 +25,7 @@ internal sealed partial class JavaDocument
     private readonly List<int> operations = [];
     private readonly Dictionary<int, string> operationNames = [];
 
-    private sealed record Binding(int Name, int Scope, int Type, int Value, bool IsField);
+    private sealed record Binding(int Name, int Scope, int Type, int Value, bool IsField, int VisibleFrom);
 
     internal JavaDocument(string path, SyntaxTree tree, SourceText source)
     {
@@ -58,13 +58,17 @@ internal sealed partial class JavaDocument
                     Declare(n, Field(n, "type"), Kind(n) == "enhanced_for_statement" ? Field(n, "body") : Ancestor(n, k => MethodDeclaration(k) || k is "lambda_expression" or "catch_clause" or "try_with_resources_statement"));
                     break;
                 case "lambda_expression" when Field(n, "parameters") is int parameters && parameters >= 0:
-                    if (Kind(parameters) == "identifier") RecordSqlShadow(n, parameters);
+                    if (Kind(parameters) == "identifier") DeclareInferredParameter(n, parameters);
                     else if (Kind(parameters) == "inferred_parameters")
-                        foreach (int parameter in Named(parameters)) RecordSqlShadow(n, parameter);
+                        foreach (int parameter in Named(parameters)) DeclareInferredParameter(n, parameter);
                     break;
-                case "instanceof_expression" or "type_pattern" or "record_pattern_component":
+                case "instanceof_expression":
                     RecordSqlShadow(n, Field(n, "name"));
-                    if (kind != "instanceof_expression") RecordSqlShadow(n, Named(n).LastOrDefault(-1));
+                    DeclareInstancePattern(n);
+                    break;
+                case "type_pattern" or "record_pattern_component":
+                    RecordSqlShadow(n, Field(n, "name"));
+                    RecordSqlShadow(n, Named(n).LastOrDefault(-1));
                     break;
                 case "variable_declarator":
                     int parent = tree[n].Parent;
@@ -99,13 +103,37 @@ internal sealed partial class JavaDocument
         }
     }
 
-    private void Declare(int node, int type, int scope, bool field = false)
+    private void Declare(int node, int type, int scope, bool field = false, int visibleFrom = -1)
+        => DeclareName(Field(node, "name"), type, scope, Field(node, "value"), field, visibleFrom);
+
+    private void DeclareInferredParameter(int lambda, int name)
     {
-        int name = Field(node, "name");
+        RecordSqlShadow(lambda, name);
+        if (Kind(name) == "identifier") DeclareName(name, -1, lambda, -1);
+    }
+
+    private void DeclareName(int name, int type, int scope, int value, bool field = false, int visibleFrom = -1)
+    {
         if (name < 0 || scope < 0) return;
         string spelling = Text(name);
         if (!bindings.TryGetValue(spelling, out var declarations)) bindings.Add(spelling, declarations = []);
-        declarations.Add(new(name, scope, type, Field(node, "value"), field));
+        declarations.Add(new(name, scope, type, value, field, visibleFrom < 0 ? name + 1 : visibleFrom));
+    }
+
+    private void DeclareInstancePattern(int pattern)
+    {
+        int type = Field(pattern, "right");
+        if (type < 0 || Field(pattern, "name") < 0) return;
+        int branch = Ancestor(pattern, kind => kind == "if_statement");
+        if (branch < 0) return;
+        int condition = Unwrap(Field(branch, "condition"));
+        int consequence = Field(branch, "consequence");
+        if (condition == pattern)
+            Declare(pattern, type, consequence);
+        else if (Kind(condition) == "unary_expression" && FieldText(condition, "operator") == "!" &&
+            Unwrap(Field(condition, "operand")) == pattern && Exits(consequence) && Field(branch, "alternative") < 0 &&
+            Kind(tree[branch].Parent) == "block")
+            Declare(pattern, type, tree[branch].Parent, visibleFrom: tree[branch].Next);
     }
 
     private Binding? Lookup(int use)
@@ -117,7 +145,7 @@ internal sealed partial class JavaDocument
         for (int i = declarations.Count - 1; i >= 0; i--)
         {
             var candidate = declarations[i];
-            if (field && !candidate.IsField || !candidate.IsField && candidate.Name >= use || !Contains(candidate.Scope, use)) continue;
+            if (field && !candidate.IsField || !candidate.IsField && candidate.VisibleFrom > use || !Contains(candidate.Scope, use)) continue;
             if (best == null || candidate.Scope > best.Scope) best = candidate;
         }
         return best;
@@ -233,7 +261,7 @@ internal sealed partial class JavaDocument
     {
         ("java.lang.Runtime", "getRuntime") => StaticCall(call, canonical),
         ("java.sql.Statement", "createStatement") or ("java.sql.PreparedStatement", "prepareStatement") or ("java.sql.CallableStatement", "prepareCall") =>
-            Instance(Receiver(call), "java.sql.Connection", depth) || SnippetType(Receiver(call), "Connection"),
+            Jdbc(Receiver(call), "Connection", depth),
         ("java.nio.file.Path", "of") => StaticCall(call, canonical),
         ("java.nio.file.Path", "get") => StaticCall(call, "java.nio.file.Paths"),
         ("java.nio.file.Path", "resolve" or "normalize" or "toRealPath" or "toAbsolutePath") => Instance(Receiver(call), canonical, depth),

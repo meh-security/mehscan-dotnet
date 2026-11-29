@@ -205,6 +205,9 @@ internal static partial class ReviewBundles
                  Tagged(anchor, RustDocument.SqlResearchTag) || Tagged(anchor, NativeDocument.SqlResearchTag)))
             entry["value_hint"] = new JsonObject { ["reason"] = "sdk_query_operand_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Trace the exact query operand through its caller, helper, or branch to determine whether input can alter query structure." };
+        else if (kind == "observation" && Str(anchor["rule_id"]) == JavaDocument.UnresolvedUrlConnectionRule)
+            entry["value_hint"] = new JsonObject { ["reason"] = "outbound_endpoint_research", ["target"] = EvidencePath(anchor),
+                ["assumption"] = "Trace the captured connection to its producer and resolve the destination and connection policy." };
         else if (kind == "observation" && Tagged(anchor, RustDocument.HttpResearchTag))
             entry["value_hint"] = new JsonObject { ["reason"] = "outbound_endpoint_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Resolve the destination and client policy of the captured request builder before assessing the dispatch." };

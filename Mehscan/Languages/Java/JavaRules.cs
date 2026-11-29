@@ -130,7 +130,8 @@ internal sealed partial class JavaDocument
     private bool UnambiguousSnippetName(int n, string type) => Package.Length == 0 && !DeclaresAt(type, n) && !project.ContainsType(Package, type) &&
         !imports.Any(import => ShortName(import) == type);
 
-    private bool Jdbc(int receiver, string type) => Instance(receiver, "java.sql." + type) || SnippetType(receiver, type);
+    private bool Jdbc(int receiver, string type, int depth = 0) => Instance(receiver, "java.sql." + type, depth) || SnippetType(receiver, type) ||
+        type == "Connection" && (Instance(receiver, "liquibase.database.jvm.JdbcConnection", depth) || JdbcCallbackConnection(receiver));
     private bool ServletReceiver(int receiver, string type) => Servlet(receiver, type) || SnippetType(receiver, type);
 
     private bool MultipartReceiver(int node) => ServletReceiver(node, "Part") || Instance(node, "org.springframework.web.multipart.MultipartFile") ||

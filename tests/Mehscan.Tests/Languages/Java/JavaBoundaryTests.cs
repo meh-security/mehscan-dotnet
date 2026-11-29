@@ -5,6 +5,67 @@ namespace Mehscan.Java.Tests;
 public sealed class JavaBoundaryTests
 {
     [Fact]
+    public void UrlConnectionConsumersKeepOnlyTheProvenDestination()
+    {
+        using var source = new TestRepository();
+        using var artifacts = new TestRepository();
+        source.Write("Page.java", """
+            import java.net.*;
+            import jakarta.servlet.http.HttpServletRequest;
+            class Page {
+                void read(HttpServletRequest request) throws Exception {
+                    var connection = (HttpURLConnection) URI.create(request.getParameter("page")).toURL().openConnection();
+                    connection.setConnectTimeout(5000);
+                    connection.getResponseCode();
+                    connection.getHeaderField("Content-Type");
+                }
+                void direct(HttpServletRequest request) throws Exception {
+                    new URL(request.getParameter("page")).openStream();
+                }
+                void shared(HttpURLConnection connection) throws Exception {
+                    connection.getOutputStream();
+                    connection.getURL();
+                }
+                void escaped() throws Exception {
+                    URLConnection connection = new URL("https://example.test/").openConnection();
+                    configure(connection);
+                    connection.getInputStream();
+                }
+                void fixed() throws Exception {
+                    new URL("https://example.test/").openConnection(Proxy.NO_PROXY).getInputStream();
+                }
+                void proxied(Proxy proxy) throws Exception {
+                    new URL("https://example.test/").openConnection(proxy).getInputStream();
+                }
+                void configure(URLConnection connection) {}
+                void custom(Lookalike connection) { connection.getOutputStream(); }
+                interface Lookalike { Object getOutputStream(); }
+            }
+            """);
+
+        var report = source.Evidence();
+        var sinks = report.Evidence.OfType<JavaEvidence>().Where(e => e.Capability == "outbound_network_request" && e.Kind == "sink").ToArray();
+        Assert.Equal(7, sinks.Length);
+        Assert.Equal(3, report.SecurityPaths!.Length);
+        Assert.All(sinks.Where(e => e.EnclosingSymbol is "read" or "direct"), e =>
+            Assert.Equal("request.getParameter(\"page\")", e.Captures!["endpoint"].Text));
+        Assert.All(sinks.Where(e => e.RuleId == "java-url-connection-dispatch"), e =>
+            Assert.Single(e.RelatedEvidence!));
+        Assert.All(sinks.Where(e => e.EnclosingSymbol is "escaped" or "shared"), e =>
+            Assert.Equal(["connection"], e.Captures!.Keys));
+
+        string inventory = Path.Combine(artifacts.Root, "inventory");
+        ReviewBundles.CreateInventory(source.Root, inventory, false, null, null, null, out _);
+        string?[] value = ReviewBundles.InventoryList(inventory, new(Selection: "value"))["entries"]!.AsArray()
+            .Select(item => (string?)item?["symbol"]).ToArray();
+        Assert.Contains("proxied", value);
+        Assert.DoesNotContain("fixed", value);
+        Assert.DoesNotContain("shared", value);
+        var deferred = ReviewBundles.InventoryList(inventory, new(Selection: "deferred"))["entries"]!.AsArray();
+        Assert.Equal(["escaped", "shared"], deferred.Select(item => (string?)item?["symbol"]).Order());
+    }
+
+    [Fact]
     public void ParsedServletRedirectRetainsTheInputThroughUriFormatting()
     {
         using var source = new TestRepository();

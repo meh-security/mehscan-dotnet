@@ -91,6 +91,22 @@ On the Apache Fineract provider module at `417d183`, Release Native AOT reduced 
 
 Fineract scan medians were 1,097 ms at `33383ae` and 1,068 ms with fixed-SQL evaluation. Both were Release Native AOT builds with four scanner workers, a warm file cache, and seven alternating fresh-process scans per build.
 
+## C#, Java and JS/TS parity recheck
+
+Rust v0.19.0 and Release Native AOT were compared across 131 distinct upstream fixture directories and five application workloads. The family counts overlap on mixed-language fixtures. File coverage and parse status matched by path for all three families. The 51 rule and relation YAML files still match the Rust source pin `da94021` byte for byte. [Audit procedure](docs/language-port-checklist.md#audit-reference-rule-coverage)
+
+| Fixture family | Directories | Matched observations by rule and byte range | Matched paths by endpoints and state | Comprehensive reviews, Rust → .NET |
+| --- | ---: | ---: | ---: | ---: |
+| C#, Razor, Blazor and Web Forms | 71 | 1,019 of 1,019 | 180 of 180 | 542 → 538 |
+| Java | 39 | 397 of 423 | 43 of 48 | 168 → 163 |
+| JS/TS including JSX, TSX, Vue and EJS | 73 | 1,365 of 1,365 | 261 of 261 | 532 → 528 |
+
+- **C# and templates.** Four fixture reviews closed with fixed SQL proofs. Hangfire.SqlServer at `8bedc72` retained all seven SQL sites and their review IDs in Comprehensive. All 14 observations on the eShop Blazor workload from `3c6e531` matched.
+- **Java.** Matching endpoints by rule, file, and line recovers three more fixture paths. The remaining two reference paths use a constant getter and a same-package `Runtime` lookalike. Spring Petclinic at `d980667` had eight Comprehensive reviews in both builds. The Fineract provider at `417d183` had 678 .NET observations and 423 Comprehensive reviews, versus 296 and 227 in Rust. Four unmatched Fineract SQL operations use Liquibase `JdbcConnection` after `instanceof` narrowing. A focused probe matched the JDBC call syntax for both wrapper and narrowed receivers, while only the declared `java.sql.Connection` receiver reached .NET evidence. Fineract also exposed differences in `URLConnection` consumers and Spring Security DSL coverage. [JDBC receiver checks](Mehscan/Languages/Java/JavaRules.cs) · [Network checks](Mehscan/Languages/Java/JavaNetwork.cs) · [Spring policy checks](Mehscan/Languages/Java/JavaWebPolicy.cs)
+- **JS/TS.** Four fixture reviews closed with fixed SQL proofs. On Juice Shop at `266448a`, all 21 reference SQL sinks matched and both SQL Value reviews were retained. Four of six nonmatching reference paths have corresponding endpoints by rule, file, and line. The two others are NoSQL operations retained in Comprehensive with unresolved provenance. Rust-only observations also cluster around Angular RxJS origins and Node filesystem calls. A focused probe confirmed missing read and write evidence for both import forms of `node:fs.copyFileSync` and write evidence for `node:fs/promises.rm`. [Filesystem roles](Mehscan/Languages/JavaScript/JavaScriptFileRoles.cs) · [RxJS analysis](Mehscan/Languages/JavaScript/JavaScriptRxJs.cs)
+
+Eight mixed-language fixtures initially failed inventory creation because Go's inferred symbols used observation confidence `medium` in a symbol-confidence field. The port now uses `ambiguous` for those inferences, as allowed by the shared wire contract. All inventories completed after the fix and all 198 Release tests passed. [Go symbol binding](Mehscan/Languages/Go/GoRules.cs) · [Regression test](tests/Mehscan.Tests/Languages/Go/GoScanTests.cs)
+
 ## Go
 
 Go structural queries and scans share the managed lexer, syntax rows, and ast-grep matcher. The managed rows matched the pinned native parser on all 141 Go files from the reference fixture tree and chi v5.2.1, including one damaged input.

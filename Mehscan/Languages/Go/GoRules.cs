@@ -38,7 +38,7 @@ internal sealed partial class GoDocument
     {
         if (call.Canonical is not {} canonical || !definitions[id].Symbols.Any(s => s.Canonical == canonical)) return null;
         string alias = Text(call.Receiver);
-        if (!imports.ContainsKey(alias)) return new(canonical, Text(call.Function), "fully_qualified", "medium");
+        if (!imports.ContainsKey(alias)) return new(canonical, Text(call.Function), "fully_qualified", "ambiguous");
         return new(canonical, Text(call.Function), alias == ImportName(call.Module!) ? "imported_namespace" : "alias", "high");
     }
 

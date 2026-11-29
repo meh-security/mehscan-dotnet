@@ -43,6 +43,24 @@ public sealed class GoScanTests
     }
 
     [Fact]
+    public void InferredExcerptSymbolsRoundTripThroughReviewInventory()
+    {
+        using var source = new TestRepository();
+        using var output = new TestRepository();
+        source.Write("excerpt.go", """
+            package books
+            func redirect(destination string) { http.Redirect(nil, nil, destination, 302) }
+            """);
+
+        var redirect = Assert.Single(source.Evidence().Evidence.OfType<GoEvidence>(), e => e.RuleId == "go-http-redirect");
+        Assert.Equal("ambiguous", redirect.SymbolResolution?.Confidence);
+        string inventory = Path.Combine(output.Root, "inventory");
+        ReviewBundles.CreateInventory(source.Root, inventory, false, null, null, null, out _);
+        var reviews = ReviewBundles.InventoryList(inventory, new(Selection: "comprehensive"))["entries"]!.AsArray();
+        Assert.Contains(reviews, review => (string?)review?["rule_id"] == redirect.RuleId);
+    }
+
+    [Fact]
     public void KeepsEscapingAndUnresolvedSqlForComprehensiveReview()
     {
         using var source = new TestRepository();

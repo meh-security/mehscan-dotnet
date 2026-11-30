@@ -35,7 +35,7 @@ All five Flask evidence spans and 95 of 96 Open WebUI evidence spans matched Rus
 - SQL evidence binds raw SQLAlchemy and Django expression constructors and supported DB-API, asyncpg and SQLAlchemy receivers. The receiver analysis can follow typed parameters, locally owned pool fields and return values, and context-manager aliases. SQL text, separate bound parameters, and open local query-value flow retain independent captures.
 - Proven fixed SQL stays in raw evidence and the suppression audit. Unbound dynamic SQL expressions feed Comprehensive producer research. Open query paths remain in Value. Grouping uses exact callable ranges so distinct methods with the same name retain distinct groups.
 
-The remaining Python work includes broader Django and DRF router and settings behavior, deeper framework and ORM resource tracking, general cross-file value propagation, and mutation review tied to proved actions. [Route index](../Mehscan/Languages/Python/PythonProject.cs) · [SQL analysis](../Mehscan/Languages/Python/PythonSql.cs)
+The remaining Python work includes broader Django and DRF router and settings behavior, deeper framework and ORM resource tracking, broader cross-file value propagation, and mutation review tied to proved actions. [Route index](../Mehscan/Languages/Python/PythonProject.cs) · [SQL analysis](../Mehscan/Languages/Python/PythonSql.cs)
 
 ### Release Native AOT validation
 
@@ -66,3 +66,18 @@ Open WebUI now matches all 21 Rust DB-API sites and reports 22 total. The eleven
 | Open WebUI | 74 / 68 | 87 / 74 | 37 | 829.3 → 836.9 ms |
 
 Both Release Native AOT builds used the same pinned scopes and parse statuses. The current reports matched across one and four workers. Timings use five fresh-process pairs after warm-up in alternating order with four workers. All 284 .NET 11 Release tests passed.
+
+## Cross-file request operands
+
+Request reads can reach an existing sink through source-bound module functions, import aliases, and simple package re-exports. The scanner maps each actual call to its own parameter positions, including positional-only and keyword-only parameters. It follows supported local assignments, SQL string composition, direct calls, and awaited `asyncio.to_thread` handoffs. Decorator wrappers, dynamic callees, unpacked arguments, and helper return values remain unresolved.
+
+File-only scans require the source and sink evidence to be selected. Changed-location scans retain the endpoints of paths that touch a changed hop, even when the endpoint files or lines were untouched. Independent call sites keep their own path and review IDs. The review inventory groups them under the shared sink implementation. [Call binding](../Mehscan/Languages/Python/PythonForwardedInputs.cs) · [Regression tests](../tests/Mehscan.Tests/Languages/Python/PythonHandoffTests.cs)
+
+The Release Native AOT fixture traced an awaited worker handoff and a regular call through a package re-export to the same outbound operation in a sibling module. Its two paths reopened as two reviews in one implementation group. With just the worker call changed, the Git diff scan returned that path and both endpoint records.
+
+| Pinned scope | Evidence | Paths | Value reviews / groups | Comprehensive reviews / groups | Median scan time, previous → current |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Flask | 5 | 0 | 5 / 3 | 5 / 3 | 107.1 → 102.0 ms |
+| Open WebUI | 860 | 0 | 74 / 69 | 87 / 75 | 840.0 → 878.2 ms |
+
+Both app scans retained the same coverage and evidence IDs. The current reports matched across one and four workers. Open WebUI gained one implementation group because the callable ranges distinguish two outbound loader methods named `load` in one file. In the phase profile, Open WebUI project analysis rose from 42.4 to 66.7 ms. Timings use nine fresh-process pairs after warm-up in alternating order with four workers. All 287 .NET 11 Release tests passed.

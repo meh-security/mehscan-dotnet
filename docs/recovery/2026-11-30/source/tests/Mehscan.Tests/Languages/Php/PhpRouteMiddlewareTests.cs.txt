@@ -1,0 +1,127 @@
+using Mehscan.Testing;
+
+namespace Mehscan.Php.Tests;
+
+public sealed class PhpRouteMiddlewareTests
+{
+    [Fact]
+    public void BindsProviderMountsAndRouteMiddlewareWithoutTreatingCustomAliasesAsFrameworkGuards()
+    {
+        using var repo = new TestRepository();
+        using var artifacts = new TestRepository();
+        repo.Write("app/Reports.php", """
+            <?php
+            namespace Sample;
+            use Illuminate\Support\Facades\DB;
+            class Reports {
+                public function save() { DB::update('UPDATE reports SET active = 1'); }
+            }
+            """);
+        repo.Write("app/Http/Kernel.php", """
+            <?php
+            namespace Sample;
+            use Illuminate\Foundation\Http\Kernel as HttpKernel;
+            use Illuminate\Auth\Middleware\Authenticate as FrameworkAuth;
+            class Kernel extends HttpKernel {
+                protected $middlewareAliases = ['auth' => OptionalAccess::class, 'verified-session' => FrameworkAuth::class];
+            }
+            class OptionalAccess {
+                public function handle($request, $next) { return $next($request); }
+            }
+            """);
+        repo.Write("app/Providers/RouteServiceProvider.php", """
+            <?php
+            namespace Sample;
+            use Illuminate\Foundation\Support\Providers\RouteServiceProvider as Provider;
+            use Illuminate\Support\Facades\Route;
+            class RouteServiceProvider extends Provider {
+                public function boot() { $this->routes(function () { $this->mount(); }); }
+                private function mount() {
+                    Route::prefix('service')->group(function () { require base_path('routes/reports.php'); });
+                }
+            }
+            """);
+        repo.Write("routes/reports.php", """
+            <?php
+            use Illuminate\Support\Facades\Route;
+            use Illuminate\Auth\Middleware\Authenticate as FrameworkAuth;
+            use Sample\Reports;
+            Route::group(['prefix' => 'reports', 'middleware' => ['auth']], function () {
+                Route::post('/custom', [Reports::class, 'save']);
+                Route::middleware('verified-session')->post('/session', [Reports::class, 'save'])->name('save.session');
+                Route::middleware('verified-session')->post('/removed', [Reports::class, 'save'])->withoutMiddleware(FrameworkAuth::class);
+                Route::post('/policy', [Reports::class, 'save'])->middleware('can:edit')->middleware('verified-session');
+                Route::middleware('verified-session')->post('/dynamic', [Reports::class, 'save'])->withoutMiddleware(config('routes.remove'));
+            });
+            Route::post('/independent', [Reports::class, 'save']);
+            """);
+
+        var scan = repo.Evidence(workers: 4);
+        var entry = Assert.Single(scan.Evidence.OfType<PhpEvidence>(), e => e.RuleId == "php-framework-handler-entrypoint");
+        var routes = entry.Context.HttpRoutes!.ToDictionary(r => r.Path, StringComparer.Ordinal);
+        Assert.Equal("unknown", routes["/service/reports/custom"].Access);
+        Assert.Equal(new[] { "verified-session" }, routes["/service/reports/session"].Guards);
+        Assert.Equal("authenticated", routes["/service/reports/session"].Access);
+        Assert.Equal("unknown", routes["/service/reports/removed"].Access);
+        Assert.Equal("role_restricted", routes["/service/reports/policy"].Access);
+        Assert.Equal("unknown", routes["/service/reports/dynamic"].Access);
+        Assert.Equal("unknown", routes["/service/independent"].Access);
+        Assert.Contains(entry.Context.OperandFacts!, f => f.Role == PhpDocument.MiddlewareDefinitionRole &&
+            f.Location.Path == "app/Http/Kernel.php" && f.Value == "auth middleware handle");
+
+        string list = repo.Write("scope.txt", "app/Reports.php\n");
+        var scope = ChangeRequest.Read(repo.Repository, null, list, null, false, "files", "full");
+        var scoped = repo.Evidence(scope);
+        Assert.Equal("app/Reports.php", Assert.Single(scoped.Coverage).Path);
+        var handler = Assert.Single(scoped.Evidence.OfType<PhpEvidence>(), e => e.RuleId == "php-framework-handler-entrypoint");
+        Assert.Contains(handler.Context.HttpRoutes!, r => r.Path == "/service/reports/session" && r.Access == "authenticated");
+
+        string inventory = Path.Combine(artifacts.Root, "inventory");
+        ReviewBundles.CreateInventory(repo.Root, inventory, false, null, null, null, out _);
+        var value = ReviewBundles.InventoryList(inventory, new(Selection: "value", Capability: "authorization"))["entries"]!.AsArray();
+        Assert.Equal("save", (string?)Assert.Single(value)?["symbol"]);
+    }
+
+    [Fact]
+    public void ReadsBootstrapMiddlewareAndApiMountsWithRouteLocalExclusions()
+    {
+        using var repo = new TestRepository();
+        repo.Write("bootstrap/app.php", """
+            <?php
+            use Illuminate\Foundation\Application;
+            use Illuminate\Foundation\Configuration\Middleware;
+            use Illuminate\Auth\Middleware\Authorize;
+            return Application::configure(basePath: dirname(__DIR__))
+                ->withRouting(api: __DIR__ . '/../routes/api.php', apiPrefix: 'service')
+                ->withMiddleware(function (Middleware $middleware) {
+                    $middleware->api(
+                        prepend: ['auth:api'],
+                        append: ['throttle:api'],
+                    );
+                    $middleware->alias(['permission' => Authorize::class]);
+                })->create();
+            """);
+        repo.Write("routes/api.php", """
+            <?php
+            use Illuminate\Support\Facades\Route;
+            Route::prefix('v2')->group(function () {
+                Route::get('/list', function () { return 'list'; });
+                Route::get('/edit', function () { return 'edit'; })->middleware('permission:edit');
+                Route::withoutMiddleware('api')->get('/status', function () { return 'status'; });
+            });
+            """);
+
+        var scan = repo.Evidence();
+        var routes = scan.Evidence.OfType<PhpEvidence>().Where(e => e.RuleId == "php-framework-handler-entrypoint")
+            .SelectMany(e => e.Context.HttpRoutes!).ToDictionary(r => r.Path);
+        Assert.Equal("authenticated", routes["/service/v2/list"].Access);
+        Assert.Equal(new[] { "auth:api" }, routes["/service/v2/list"].Guards);
+        Assert.Equal("role_restricted", routes["/service/v2/edit"].Access);
+        Assert.Equal("unknown", routes["/service/v2/status"].Access);
+        Assert.Empty(routes["/service/v2/status"].Guards);
+        var list = Assert.Single(scan.Evidence.OfType<PhpEvidence>(), e => e.RuleId == "php-framework-handler-entrypoint" &&
+            e.Context.HttpRoutes?.Any(r => r.Path == "/service/v2/list") == true);
+        Assert.Equal(new[] { 9, 10 }, list.Context.OperandFacts!.Where(f => f.Value == "api middleware group")
+            .Select(f => f.Location.Start.Line).Order());
+    }
+}

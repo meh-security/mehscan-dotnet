@@ -105,6 +105,7 @@ def write_grammar(name, source):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--generator', default='ts2cs')
+    parser.add_argument('--grammar', action='append', help='Only regenerate the named grammar')
     args = parser.parse_args()
     hashes = {name: digest for digest, name in (line.split() for line in (NATIVE/'vendor/sources.sha256').read_text().splitlines())}
     for name, package, entry in (
@@ -115,11 +116,13 @@ def main():
         ('Html', 'html', 'src/parser.c'),
         ('Java', 'java', 'src/parser.c'),
         ('JavaScript', 'javascript', 'src/parser.c'),
+        ('Python', 'python', 'src/parser.c'),
         ('Rust', 'rust', 'src/parser.c'),
         ('TypeScript', 'typescript', 'typescript/src/parser.c'),
         ('Tsx', 'typescript', 'tsx/src/parser.c'),
     ):
-        generate(args.generator, hashes, name, package, entry)
+        if not args.grammar or name in args.grammar:
+            generate(args.generator, hashes, name, package, entry)
 
 
 def generate(generator, hashes, name, package, entry):

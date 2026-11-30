@@ -49,27 +49,34 @@ internal sealed partial class PythonDocument
         if (importNames.Count == 0 && moduleFunctions.Count == 0) return;
         foreach (int call in calls)
         {
-            int function = Field(call, "function");
-            if (!MightForward(function, importNames)) continue;
-            var symbol = Resolve(function, project.LocalModules, allowProject: true);
-            bool thread = symbol?.Canonical == "asyncio.to_thread" &&
-                Resolve(function, project.LocalModules)?.Canonical == "asyncio.to_thread";
-            PythonArguments? args = thread ? new(this, Field(call, "arguments")) : null;
-            int reference = thread ? args!.Operand(0, null) : function;
-            var targetSymbol = thread ? Resolve(reference, project.LocalModules, allowProject: true) : symbol;
-            if (CallableTarget(reference, project, targetSymbol) is not {} owner) continue;
-            if (!Valid(call) || !owner.Document.PlainForwarder(owner.Node)) continue;
-            bool synchronous = owner.Document.SynchronousFunction(owner.Node);
-            if ((thread || !synchronous) && !Awaited(call) || thread && !synchronous) continue;
-            if (!signatures.TryGetValue(owner, out var signature))
-                signature = signatures[owner] = owner.Document.Signature(owner.Node);
-            if (signature == null) continue;
-            args ??= new(this, Field(call, "arguments"));
-            if (BindOperands(args, signature, thread ? 1 : 0) is not {} operands || operands.Count == 0) continue;
+            if (!MightForward(Field(call, "function"), importNames) ||
+                BoundProjectCall(call, project, signatures) is not {} bound || bound.Operands.Count == 0) continue;
+            var (owner, operands, thread) = bound;
             if (!incoming.TryGetValue(owner, out var sites)) incoming[owner] = sites = [];
             // Keep one sentinel beyond the bound so very common helpers remain unresolved.
             if (sites.Count <= 24) sites.Add(new(this, call, operands, thread));
         }
+    }
+
+    private (Callable Target, Dictionary<int, int> Operands, bool Thread)? BoundProjectCall(int call,
+        PythonProject project, Dictionary<Callable, ArgumentSlot[]?> signatures)
+    {
+        int function = Field(call, "function");
+        var symbol = Resolve(function, project.LocalModules, allowProject: true);
+        bool thread = symbol?.Canonical == "asyncio.to_thread" &&
+            Resolve(function, project.LocalModules)?.Canonical == "asyncio.to_thread";
+        PythonArguments? args = thread ? new(this, Field(call, "arguments")) : null;
+        int reference = thread ? args!.Operand(0, null) : function;
+        var targetSymbol = thread ? Resolve(reference, project.LocalModules, allowProject: true) : symbol;
+        if (CallableTarget(reference, project, targetSymbol) is not {} target || !Valid(call) ||
+            !target.Document.PlainForwarder(target.Node)) return null;
+        bool synchronous = target.Document.SynchronousFunction(target.Node);
+        if ((thread || !synchronous) && !Awaited(call) || thread && !synchronous) return null;
+        if (!signatures.TryGetValue(target, out var signature))
+            signature = signatures[target] = target.Document.Signature(target.Node);
+        args ??= new(this, Field(call, "arguments"));
+        return signature != null && BindOperands(args, signature, thread ? 1 : 0) is {} operands
+            ? (target, operands, thread) : null;
     }
 
     private bool MightForward(int function, HashSet<string> importNames)

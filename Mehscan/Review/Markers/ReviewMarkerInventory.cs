@@ -35,13 +35,7 @@ internal static partial class ReviewBundles
             var subject = QuestionSubject(index, catalog, e);
             string id = ObservationId(path, symbol, Str(e["id"])!);
             subjects.Add(id, subject);
-            var entry = Pick(e, "rule_id", "capability", "cwe_candidates");
-            entry["review_id"] = id;
-            entry["review_kind"] = "observation";
-            entry["path"] = path;
-            entry["line"] = Copy(e["location"]!["start"]!["line"]);
-            entry["symbol"] = symbol;
-            entry["evidence_strength"] = "operation";
+            var entry = InventoryEntry(e, id, "observation", "operation", symbol);
             entry["identity"] = Pick(subject, "anchor_id", "occurrence_key", "subject_key", "continuity");
             entries.Add((JsonNode)entry);
         }

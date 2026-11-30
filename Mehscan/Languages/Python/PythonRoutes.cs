@@ -148,6 +148,8 @@ internal sealed partial class PythonDocument
             var sites = bases.SelectMany(item => item.Sites).Distinct().ToArray();
             var facts = router.Framework == "fastapi" ? FastApiDependencies(handler, args, project.LocalModules) : [];
             Add(decorator, path, Field(handler, "name"), routes, sites, facts);
+            if (mutations != null && Valid(handler) && routes.Any(route => route.Method is "POST" or "PUT" or "PATCH" or "DELETE"))
+                mutations.Registrations.Add(new(handler, decorator, path, routes, sites));
         }
 
         void Add(int site, int path, int handler, PythonHttpRoute[] routes, Location[] mounts, OperandFact[] additional)

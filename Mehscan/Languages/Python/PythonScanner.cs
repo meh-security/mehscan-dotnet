@@ -71,11 +71,15 @@ internal static class PythonScanner
             if (documents[i] is not {} document) return;
             using var analysis = context.Profile?.Measure("analysis");
             var (evidence, paths) = document.Collect(catalog.Symbols, catalog.Definitions[RequestRule],
-                catalog.Definitions[RouteRule], catalog.Definitions, project);
+                catalog.Definitions[RouteRule], catalog.Definitions, project, context.IncludeReviewQuestions);
             reports[i] = new(reports[i].Coverage with { EvidenceCount = evidence.Count }, evidence, paths);
         });
         using (context.Profile?.Measure("python_project_context"))
-            PythonDocument.LinkForwardedInputs(project, documents.OfType<PythonDocument>().ToArray());
+        {
+            var selected = documents.OfType<PythonDocument>().ToArray();
+            PythonDocument.LinkForwardedInputs(project, selected);
+            if (context.IncludeReviewQuestions) PythonDocument.LinkMutations(project, documents, reports);
+        }
         if (context.Changes is {} changes) FilterChanges(reports, changes);
         return new(reports, catalog.Rules);
     }
@@ -99,7 +103,8 @@ internal static class PythonScanner
         for (int i = 0; i < reports.Length; i++)
         {
             var report = reports[i];
-            report.Evidence.RemoveAll(row => !Included(row.Location) && !endpoints.Contains(row.Id));
+            report.Evidence.RemoveAll(row => !Included(row.Location) && !endpoints.Contains(row.Id) &&
+                !(row.RuleId == PythonDocument.MutationRule && row.Context.OperandFacts!.Any(fact => Included(fact.Location))));
             reports[i] = report with { Coverage = report.Coverage with { EvidenceCount = report.Evidence.Count } };
         }
     }

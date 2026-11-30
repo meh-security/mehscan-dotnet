@@ -17,8 +17,9 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
 
     internal (List<PythonEvidence> Evidence, List<DirectPath> Paths) Collect(
         ILookup<string, (RuleDefinition Rule, RuleSymbol Symbol)> catalog, RuleDefinition request,
-        RuleDefinition route, IReadOnlyDictionary<string, RuleDefinition> definitions, PythonProject project)
+        RuleDefinition route, IReadOnlyDictionary<string, RuleDefinition> definitions, PythonProject project, bool reviewQuestions)
     {
+        if (reviewQuestions) mutations = new();
         var localModules = project.LocalModules;
         var ingress = RequestReads(request, localModules);
         requestInputs = ingress;
@@ -26,7 +27,9 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
         List<DirectPath> paths = [];
         foreach (int call in calls)
         {
-            if (Resolve(Field(call, "function"), localModules) is not {} symbol || !catalog.Contains(symbol.Canonical) || !Valid(call)) continue;
+            if (Resolve(Field(call, "function"), localModules) is not {} symbol) continue;
+            if (mutations != null) AddFilesystemMutation(call, symbol.Canonical, localModules);
+            if (!catalog.Contains(symbol.Canonical) || !Valid(call)) continue;
             var location = Locate(call);
 
             var args = new PythonArguments(this, Field(call, "arguments"));

@@ -1,0 +1,31 @@
+using System.Text.Json.Nodes;
+
+namespace Mehscan;
+
+internal static partial class ReviewBundles
+{
+    private sealed partial class JobRenderer
+    {
+        private bool PythonObservationFacts(List<JsonObject> output, JsonObject anchor)
+        {
+            bool truncated = false;
+            foreach (var fact in Objects(anchor["context"]?["operand_facts"]).Where(f => V(f, "kind") == "semantic_definition")
+                .Where(f => V(f, "role") is "query_producer" or "database_receiver" or "mutation_effect" or "mutation_handoff" or "mutation_registration")
+                .OrderBy(f => V(f, "role") == "mutation_registration").Take(8))
+            {
+                if (fact["location"] is not {} location || Str(location["path"]) is not {} path || !input.Files.ContainsKey(path)) continue;
+                string role = V(fact, "role") switch
+                {
+                    "query_producer" => "python_sql_configuration_context",
+                    "database_receiver" => "python_sql_receiver_context",
+                    "mutation_effect" => "python_mutation_effect_context",
+                    "mutation_handoff" => "python_mutation_handoff_context",
+                    _ => "python_mutation_registration_context"
+                };
+                output.Add(SourceFact(role, GroupSymbol(anchor), location, Start(fact), End(fact), Str(anchor["id"]),
+                    "mehscan Python source binding", ref truncated, margin: 0));
+            }
+            return truncated;
+        }
+    }
+}

@@ -67,12 +67,15 @@ internal sealed partial class PythonDocument
             if (expressions.TryGetValue(root, out var expression))
             {
                 expressions[root] = expression with { Consumer = true };
+                if (mutations != null && IsAlchemyText(Resolve(Field(expression.Call, "function"), localModules)?.Canonical))
+                    AddSqlMutation(consumer.Call, expression.Query, localModules, boundText: true);
                 AddParameterEvidence(consumer, expression.Query);
                 continue;
             }
             // ORM Session.execute accepts SQL expression objects. Require textual SQL
             // before admitting a dynamic statement from a typed SQLAlchemy receiver.
             int function = Field(consumer.Call, "function");
+            AddSqlMutation(consumer.Call, root, localModules, boundText: false);
             if (Name(function, "attribute") == "execute")
             {
                 var type = DatabaseReceiver(Field(function, "object"), localModules, 12);
@@ -134,8 +137,10 @@ internal sealed partial class PythonDocument
         }
     }
 
-    private static bool IsSqlExpression(string? canonical) => canonical is "sqlalchemy.text" or "sqlalchemy.sql.text" or
-        "sqlalchemy.sql.expression.text" or "django.db.models.RawSQL" or "django.db.models.expressions.RawSQL";
+    private static bool IsAlchemyText(string? canonical) => canonical is "sqlalchemy.text" or "sqlalchemy.sql.text" or "sqlalchemy.sql.expression.text";
+
+    private static bool IsSqlExpression(string? canonical) => IsAlchemyText(canonical) || canonical is
+        "django.db.models.RawSQL" or "django.db.models.expressions.RawSQL";
 
     private static string? SqlOperation(string method, DatabaseType type) => method switch
     {

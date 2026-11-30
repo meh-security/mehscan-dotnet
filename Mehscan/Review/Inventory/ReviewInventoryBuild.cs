@@ -48,7 +48,8 @@ internal static partial class ReviewBundles
 
     private static string EvidencePath(JsonNode e) => Str(e["location"]!["path"])!;
     private static string GroupSymbol(JsonNode e) => Str(e["enclosing_symbol"]) ?? $"line-{e["location"]!["start"]!["line"]}-{e["location"]!["start"]!["column"]}";
-    private static bool ReviewBoundary(JsonObject e) => Str(e["kind"]) is "sink" or "sensitive_operation" or "security_configuration" && Words(e,"cwe_candidates").Any();
+    private static bool ReviewBoundary(JsonObject e) => Str(e["kind"]) is "sink" or "sensitive_operation" or "security_configuration" &&
+        Words(e,"cwe_candidates").Any() && !Tagged(e, PythonDocument.MutationTag);
 
     private static void BuildReviewEntries(Dictionary<string, SourceFile> files, JsonObject scan, JsonObject catalog, JsonObject inventory, bool material, ReviewJobInputs? job = null, int markerPage = 0)
     {
@@ -185,7 +186,7 @@ internal static partial class ReviewBundles
         var (markers, accounting) = MutationPage(files.Values, scan, markerPage, material);
         if (job != null)
         {
-            foreach (var marker in markers) job.Evidence.Add(Str(marker["id"])!, marker);
+            foreach (var marker in markers) job.Evidence.TryAdd(Str(marker["id"])!, marker);
             job.Recognized += markers.Count + (int)accounting["previously_admitted"]! + (int)accounting["budget_deferred"]!;
         }
         remaining.AddRange(markers.Select(e => (e, 1)));
@@ -242,6 +243,9 @@ internal static partial class ReviewBundles
         else if (kind == "observation" && Tagged(anchor, RustDocument.HttpResearchTag))
             entry["value_hint"] = new JsonObject { ["reason"] = "outbound_endpoint_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Resolve the destination and client policy of the captured request builder before assessing the dispatch." };
+        else if (Tagged(anchor, PythonDocument.MutationTag))
+            entry["value_hint"] = new JsonObject { ["reason"] = "mutation_authorization_research", ["target"] = EvidencePath(anchor),
+                ["assumption"] = "Trace the selected resource and the caller's authority for the bound write. The registration and write call establish the review boundary." };
         else if (MediumImpactHint(anchor) is {} hint) entry["value_hint"] = hint;
         else if (strength == "sink" && Str(anchor["rule_id"]) == "csharp-filesystem-read" &&
             Str(anchor["symbol_resolution"]?["canonical"]) is "System.IO.Directory.GetFiles" or "System.IO.Directory.GetDirectories" or "System.IO.Directory.EnumerateFiles")

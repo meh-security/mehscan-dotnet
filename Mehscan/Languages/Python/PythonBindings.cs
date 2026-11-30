@@ -89,6 +89,8 @@ internal sealed partial class PythonDocument
                         if (Kind(target) == "identifier" && Field(parameter, "type") is >= 0 and var type)
                             parameterTypes[(scope, Text(target))] = UnwrapType(type);
                         RecordFirstConnectionParameter(node, scope, target);
+                        if (Kind(target) == "identifier" && Kind(scope) == "function_definition" && ModuleFunction(scope))
+                            flowParameters[(scope, Text(target))] = target;
                     }
                     break;
                 case "global_statement" or "nonlocal_statement" or "delete_statement":
@@ -132,6 +134,7 @@ internal sealed partial class PythonDocument
                     initializers.Remove(key);
                 }
                 parameterTypes.Remove(key);
+                flowParameters.Remove(key);
                 connectionCallables?.Remove(key);
                 InvalidateConnectionParameter(key);
                 TrackConnectionAssignment(key, site, value);
@@ -197,6 +200,7 @@ internal sealed partial class PythonDocument
                 module < 0 ? (Kind(child) == "aliased_import" ? name : local) : null;
             var key = (scope, local);
             parameterTypes.Remove(key);
+            flowParameters.Remove(key);
             initializers.Remove(key);
             InvalidateMethodParameter(scope, local);
             connectionCallables?.Remove(key);

@@ -1,0 +1,203 @@
+using System.Globalization;
+using System.Text;
+
+namespace Mehscan;
+
+internal sealed partial class PythonDocument
+{
+    private const int FlowBudget = 192;
+    private const int MaximumPathCount = 16;
+    private readonly Dictionary<(int Function, string Name), int> flowParameters = [];
+    private readonly List<ForwardedSink> forwardedSinks = [];
+    private Dictionary<int, PythonEvidence>? requestInputs;
+    private List<DirectPath>? linkedPaths;
+
+    private sealed record ForwardedSink(PythonEvidence Evidence, int Operand, RuleCatalog.Relation Relation, bool FollowComposition);
+    private sealed record IncomingCall(PythonDocument Caller, int Site, Dictionary<int, int> Operands, bool Thread);
+    private readonly record struct Callable(PythonDocument Document, int Node);
+    private readonly record struct ArgumentSlot(int Declaration, string Name, bool Positional, bool Keyword, bool Defaulted);
+    private sealed record FlowOrigin(PythonEvidence Source, PathStep[] Steps, Location[] Calls);
+
+    private void AddForwardedSink(int call, PythonEvidence evidence, Dictionary<string, int> operands, bool followComposition)
+    {
+        int scope = scopes[call];
+        if (Kind(scope) != "function_definition" || !ModuleFunction(scope) || Kind(tree[scope].Parent) == "decorated_definition") return;
+        foreach (var relation in RuleCatalog.Relations.Value[evidence.Capability])
+        foreach (string role in relation.Inputs)
+            if (operands.TryGetValue(role, out int operand))
+                forwardedSinks.Add(new(evidence, operand, relation, followComposition));
+    }
+
+    internal static void LinkForwardedInputs(PythonProject project, PythonDocument[] documents)
+    {
+        if (!documents.Any(document => document.requestInputs is { Count: > 0 }) || !documents.Any(document => document.forwardedSinks.Count != 0)) return;
+        var incoming = new Dictionary<Callable, List<IncomingCall>>();
+        var signatures = new Dictionary<Callable, ArgumentSlot[]?>();
+        foreach (var document in documents) document.IndexForwardingCalls(project, signatures, incoming);
+        if (incoming.Count == 0) return;
+
+        foreach (var document in documents)
+            document.LinkForwardedInputs(incoming);
+    }
+
+    private void IndexForwardingCalls(PythonProject project, Dictionary<Callable, ArgumentSlot[]?> signatures,
+        Dictionary<Callable, List<IncomingCall>> incoming)
+    {
+        foreach (int call in calls)
+        {
+            int function = Field(call, "function");
+            if (Kind(function) is not ("identifier" or "attribute")) continue;
+            var symbol = Resolve(function, project.LocalModules, allowProject: true);
+            bool thread = symbol?.Canonical == "asyncio.to_thread" &&
+                Resolve(function, project.LocalModules)?.Canonical == "asyncio.to_thread";
+            PythonArguments? args = thread ? new(this, Field(call, "arguments")) : null;
+            int reference = thread ? args!.Operand(0, null) : function;
+            var targetSymbol = thread ? Resolve(reference, project.LocalModules, allowProject: true) : symbol;
+            if (CallableTarget(reference, project, targetSymbol) is not {} owner) continue;
+            if (!Valid(call) || !owner.Document.PlainForwarder(owner.Node)) continue;
+            bool synchronous = owner.Document.SynchronousFunction(owner.Node);
+            if ((thread || !synchronous) && !Awaited(call) || thread && !synchronous) continue;
+            if (!signatures.TryGetValue(owner, out var signature))
+                signature = signatures[owner] = owner.Document.Signature(owner.Node);
+            if (signature == null) continue;
+            args ??= new(this, Field(call, "arguments"));
+            if (BindOperands(args, signature, thread ? 1 : 0) is not {} operands || operands.Count == 0) continue;
+            if (!incoming.TryGetValue(owner, out var sites)) incoming[owner] = sites = [];
+            // Keep one sentinel beyond the bound so very common helpers remain unresolved.
+            if (sites.Count <= 24) sites.Add(new(this, call, operands, thread));
+        }
+    }
+
+    private Callable? CallableTarget(int reference, PythonProject project, ResolvedSymbol? known)
+    {
+        if (Kind(reference) == "identifier")
+        {
+            string name = Text(reference);
+            foreach (int scope in LookupScopes(reference))
+            {
+                if (wildcardImports.Contains(scope)) return null;
+                if (!names.ContainsKey((scope, name))) continue;
+                if (scope == 0 && moduleFunctions.TryGetValue(name, out int function) && function < reference)
+                    return new(this, function);
+                break;
+            }
+        }
+        return known != null && project.ExportedFunction(this, known.Canonical, 8) is {} target
+            ? new(target.Document, target.Function) : null;
+    }
+
+    private bool PlainForwarder(int function) => Kind(tree[function].Parent) != "decorated_definition";
+
+    private bool Awaited(int call)
+    {
+        int parent = tree[call].Parent;
+        while (Kind(parent) == "parenthesized_expression") parent = tree[parent].Parent;
+        return Kind(parent) == "await";
+    }
+
+    private ArgumentSlot[]? Signature(int function)
+    {
+        List<ArgumentSlot> parameters = [];
+        bool positional = true;
+        foreach (int node in Children(Field(function, "parameters")))
+        {
+            string kind = Kind(node);
+            if (kind == "positional_separator")
+            {
+                for (int i = 0; i < parameters.Count; i++) parameters[i] = parameters[i] with { Keyword = false };
+                continue;
+            }
+            if (kind == "keyword_separator")
+            {
+                positional = false;
+                continue;
+            }
+            bool defaulted = kind is "default_parameter" or "typed_default_parameter";
+            int declaration = defaulted ? Field(node, "name") : kind == "typed_parameter" ? Children(node).FirstOrDefault(-1) : node;
+            if (Kind(declaration) != "identifier" || parameters.Count == 16) return null;
+            parameters.Add(new(declaration, Text(declaration), positional, Keyword: true, defaulted));
+        }
+        return [.. parameters];
+    }
+
+    private static Dictionary<int, int>? BindOperands(PythonArguments args, ArgumentSlot[] signature, int offset)
+    {
+        if (args.OpaqueKeywords || !args.FixedPositionalCount || args.PositionalCount - offset > signature.Count(slot => slot.Positional) ||
+            args.KeywordNames.Any(name => !signature.Any(slot => slot.Keyword && slot.Name == name))) return null;
+        Dictionary<int, int> result = [];
+        int position = offset;
+        foreach (var slot in signature)
+        {
+            if (slot.Positional && position < args.PositionalCount && args.HasKeyword(slot.Name) && slot.Keyword) return null;
+            int operand = slot.Positional ? args.Operand(position++, slot.Keyword ? slot.Name : null) : args.Keyword(slot.Name);
+            if (operand >= 0) result[slot.Declaration] = operand;
+            else if (!slot.Defaulted || args.HasKeyword(slot.Name)) return null;
+        }
+        return result;
+    }
+
+    private void LinkForwardedInputs(Dictionary<Callable, List<IncomingCall>> incoming)
+    {
+        if (forwardedSinks.Count == 0 || linkedPaths == null) return;
+        var emitted = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var target in forwardedSinks)
+        {
+            int budget = FlowBudget;
+            foreach (var origin in Origins(this, target.Operand, target.FollowComposition, depth: 8)
+                .Where(origin => origin.Calls.Length != 0).Take(MaximumPathCount))
+            {
+                if (!target.Relation.Sources.Contains(origin.Source.Capability)) continue;
+                var sink = target.Evidence;
+                var key = new StringBuilder().Append(origin.Source.Id).Append('\0').Append(sink.Id).Append('\0')
+                    .AppendJoin(',', target.Relation.Cwes);
+                foreach (var site in origin.Calls)
+                    key.Append('\0').Append(site.Path).Append('\0').Append(site.Start.ByteOffset.ToString(CultureInfo.InvariantCulture));
+                string id = EvidenceId.Hash("path-", key.ToString());
+                if (!emitted.Add(id)) continue;
+                linkedPaths.Add(new(id, origin.Source.Id, sink.Id, sink.Capability, target.Relation.Cwes, "propagated",
+                    [new("source", origin.Source.Location, origin.Source.Id), .. origin.Steps, new("sink", sink.Location, sink.Id)],
+                    null, new("mehscan Python bound call arguments 1", origin.Steps.Length)));
+            }
+
+            IEnumerable<FlowOrigin> Origins(PythonDocument document, int node, bool compose, int depth)
+            {
+                if (depth == 0 || --budget < 0) yield break;
+                node = document.UnwrapSql(node);
+                if (document.requestInputs?.GetValueOrDefault(node) is {} source)
+                {
+                    yield return new(source, [], []);
+                    yield break;
+                }
+                if (document.Kind(node) == "identifier")
+                {
+                    int scope = document.scopes[node];
+                    string name = document.Text(node);
+                    if (document.flowParameters.TryGetValue((scope, name), out int parameter) &&
+                        incoming.TryGetValue(new(document, scope), out var callers) && callers.Count <= 24)
+                    {
+                        foreach (var caller in callers)
+                        {
+                            if (!caller.Operands.TryGetValue(parameter, out int argument)) continue;
+                            var site = caller.Caller.Locate(caller.Site);
+                            string label = caller.Thread ? "asyncio.to_thread argument " + name : "call argument " + name;
+                            foreach (var origin in Origins(caller.Caller, argument, compose, depth - 1))
+                                yield return origin with
+                                {
+                                    Steps = [.. origin.Steps, new("alias", site, null, label), new("alias", document.Locate(parameter), null, name)],
+                                    Calls = [.. origin.Calls, site]
+                                };
+                        }
+                        yield break;
+                    }
+                }
+                foreach (int part in document.ValueInputs(node, compose))
+                foreach (var origin in Origins(document, part, compose, depth - 1))
+                    yield return origin with
+                    {
+                        Steps = [.. origin.Steps, new(document.Kind(node) == "identifier" ? "assignment" : "alias",
+                            document.Locate(node), null, document.Kind(node) == "identifier" ? document.Text(node) : "value composition")]
+                    };
+            }
+        }
+    }
+}

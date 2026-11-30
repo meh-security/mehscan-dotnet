@@ -36,6 +36,7 @@ internal sealed partial class PythonDocument
 
         internal bool FixedPositionalCount => !unpackedPositionals;
         internal int PositionalCount => positional.Count;
+        internal IEnumerable<string> KeywordNames => keywords.Keys;
         internal bool OpaqueKeywords => unpackedKeywords;
         internal bool HasKeyword(string name) => keywords.ContainsKey(name);
 

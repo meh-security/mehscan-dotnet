@@ -101,7 +101,7 @@ internal sealed partial class PythonDocument
 
     private string? String(int node) => Literal(node).Value is StringLiteral value ? value.Value : null;
 
-    private void AddRoutes(RuleDefinition rule, PythonProject project, List<PythonEvidence> output, ChangedRange[]? changed)
+    private void AddRoutes(RuleDefinition rule, PythonProject project, List<PythonEvidence> output)
     {
         foreach (int call in calls)
         {
@@ -154,7 +154,6 @@ internal sealed partial class PythonDocument
         {
             if (!Valid(site)) return;
             var at = Locate(site);
-            if (changed is { Length: > 0 } && !Scanner.Overlaps(changed, at)) return;
             Dictionary<string, int> operands = new(StringComparer.Ordinal) { ["route"] = path, ["handler"] = handler };
             OperandFact[] facts = [.. mounts.Select(location => new OperandFact("route_registration", "semantic_definition", location,
                 "framework router mount", ["runtime_registration", "authorization_policy"])), .. additional];

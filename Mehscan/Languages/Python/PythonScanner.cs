@@ -69,14 +69,39 @@ internal static class PythonScanner
         Parallel.For(0, files.Length, context.Workers, i =>
         {
             if (documents[i] is not {} document) return;
-            var change = context.Changes?.GetValueOrDefault(document.Path);
-            if (context.Changes != null && change == null) return;
             using var analysis = context.Profile?.Measure("analysis");
             var (evidence, paths) = document.Collect(catalog.Symbols, catalog.Definitions[RequestRule],
-                catalog.Definitions[RouteRule], catalog.Definitions, project, change?.ChangedLines);
+                catalog.Definitions[RouteRule], catalog.Definitions, project);
             reports[i] = new(reports[i].Coverage with { EvidenceCount = evidence.Count }, evidence, paths);
         });
+        using (context.Profile?.Measure("python_cross_file_inputs"))
+            PythonDocument.LinkForwardedInputs(project, documents.OfType<PythonDocument>().ToArray());
+        if (context.Changes is {} changes) FilterChanges(reports, changes);
         return new(reports, catalog.Rules);
+    }
+
+    private static void FilterChanges(FileEvidence<PythonEvidence>[] reports, Dictionary<string, ChangedFile> changes)
+    {
+        bool Included(Location location) => changes.TryGetValue(location.Path, out var changed) &&
+            (changed.ChangedLines is not { Length: > 0 } lines || Scanner.Overlaps(lines, location));
+
+        var endpoints = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var report in reports)
+        {
+            report.Paths.RemoveAll(path => !path.Steps.Any(step => Included(step.Location)));
+            foreach (var path in report.Paths)
+            {
+                endpoints.Add(path.SourceEvidenceId);
+                endpoints.Add(path.SinkEvidenceId);
+                if (path.ProtectionEvidenceIds is {} protections) endpoints.UnionWith(protections);
+            }
+        }
+        for (int i = 0; i < reports.Length; i++)
+        {
+            var report = reports[i];
+            report.Evidence.RemoveAll(row => !Included(row.Location) && !endpoints.Contains(row.Id));
+            reports[i] = report with { Coverage = report.Coverage with { EvidenceCount = report.Evidence.Count } };
+        }
     }
 
     private static PythonDocument Parse(SourceText source, ScanProfile? profile, out bool damaged)

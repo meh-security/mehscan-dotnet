@@ -17,17 +17,17 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
 
     internal (List<PythonEvidence> Evidence, List<DirectPath> Paths) Collect(
         ILookup<string, (RuleDefinition Rule, RuleSymbol Symbol)> catalog, RuleDefinition request,
-        RuleDefinition route, IReadOnlyDictionary<string, RuleDefinition> definitions, PythonProject project, ChangedRange[]? changed)
+        RuleDefinition route, IReadOnlyDictionary<string, RuleDefinition> definitions, PythonProject project)
     {
         var localModules = project.LocalModules;
-        var ingress = RequestReads(request, localModules, changed);
+        var ingress = RequestReads(request, localModules);
+        requestInputs = ingress;
         List<PythonEvidence> evidence = [.. ingress.Values];
         List<DirectPath> paths = [];
         foreach (int call in calls)
         {
             if (Resolve(Field(call, "function"), localModules) is not {} symbol || !catalog.Contains(symbol.Canonical) || !Valid(call)) continue;
             var location = Locate(call);
-            if (changed is { Length: > 0 } && !Scanner.Overlaps(changed, location)) continue;
 
             var args = new PythonArguments(this, Field(call, "arguments"));
             foreach (var (rule, definition) in catalog[symbol.Canonical])
@@ -39,11 +39,16 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
                 var facts = ProcessFacts(symbol.Canonical, args, operands, ref tags);
                 var observation = Observe(rule, call, location, operands, tags, facts, symbol);
                 evidence.Add(observation);
-                if (rule.Kind == "sink" && ingress.Count != 0) LinkDirectInputs(observation, operands, ingress, paths);
+                if (rule.Kind == "sink")
+                {
+                    AddForwardedSink(call, observation, operands, followComposition: false);
+                    if (ingress.Count != 0) LinkDirectInputs(observation, operands, ingress, paths);
+                }
             }
         }
-        AddRoutes(route, project, evidence, changed);
-        AddSql(definitions, project, evidence, ingress, paths, changed);
+        AddRoutes(route, project, evidence);
+        AddSql(definitions, project, evidence, ingress, paths);
+        linkedPaths = paths;
         evidence.Sort(static (left, right) => left.Location.Start.ByteOffset != right.Location.Start.ByteOffset
             ? left.Location.Start.ByteOffset.CompareTo(right.Location.Start.ByteOffset)
             : string.CompareOrdinal(left.RuleId, right.RuleId));
@@ -53,8 +58,16 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
     private PythonEvidence Observe(RuleDefinition rule, int node, Location location, Dictionary<string, int> operands,
         string[] tags, OperandFact[]? facts, ResolvedSymbol? symbol)
     {
-        if (rule.Kind == "sink" && rule.Capability == "database_query" && EnclosingFunction(node) is >= 0 and var callable)
-            facts = [.. facts ?? [], new("query_operation", "query_structure", Locate(callable), "local_callable_context", [])];
+        if (rule.Kind == "sink" && EnclosingFunction(node) is >= 0 and var callable)
+        {
+            string? role = rule.Capability switch
+            {
+                "database_query" => "query_operation",
+                "outbound_network_request" => "outbound_operation",
+                _ => null
+            };
+            if (role != null) facts = [.. facts ?? [], new(role, "query_structure", Locate(callable), "local_callable_context", [])];
+        }
         var captures = operands.ToDictionary(pair => pair.Key, pair => Capture(pair.Value), StringComparer.Ordinal);
         var literals = operands.ToDictionary(pair => pair.Key, pair => Literal(pair.Value), StringComparer.Ordinal);
         return new(EvidenceId.For(location.Path, rule.Id, location.Start.ByteOffset, location.End.ByteOffset),

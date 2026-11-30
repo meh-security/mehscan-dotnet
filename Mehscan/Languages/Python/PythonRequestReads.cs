@@ -2,7 +2,7 @@ namespace Mehscan;
 
 internal sealed partial class PythonDocument
 {
-    private Dictionary<int, PythonEvidence> RequestReads(RuleDefinition rule, IReadOnlySet<string> localModules, ChangedRange[]? changed)
+    private Dictionary<int, PythonEvidence> RequestReads(RuleDefinition rule, IReadOnlySet<string> localModules)
     {
         Dictionary<int, PythonEvidence> result = [];
         if (parameterTypes.Count == 0 && !names.Values.Any(value => value?.Canonical is "flask" or "flask.request")) return result;
@@ -62,7 +62,6 @@ internal sealed partial class PythonDocument
         {
             if (!Valid(node) || IsWriteTarget(node)) return;
             var location = Locate(node);
-            if (changed is { Length: > 0 } && !Scanner.Overlaps(changed, location)) return;
             Dictionary<string, int> operands = new(StringComparer.Ordinal) { ["request"] = owner };
             if (key >= 0) operands.Add("name", key);
             result.Add(node, Observe(rule, node, location, operands, rule.Tags, null, null));
@@ -121,18 +120,19 @@ internal sealed partial class PythonDocument
             yield break;
         }
 
-        int[] inputs = Kind(node) switch
-        {
-            "identifier" when Initializer(node) is >= 0 and var value => [value],
-            "binary_operator" when Name(node, "operator") == "+" => [Field(node, "left"), Field(node, "right")],
-            "conditional_expression" when Children(node).ToArray() is [var consequence, _, var alternative] => [consequence, alternative],
-            "string" => [.. Children(node).Where(child => Kind(child) == "interpolation").Take(16).Select(child => Field(child, "expression"))],
-            "concatenated_string" => [.. Children(node).Take(16)],
-            _ => []
-        };
-        foreach (int input in inputs)
+        foreach (int input in ValueInputs(node, composition: true))
         foreach (var (origin, steps) in SqlOrigins(input, ingress, depth - 1))
             yield return (origin, [.. steps, new(Kind(node) == "identifier" ? "assignment" : "alias", Locate(node), null,
                 Kind(node) == "identifier" ? Text(node) : "SQL text composition")]);
     }
+
+    private int[] ValueInputs(int node, bool composition) => Kind(node) switch
+    {
+        "identifier" when Initializer(node) is >= 0 and var value => [value],
+        "binary_operator" when composition && Name(node, "operator") == "+" => [Field(node, "left"), Field(node, "right")],
+        "conditional_expression" when composition && Children(node).ToArray() is [var consequence, _, var alternative] => [consequence, alternative],
+        "string" when composition => [.. Children(node).Where(child => Kind(child) == "interpolation").Take(16).Select(child => Field(child, "expression"))],
+        "concatenated_string" when composition => [.. Children(node).Take(16)],
+        _ => []
+    };
 }

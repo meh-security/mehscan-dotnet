@@ -21,7 +21,7 @@ internal sealed partial class PythonDocument
     private readonly Dictionary<(int Node, int Depth), DatabaseType> databaseTypes = [];
 
     private void AddSql(IReadOnlyDictionary<string, RuleDefinition> definitions, PythonProject project,
-        List<PythonEvidence> evidence, Dictionary<int, PythonEvidence> ingress, List<DirectPath> paths, ChangedRange[]? changed)
+        List<PythonEvidence> evidence, Dictionary<int, PythonEvidence> ingress, List<DirectPath> paths)
     {
         var localModules = project.LocalModules;
         BindConnectionCallbacks(localModules);
@@ -90,7 +90,6 @@ internal sealed partial class PythonDocument
         void AddQuery(SqlCall sql)
         {
             var at = Locate(sql.Call);
-            if (changed is { Length: > 0 } && !Scanner.Overlaps(changed, at)) return;
             var rule = definitions[sql.Rule];
             Dictionary<string, int> operands = new(StringComparer.Ordinal) { ["query"] = sql.Query };
             if (sql.Parameters >= 0) operands["parameters"] = sql.Parameters;
@@ -115,7 +114,11 @@ internal sealed partial class PythonDocument
             }
             var item = Observe(rule, sql.Call, at, operands, tags, facts, null);
             evidence.Add(item);
-            if (!fixedText && ingress.Count != 0) LinkDirectInputs(item, operands, ingress, paths, followSqlValues: true);
+            if (!fixedText)
+            {
+                AddForwardedSink(sql.Call, item, operands, followComposition: true);
+                if (ingress.Count != 0) LinkDirectInputs(item, operands, ingress, paths, followSqlValues: true);
+            }
         }
 
         OperandFact ReceiverFact(int site, string purpose) =>
@@ -125,7 +128,6 @@ internal sealed partial class PythonDocument
         {
             if (sql.Parameters < 0 || Kind(UnwrapSql(sql.Parameters)) == "none" || sql.Rule == ProcedureCall) return;
             var at = Locate(sql.Call);
-            if (changed is { Length: > 0 } && !Scanner.Overlaps(changed, at)) return;
             var definition = definitions[Parameterization];
             evidence.Add(Observe(definition, sql.Call, at, new() { ["query"] = query, ["parameters"] = sql.Parameters },
                 definition.Tags, null, null));

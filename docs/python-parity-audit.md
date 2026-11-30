@@ -35,7 +35,7 @@ All five Flask evidence spans and 95 of 96 Open WebUI evidence spans matched Rus
 - SQL evidence binds raw SQLAlchemy and Django expression constructors and supported DB-API, asyncpg and SQLAlchemy receivers. The receiver analysis can follow typed parameters, locally owned pool fields and return values, and context-manager aliases. SQL text, separate bound parameters, and open local query-value flow retain independent captures.
 - Proven fixed SQL stays in raw evidence and the suppression audit. Unbound dynamic SQL expressions feed Comprehensive producer research. Open query paths remain in Value. Grouping uses exact callable ranges so distinct methods with the same name retain distinct groups.
 
-The remaining Python work includes broader Django and DRF router and settings behavior, deeper framework and ORM resource tracking, SQLAlchemy connection event handoffs, cross-file value propagation, and mutation review tied to proved actions. [Route index](../Mehscan/Languages/Python/PythonProject.cs) · [SQL analysis](../Mehscan/Languages/Python/PythonSql.cs)
+The remaining Python work includes broader Django and DRF router and settings behavior, deeper framework and ORM resource tracking, general cross-file value propagation, and mutation review tied to proved actions. [Route index](../Mehscan/Languages/Python/PythonProject.cs) · [SQL analysis](../Mehscan/Languages/Python/PythonSql.cs)
 
 ### Release Native AOT validation
 
@@ -49,3 +49,20 @@ Both checkpoints used the pinned file lists above and preserved the same coverag
 Open WebUI matched 291 of Rust's 294 route sites by file and line. The other three are calls to a local `path` helper that builds a downstream URL. The current scan reports 689 route sites, including additional HTTP verbs such as PATCH and DELETE. A file-list scan of `routers/auths.py` reproduced the `/api/v1/auths/` mount and source-backed dependency facts.
 
 The SQL pass matched all 34 raw expression sites, all eight parameterization sites, and 10 of 21 DB-API query sites. Eleven additional Rust DB-API sites still need receiver evidence, including the DB-API connection passed through SQLAlchemy event callbacks. Open WebUI's inventory suppressed 32 proved fixed SQL operands and kept seven expression research entries in Comprehensive across five groups. [Open WebUI route definitions](https://github.com/open-webui/open-webui/blob/926f826eaef6179c092a936eede6c7363e425975/backend/open_webui/routers/templates.py) · [Connection events](https://github.com/open-webui/open-webui/blob/926f826eaef6179c092a936eede6c7363e425975/backend/open_webui/internal/db.py)
+
+## DB-API receiver handoffs
+
+The scanner binds SQLAlchemy `connect` listeners on identified engines, including an async engine's sync bridge and small source-owned engine factories. A connection can reach a cursor through bounded local helpers and aliases. A private instance method can receive a driver connection from a known call in its class. Competing unresolved callers and escaped callable references invalidate those inferences.
+
+SQL retains its exact text and fixed-text proof independently of the connection type. A query composed only of literal text and bound environment lookups remains open for Comprehensive review. The review sweep carries shared callback excerpts and the environment definition for each operand. A query containing other unresolved inputs remains in Value when its executable consumer is bound.
+
+[SQLAlchemy callbacks](../Mehscan/Languages/Python/PythonConnectionCallbacks.cs) · [Instance argument binding](../Mehscan/Languages/Python/PythonMethodInputs.cs) · [Cross-file SQL configuration](../Mehscan/Languages/Python/PythonSqlConfiguration.cs)
+
+Open WebUI now matches all 21 Rust DB-API sites and reports 22 total. The eleven recovered sites include eight SQLite callback operations and three Oracle schema operations reached through an instance method. Five have fixed SQL. The six environment-dependent operations share one Comprehensive implementation group, with each environment declaration cited from `env.py`. The same six producer facts were available when only `internal/db.py` was selected. Reopening the group through the review sweep reused callback excerpts and retained all six review IDs.
+
+| Pinned scope | Value reviews / groups | Comprehensive reviews / groups | Fixed SQL suppressions | Median scan time, previous → current |
+| --- | ---: | ---: | ---: | ---: |
+| Flask | 5 / 3 | 5 / 3 | 0 | 102.2 → 100.6 ms |
+| Open WebUI | 74 / 68 | 87 / 74 | 37 | 829.3 → 836.9 ms |
+
+Both Release Native AOT builds used the same pinned scopes and parse statuses. The current reports matched across one and four workers. Timings use five fresh-process pairs after warm-up in alternating order with four workers. All 284 .NET 11 Release tests passed.

@@ -141,7 +141,8 @@ internal static partial class ReviewBundles
         {
             string role = Str(f["role"]) ?? "";
             if (role != "python_permission_helper_context" && !role.StartsWith("python_orm_", StringComparison.Ordinal) &&
-                !role.StartsWith("python_mutation_", StringComparison.Ordinal) && !role.StartsWith("python_queryset_", StringComparison.Ordinal)) continue;
+                !role.StartsWith("python_mutation_", StringComparison.Ordinal) && !role.StartsWith("python_queryset_", StringComparison.Ordinal) &&
+                !role.StartsWith("python_sql_", StringComparison.Ordinal)) continue;
             if (Str(f["evidence_id"]) is {} id && id != anchorId && !id.StartsWith("fact-artifact-", StringComparison.Ordinal)) continue;
             var h = Helper(f, Clipped(f));
             h["evidence_id"] = Copy(f["evidence_id"]);

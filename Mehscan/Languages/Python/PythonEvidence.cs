@@ -17,7 +17,7 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
 
     internal (List<PythonEvidence> Evidence, List<DirectPath> Paths) Collect(
         ILookup<string, (RuleDefinition Rule, RuleSymbol Symbol)> catalog, RuleDefinition request,
-        RuleDefinition route, PythonProject project, ChangedRange[]? changed)
+        RuleDefinition route, IReadOnlyDictionary<string, RuleDefinition> definitions, PythonProject project, ChangedRange[]? changed)
     {
         var localModules = project.LocalModules;
         var ingress = RequestReads(request, localModules, changed);
@@ -43,6 +43,7 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
             }
         }
         AddRoutes(route, project, evidence, changed);
+        AddSql(definitions, localModules, evidence, ingress, paths, changed);
         evidence.Sort(static (left, right) => left.Location.Start.ByteOffset != right.Location.Start.ByteOffset
             ? left.Location.Start.ByteOffset.CompareTo(right.Location.Start.ByteOffset)
             : string.CompareOrdinal(left.RuleId, right.RuleId));
@@ -52,6 +53,8 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
     private PythonEvidence Observe(RuleDefinition rule, int node, Location location, Dictionary<string, int> operands,
         string[] tags, OperandFact[]? facts, ResolvedSymbol? symbol)
     {
+        if (rule.Kind == "sink" && rule.Capability == "database_query" && EnclosingFunction(node) is >= 0 and var callable)
+            facts = [.. facts ?? [], new("query_operation", "query_structure", Locate(callable), "local_callable_context", [])];
         var captures = operands.ToDictionary(pair => pair.Key, pair => Capture(pair.Value), StringComparer.Ordinal);
         var literals = operands.ToDictionary(pair => pair.Key, pair => Literal(pair.Value), StringComparer.Ordinal);
         return new(EvidenceId.For(location.Path, rule.Id, location.Start.ByteOffset, location.End.ByteOffset),
@@ -60,11 +63,13 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
             new(false, UnknownReachability, UnknownAvailability, literals, facts), symbol);
     }
 
-    private string? Enclosing(int node)
+    private string? Enclosing(int node) => EnclosingFunction(node) is >= 0 and var function ? Name(function, "name") : null;
+
+    private int EnclosingFunction(int node)
     {
         for (int scope = scopes[node]; scope != 0; scope = scopes[scope])
-            if (Kind(scope) == "function_definition") return Name(scope, "name");
-        return null;
+            if (Kind(scope) == "function_definition") return scope;
+        return -1;
     }
 
     private Dictionary<string, int>? Operands(PythonArguments args, RuleSymbol definition)

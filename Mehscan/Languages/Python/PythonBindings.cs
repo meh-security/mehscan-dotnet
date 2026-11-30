@@ -8,6 +8,9 @@ internal sealed partial class PythonDocument
     private readonly Dictionary<(int Scope, string Name), Import?> names = [];
     private readonly Dictionary<(int Scope, string Name), int> parameterTypes = [];
     private readonly Dictionary<(int Scope, string Name), (int Site, int Value)> initializers = [];
+    private readonly HashSet<string> memberWrites = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> moduleFunctions = new(StringComparer.Ordinal);
+    private readonly Dictionary<int, int> contextBlocks = [];
     private readonly HashSet<int> wildcardImports = [];
     private readonly List<int> calls = [];
     private sealed record Import(string Canonical, int Location, string Method);
@@ -39,7 +42,18 @@ internal sealed partial class PythonDocument
                     IndexImport(node, scope);
                     break;
                 case "function_definition" or "class_definition":
+                    string name = Name(node, "name");
+                    bool firstDefinition = !names.ContainsKey((scope, name));
                     Declare(scope, Field(node, "name"));
+                    if (Kind(node) == "function_definition")
+                    {
+                        if (Kind(scope) == "class_definition") IndexClassMethod(scope, node);
+                        if (scope == 0 && firstDefinition && ModuleFunction(node)) moduleFunctions.Add(name, node);
+                    }
+                    break;
+                case "return_statement" when Kind(scope) == "function_definition":
+                    if (Kind(scopes[scope]) == "class_definition")
+                        IndexClassReturn(scope, node);
                     break;
                 case "assignment":
                 {
@@ -47,10 +61,13 @@ internal sealed partial class PythonDocument
                     int value = Field(node, "right");
                     bool stable = Kind(parent) == "expression_statement" && value >= 0 && Valid(node);
                     Declare(scope, target, stable ? node : -1, value);
+                    if (Kind(target) == "attribute") IndexFieldAssignment(target, value, scope);
                     break;
                 }
                 case "augmented_assignment" or "for_statement" or "for_in_clause":
-                    Declare(scope, Field(node, "left"));
+                    int left = Field(node, "left");
+                    Declare(scope, left);
+                    if (Kind(left) == "attribute") IndexFieldAssignment(left, -1, scope);
                     break;
                 case "named_expression" when Kind(scope) is "list_comprehension" or "dictionary_comprehension" or "set_comprehension" or "generator_expression":
                     Declare(scopes[scope], Field(node, "name"));
@@ -60,7 +77,7 @@ internal sealed partial class PythonDocument
                     Declare(scope, Field(node, "name"));
                     break;
                 case "as_pattern":
-                    Declare(scope, Field(node, "alias"));
+                    IndexAlias(node, scope);
                     break;
                 case "parameters" or "lambda_parameters":
                     foreach (int parameter in Children(node))
@@ -99,6 +116,8 @@ internal sealed partial class PythonDocument
         {
             case "identifier":
                 var key = (scope, Text(target));
+                if (names.ContainsKey(key) && instanceParameters.GetValueOrDefault(scope) == key.Item2)
+                    instanceParameters[scope] = null;
                 if (site >= 0 && names.TryAdd(key, null))
                     initializers[key] = (site, value);
                 else
@@ -107,18 +126,46 @@ internal sealed partial class PythonDocument
                     initializers.Remove(key);
                 }
                 parameterTypes.Remove(key);
+                if (scope == 0) moduleFunctions.Remove(key.Item2);
                 break;
             case "attribute":
-                Declare(scope, Field(target, "object"));
-                break;
-            case "subscript":
-                Declare(scope, Field(target, "value"));
+                if (QualifiedName(target) is {} attribute) memberWrites.Add(attribute);
                 break;
             case "pattern_list" or "tuple_pattern" or "list_pattern" or "tuple" or "list" or "list_splat_pattern" or
                 "dictionary_splat_pattern" or "as_pattern_target" or "expression_list" or "parenthesized_expression":
                 foreach (int child in Children(target)) Declare(scope, child);
                 break;
         }
+    }
+
+    private void IndexAlias(int node, int scope)
+    {
+        int alias = Field(node, "alias");
+        int item = tree[node].Parent;
+        int clause = item >= 0 ? tree[item].Parent : -1;
+        int statement = clause >= 0 ? tree[clause].Parent : -1;
+        if (Kind(item) == "with_item" && Kind(statement) == "with_statement" && Field(statement, "body") is >= 0 and var body)
+        {
+            int target = Kind(alias) == "as_pattern_target" ? Children(alias).FirstOrDefault(-1) : alias;
+            int value = Children(node).FirstOrDefault(i => i != alias, -1);
+            if (value >= 0 && Kind(target) == "identifier")
+            {
+                contextBlocks[node] = body;
+                Declare(scope, target, node, value);
+                return;
+            }
+        }
+        Declare(scope, alias);
+    }
+
+    private bool MemberWritten(int node)
+    {
+        while (Kind(node) == "attribute")
+        {
+            if (QualifiedName(node) is {} name && memberWrites.Contains(name)) return true;
+            node = Field(node, "object");
+        }
+        return false;
     }
 
     private void IndexImport(int node, int scope)
@@ -142,6 +189,7 @@ internal sealed partial class PythonDocument
             var key = (scope, local);
             parameterTypes.Remove(key);
             initializers.Remove(key);
+            if (scope == 0) moduleFunctions.Remove(local);
             Import? row = unconditional && canonical != null
                 ? new(canonical, node, Kind(child) == "aliased_import" ? "alias" : module < 0 ? "imported_namespace" : "static_import") : null;
             if (!names.TryAdd(key, row) && (names[key]?.Canonical != row?.Canonical || row == null))
@@ -184,7 +232,7 @@ internal sealed partial class PythonDocument
             if (wildcardImports.Contains(scope)) break;
             if (!names.ContainsKey((scope, key))) continue;
             if (!initializers.TryGetValue((scope, key), out var initializer) || initializer.Value >= name) break;
-            int block = tree[tree[initializer.Site].Parent].Parent;
+            int block = contextBlocks.GetValueOrDefault(initializer.Site, tree[tree[initializer.Site].Parent].Parent);
             if (block >= 0 && name < tree[block].Next && name > block)
                 return initializer.Value;
             break;
@@ -194,7 +242,7 @@ internal sealed partial class PythonDocument
 
     private ResolvedSymbol? Resolve(int node, IReadOnlySet<string> localModules, bool allowProject = false)
     {
-        if (QualifiedName(node) is not { Length: > 0 } name) return null;
+        if (QualifiedName(node) is not { Length: > 0 } name || MemberWritten(node)) return null;
         string head = Head(name);
         foreach (int scope in LookupScopes(node))
         {

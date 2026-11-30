@@ -89,20 +89,50 @@ internal sealed partial class PythonDocument
         return Resolve(node, localModules)?.Canonical == "flask.request" ? "flask.request" : null;
     }
 
-    private static void LinkDirectInputs(PythonEvidence sink, Dictionary<string, int> operands,
-        Dictionary<int, PythonEvidence> ingress, List<DirectPath> paths)
+    private void LinkDirectInputs(PythonEvidence sink, Dictionary<string, int> operands,
+        Dictionary<int, PythonEvidence> ingress, List<DirectPath> paths, bool followSqlValues = false)
     {
         var linked = new HashSet<string>(StringComparer.Ordinal);
         foreach (var relation in RuleCatalog.Relations.Value[sink.Capability])
         foreach (string role in relation.Inputs)
         {
-            if (!operands.TryGetValue(role, out int operand) || !ingress.TryGetValue(operand, out var source) ||
-                !relation.Sources.Contains(source.Capability)) continue;
-            string id = EvidenceId.Hash("path-", source.Id + "\0" + sink.Id + "\0" + string.Join(',', relation.Cwes));
-            if (!linked.Add(id)) continue;
-            paths.Add(new(id, source.Id, sink.Id, sink.Capability, relation.Cwes, "direct",
-                [new("source", source.Location, source.Id), new("sink", sink.Location, sink.Id)], null,
-                new("mehscan Python direct operand 1", 0)));
+            if (!operands.TryGetValue(role, out int operand)) continue;
+            var origins = followSqlValues ? SqlOrigins(operand, ingress, 5) :
+                ingress.TryGetValue(operand, out var source) ? [(source, Array.Empty<PathStep>())] : [];
+            foreach (var (origin, steps) in origins)
+            {
+                if (!relation.Sources.Contains(origin.Capability)) continue;
+                string id = EvidenceId.Hash("path-", origin.Id + "\\0" + sink.Id + "\\0" + string.Join(',', relation.Cwes));
+                if (!linked.Add(id)) continue;
+                paths.Add(new(id, origin.Id, sink.Id, sink.Capability, relation.Cwes, steps.Length == 0 ? "direct" : "propagated",
+                    [new("source", origin.Location, origin.Id), .. steps, new("sink", sink.Location, sink.Id)], null,
+                    new(steps.Length == 0 ? "mehscan Python direct operand 1" : "mehscan Python local SQL operand 1", steps.Length)));
+            }
         }
+    }
+
+    private IEnumerable<(PythonEvidence Source, PathStep[] Steps)> SqlOrigins(int node, Dictionary<int, PythonEvidence> ingress, int depth)
+    {
+        if (depth <= 0) yield break;
+        node = UnwrapSql(node);
+        if (ingress.TryGetValue(node, out var exact))
+        {
+            yield return (exact, []);
+            yield break;
+        }
+
+        int[] inputs = Kind(node) switch
+        {
+            "identifier" when Initializer(node) is >= 0 and var value => [value],
+            "binary_operator" when Name(node, "operator") == "+" => [Field(node, "left"), Field(node, "right")],
+            "conditional_expression" when Children(node).ToArray() is [var consequence, _, var alternative] => [consequence, alternative],
+            "string" => [.. Children(node).Where(child => Kind(child) == "interpolation").Take(16).Select(child => Field(child, "expression"))],
+            "concatenated_string" => [.. Children(node).Take(16)],
+            _ => []
+        };
+        foreach (int input in inputs)
+        foreach (var (origin, steps) in SqlOrigins(input, ingress, depth - 1))
+            yield return (origin, [.. steps, new(Kind(node) == "identifier" ? "assignment" : "alias", Locate(node), null,
+                Kind(node) == "identifier" ? Text(node) : "SQL text composition")]);
     }
 }

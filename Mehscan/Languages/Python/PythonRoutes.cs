@@ -44,7 +44,7 @@ internal sealed partial class PythonDocument
         foreach (int call in calls)
         {
             int function = Field(call, "function");
-            if (!Valid(call)) continue;
+            if (!Valid(call) || MemberWritten(function)) continue;
             if (routeObjects.TryGetValue(tree[call].Parent, out var urlconf) && urlconf.Framework == "django")
             {
                 IndexDjangoMount(call, function, urlconf, project);
@@ -76,9 +76,9 @@ internal sealed partial class PythonDocument
         if (child?.Framework == "django") project.MountRouter(child, new(parent, prefix, false, Locate(call)));
     }
 
-    private static string? RouteSetting(PythonArguments args, string name)
+    private string? RouteSetting(PythonArguments args, string name)
     {
-        if (args.Keyword(name) is int node and >= 0) return args.Document.String(node);
+        if (args.Keyword(name) is int node and >= 0) return String(node);
         return args.HasKeyword(name) || args.OpaqueKeywords ? null : "";
     }
 
@@ -107,7 +107,7 @@ internal sealed partial class PythonDocument
         {
             int parent = tree[call].Parent;
             int function = Field(call, "function");
-            if (Kind(parent) == "decorator" && Kind(function) == "attribute")
+            if (Kind(parent) == "decorator" && Kind(function) == "attribute" && !MemberWritten(function))
             {
                 string method = Name(function, "attribute");
                 if ((HttpMethods.Contains(method) || method is "route" or "api_route") &&
@@ -124,10 +124,11 @@ internal sealed partial class PythonDocument
                     (Kind(handler) is not ("identifier" or "attribute") &&
                      (Kind(handler) != "call" || Name(Field(handler, "function"), "attribute") != "as_view"))) continue;
                 var bases = project.Bases(urlconf, Locate(call));
+                var policy = DjangoPolicy(handler, project);
                 PythonHttpRoute[] routes = djangoRoute == "django.urls.path" ? [.. bases
-                    .Select(prefix => new PythonHttpRoute("ANY", PythonProject.Join("/", PythonProject.Join(prefix.Prefix, pattern)), "unknown", []))
+                    .Select(prefix => new PythonHttpRoute("ANY", PythonProject.Join("/", PythonProject.Join(prefix.Prefix, pattern)), policy.Access, policy.Guards))
                     .DistinctBy(route => route.Path)] : [];
-                Add(call, path, handler, routes, bases.SelectMany(item => item.Sites).Distinct().ToArray());
+                Add(call, path, handler, routes, bases.SelectMany(item => item.Sites).Distinct().ToArray(), policy.Facts);
             }
         }
 
@@ -145,17 +146,18 @@ internal sealed partial class PythonDocument
                 new PythonHttpRoute(verb, PythonProject.Join(prefix.Prefix, literal), "unknown", [])))
                 .DistinctBy(route => (route.Method, route.Path)).ToArray();
             var sites = bases.SelectMany(item => item.Sites).Distinct().ToArray();
-            Add(decorator, path, Field(handler, "name"), routes, sites);
+            var facts = router.Framework == "fastapi" ? FastApiDependencies(handler, args, project.LocalModules) : [];
+            Add(decorator, path, Field(handler, "name"), routes, sites, facts);
         }
 
-        void Add(int site, int path, int handler, PythonHttpRoute[] routes, Location[] mounts)
+        void Add(int site, int path, int handler, PythonHttpRoute[] routes, Location[] mounts, OperandFact[] additional)
         {
             if (!Valid(site)) return;
             var at = Locate(site);
             if (changed is { Length: > 0 } && !Scanner.Overlaps(changed, at)) return;
             Dictionary<string, int> operands = new(StringComparer.Ordinal) { ["route"] = path, ["handler"] = handler };
-            var facts = mounts.Select(location => new OperandFact("route_registration", "semantic_definition", location,
-                "framework router mount", ["runtime_registration", "authorization_policy"])).ToArray();
+            OperandFact[] facts = [.. mounts.Select(location => new OperandFact("route_registration", "semantic_definition", location,
+                "framework router mount", ["runtime_registration", "authorization_policy"])), .. additional];
             var evidence = Observe(rule, site, at, operands, rule.Tags, facts.Length == 0 ? null : facts, null);
             output.Add(evidence with
             {

@@ -44,9 +44,14 @@ internal sealed class PythonProject
         return stem.Replace('/', '.');
     }
 
-    internal RouteObject? ExportedRouter(PythonDocument importer, string name, int depth)
+    internal RouteObject? ExportedRouter(PythonDocument importer, string name, int depth) =>
+        depth > 0 && Export(importer, name) is {} target ? target.Document.RouteExport(target.Member, this, depth - 1) : null;
+
+    internal (PythonDocument Document, int Function)? ExportedFunction(PythonDocument importer, string name, int depth) =>
+        depth > 0 && Export(importer, name) is {} target ? target.Document.FunctionExport(target.Member, this, depth - 1) : null;
+
+    private (PythonDocument Document, string Member)? Export(PythonDocument importer, string name)
     {
-        if (depth <= 0) return null;
         int separator = name.LastIndexOf('.');
         if (separator < 0 || separator == name.Length - 1) return null;
         string module = name[..separator];
@@ -64,7 +69,7 @@ internal sealed class PythonProject
         }
         else if (!modules.TryGetValue(module, out document))
             document = absolute.GetValueOrDefault(module);
-        return document?.RouteExport(name[(separator + 1)..], this, depth - 1);
+        return document == null ? null : (document, name[(separator + 1)..]);
     }
 
     internal void MountRouter(RouteObject child, Mount mount)

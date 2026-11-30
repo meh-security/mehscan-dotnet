@@ -34,7 +34,6 @@ internal sealed partial class PythonDocument
             }
         }
 
-        internal PythonDocument Document => document;
         internal bool OpaqueKeywords => unpackedKeywords;
         internal bool HasKeyword(string name) => keywords.ContainsKey(name);
 

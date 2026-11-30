@@ -17,7 +17,7 @@ internal static class PythonScanner
             definitions.Keys.Order(StringComparer.Ordinal).ToArray());
     });
 
-    private static bool Supports(string id) => id is RequestRule or RouteRule or "python-process-execution" or "python-dynamic-code" or
+    private static bool Supports(string id) => PythonDocument.SupportsSql(id) || id is RequestRule or RouteRule or "python-process-execution" or "python-dynamic-code" or
         "python-outbound-http" or "python-pickle-deserialization" or "python-marshal-deserialization" or
         "python-pickle-artifact-deserialization" or "python-numpy-pickle-artifact-deserialization" or
         "python-torch-pickle-artifact-deserialization" or "python-trusted-markup-bypass" or "python-lxml-xpath-query" or
@@ -73,7 +73,7 @@ internal static class PythonScanner
             if (context.Changes != null && change == null) return;
             using var analysis = context.Profile?.Measure("analysis");
             var (evidence, paths) = document.Collect(catalog.Symbols, catalog.Definitions[RequestRule],
-                catalog.Definitions[RouteRule], project, change?.ChangedLines);
+                catalog.Definitions[RouteRule], catalog.Definitions, project, change?.ChangedLines);
             reports[i] = new(reports[i].Coverage with { EvidenceCount = evidence.Count }, evidence, paths);
         });
         return new(reports, catalog.Rules);
@@ -104,6 +104,6 @@ internal static class PythonScanner
     }
 
     private static bool RouteSupport(ReadOnlySpan<byte> source) => source.IndexOf("include_router"u8) >= 0 ||
-        source.IndexOf("register_blueprint"u8) >= 0 || source.IndexOf("urlpatterns"u8) >= 0 ||
+        source.IndexOf("register_blueprint"u8) >= 0 || source.IndexOf("urlpatterns"u8) >= 0 || source.IndexOf("django.contrib.auth"u8) >= 0 ||
         source.IndexOf("APIRouter"u8) >= 0 || source.IndexOf("FastAPI"u8) >= 0 || source.IndexOf("Blueprint"u8) >= 0 || source.IndexOf("Flask"u8) >= 0;
 }

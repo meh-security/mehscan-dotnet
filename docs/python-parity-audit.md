@@ -6,7 +6,7 @@ This rebuild starts from the November 29 .NET commit `a94a62b`. The reference is
 
 Python structural queries, outlines, declarative rules and the evidence pass use the managed parser over UTF-8. The managed and native parsers produced identical node kinds, fields, byte ranges, parent and subtree indices, and flags on 455 files. The corpus included 91 Rust fixture files, Flask source, and the Open WebUI backend. Both parsers reported errors on the same two files. The shipped native library no longer exports the Python grammar. [External scanner](../AstGrep/Grammars/PythonScanner.cs) · [Parser regression](../tests/AstGrep.Tests/ManagedSyntaxTests.cs)
 
-## Source evidence
+## Initial evidence checkpoint
 
 | Slice | Implemented behavior |
 | --- | --- |
@@ -15,9 +15,9 @@ Python structural queries, outlines, declarative rules and the evidence pass use
 | Request reads | Binds Flask's imported request object and recognized typed Django, DRF, FastAPI and Starlette request parameters. Traces matching request reads that appear directly in supported call operands using the shared path relations. |
 | Review | Supplies bounded operand facts to the existing review inventory. Preserves raw observations alongside direct paths. |
 
-Remaining parity work includes SQL and ORM receiver binding, package imports and re-exports, mounted and included routes, authorization policies, local and cross-file propagation, and Python-specific review admission and grouping. [Scan](../Mehscan/Languages/Python/PythonScanner.cs) · [Source tests](../tests/Mehscan.Tests/Languages/Python/PythonBindingTests.cs)
+[Scan](../Mehscan/Languages/Python/PythonScanner.cs) · [Source tests](../tests/Mehscan.Tests/Languages/Python/PythonBindingTests.cs)
 
-## Release Native AOT comparison
+## Initial Release Native AOT comparison
 
 | Pinned scope | Scanned files | Evidence, Rust / .NET | Value, Rust / .NET | Comprehensive, Rust / .NET | Median scan, Rust / .NET |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -27,3 +27,25 @@ Remaining parity work includes SQL and ORM receiver binding, package imports and
 The scans used the same tracked Python file lists and default test exclusions. An additional 97 Flask files and 410 Open WebUI files were reported as ignored in each engine. Both engines scanned without parse failures. The .NET reports matched across one and four workers. Timings are five fresh-process pairs after warm-up, alternating execution order with four workers and JSON output. Open WebUI review counts include five Rust mutation pages. The two app scans had zero traced paths in either engine. A two-handler .NET Native AOT fixture verified both direct request paths through inventory creation. All 273 .NET 11 Release tests passed. [Flask fixture revision](https://github.com/pallets/flask/tree/49943b5a94413a530761350f04e896f76e8d620e) · [Open WebUI fixture revision](https://github.com/open-webui/open-webui/tree/926f826eaef6179c092a936eede6c7363e425975)
 
 All five Flask evidence spans and 95 of 96 Open WebUI evidence spans matched Rust by rule and byte range. The 95 include all 54 outbound HTTP, both process launch and both dynamic code observations. The largest Open WebUI gaps are 294 route entrypoints and 63 SQL query, SQL expression and parameterization observations. The lower review counts and scan times reflect the subset of coverage in this checkpoint.
+
+## Framework routes and SQL rebuild
+
+- Route evidence binds exact FastAPI and Flask constructors and composes their static prefixes across includes and registrations. Django `path` includes resolve a source-owned URLconf. Relative imports and simple router re-exports participate in the project index. A file-list scan can use unselected route configuration without emitting its evidence.
+- Effective route metadata cites the registration chain. Exact Django login and permission decorators can supply access evidence from an imported handler. FastAPI `Depends` and `Security` contribute dependency source excerpts with policy effectiveness left unresolved.
+- SQL evidence binds raw SQLAlchemy and Django expression constructors and supported DB-API, asyncpg and SQLAlchemy receivers. The receiver analysis can follow typed parameters, locally owned pool fields and return values, and context-manager aliases. SQL text, separate bound parameters, and open local query-value flow retain independent captures.
+- Proven fixed SQL stays in raw evidence and the suppression audit. Unbound dynamic SQL expressions feed Comprehensive producer research. Open query paths remain in Value. Grouping uses exact callable ranges so distinct methods with the same name retain distinct groups.
+
+The remaining Python work includes broader Django and DRF router and settings behavior, deeper framework and ORM resource tracking, SQLAlchemy connection event handoffs, cross-file value propagation, and mutation review tied to proved actions. [Route index](../Mehscan/Languages/Python/PythonProject.cs) · [SQL analysis](../Mehscan/Languages/Python/PythonSql.cs)
+
+### Release Native AOT validation
+
+| Pinned scope | Evidence, previous → current | Value reviews / groups | Comprehensive reviews / groups | Median scan time, previous → current |
+| --- | ---: | ---: | ---: | ---: |
+| Flask | 5 → 5 | 5 / 3 | 5 / 3 | 108.6 → 106.0 ms |
+| Open WebUI | 96 → 849 | 74 / 68 | 81 / 73 | 706.9 → 868.2 ms |
+
+Both checkpoints used the pinned file lists above and preserved the same coverage and parse statuses. The current reports matched with one and four workers. Timings are the medians of five fresh-process pairs after warm-up, alternating execution order on four workers. All 279 .NET 11 Release tests passed.
+
+Open WebUI matched 291 of Rust's 294 route sites by file and line. The other three are calls to a local `path` helper that builds a downstream URL. The current scan reports 689 route sites, including additional HTTP verbs such as PATCH and DELETE. A file-list scan of `routers/auths.py` reproduced the `/api/v1/auths/` mount and source-backed dependency facts.
+
+The SQL pass matched all 34 raw expression sites, all eight parameterization sites, and 10 of 21 DB-API query sites. Eleven additional Rust DB-API sites still need receiver evidence, including the DB-API connection passed through SQLAlchemy event callbacks. Open WebUI's inventory suppressed 32 proved fixed SQL operands and kept seven expression research entries in Comprehensive across five groups. [Open WebUI route definitions](https://github.com/open-webui/open-webui/blob/926f826eaef6179c092a936eede6c7363e425975/backend/open_webui/routers/templates.py) · [Connection events](https://github.com/open-webui/open-webui/blob/926f826eaef6179c092a936eede6c7363e425975/backend/open_webui/internal/db.py)

@@ -7,7 +7,7 @@ internal sealed record PythonEvidence(string Id, string RuleId, string Kind, str
     string Confidence, EvidenceProvenance Provenance, PythonEvidenceContext Context, ResolvedSymbol? SymbolResolution) : EvidenceItem;
 
 internal sealed record PythonEvidenceContext(bool Comment, Reachability Reachability, Availability Availability,
-    Dictionary<string, LiteralFact>? Literals = null, OperandFact[]? OperandFacts = null);
+    Dictionary<string, LiteralFact>? Literals = null, OperandFact[]? OperandFacts = null, PythonHttpRoute[]? HttpRoutes = null);
 
 internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
 {
@@ -17,9 +17,9 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
 
     internal (List<PythonEvidence> Evidence, List<DirectPath> Paths) Collect(
         ILookup<string, (RuleDefinition Rule, RuleSymbol Symbol)> catalog, RuleDefinition request,
-        IReadOnlySet<string> localModules, ChangedRange[]? changed)
+        RuleDefinition route, PythonProject project, ChangedRange[]? changed)
     {
-        Index();
+        var localModules = project.LocalModules;
         var ingress = RequestReads(request, localModules, changed);
         List<PythonEvidence> evidence = [.. ingress.Values];
         List<DirectPath> paths = [];
@@ -42,6 +42,7 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
                 if (rule.Kind == "sink" && ingress.Count != 0) LinkDirectInputs(observation, operands, ingress, paths);
             }
         }
+        AddRoutes(route, project, evidence, changed);
         evidence.Sort(static (left, right) => left.Location.Start.ByteOffset != right.Location.Start.ByteOffset
             ? left.Location.Start.ByteOffset.CompareTo(right.Location.Start.ByteOffset)
             : string.CompareOrdinal(left.RuleId, right.RuleId));

@@ -34,6 +34,10 @@ internal sealed partial class PythonDocument
             }
         }
 
+        internal PythonDocument Document => document;
+        internal bool OpaqueKeywords => unpackedKeywords;
+        internal bool HasKeyword(string name) => keywords.ContainsKey(name);
+
         internal int Operand(int index, string? keyword)
         {
             if ((uint)index >= positional.Count) return keyword == null ? -1 : Keyword(keyword);

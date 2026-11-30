@@ -1,0 +1,104 @@
+namespace Mehscan;
+
+internal sealed class PythonProject
+{
+    internal sealed record RouteObject(PythonDocument Document, int Node, string Framework, bool Root, string? Prefix);
+    internal sealed record Mount(RouteObject Parent, string? Prefix, bool OverridesPrefix, Location Site);
+    internal sealed record RouteBase(string Prefix, Location[] Sites);
+    private readonly Dictionary<string, PythonDocument?> modules = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, PythonDocument?> absolute = new(StringComparer.Ordinal);
+    private readonly Dictionary<RouteObject, List<Mount>> mounts = [];
+    internal IReadOnlySet<string> LocalModules { get; }
+
+    internal PythonProject(PythonDocument[] documents, IReadOnlySet<string> localModules)
+    {
+        LocalModules = localModules;
+        foreach (var document in documents)
+        {
+            string module = ModuleName(document.Path);
+            Add(modules, module, document);
+            var suffix = module;
+            while (suffix.Length > 0)
+            {
+                Add(absolute, suffix, document);
+                int dot = suffix.IndexOf('.');
+                if (dot < 0) break;
+                suffix = suffix[(dot + 1)..];
+            }
+            document.IndexRouteObjects(localModules);
+        }
+        foreach (var document in documents) document.IndexRouteMounts(this);
+    }
+
+    private static void Add(Dictionary<string, PythonDocument?> index, string name, PythonDocument document)
+    {
+        if (!index.TryAdd(name, document) && index[name] != document)
+            index[name] = null;
+    }
+
+    private static string ModuleName(string path)
+    {
+        var stem = path[..path.LastIndexOf('.')];
+        if (stem == "__init__") return "";
+        if (stem.EndsWith("/__init__", StringComparison.Ordinal)) stem = stem[..^"/__init__".Length];
+        return stem.Replace('/', '.');
+    }
+
+    internal RouteObject? ExportedRouter(PythonDocument importer, string name, int depth)
+    {
+        if (depth <= 0) return null;
+        int separator = name.LastIndexOf('.');
+        if (separator < 0 || separator == name.Length - 1) return null;
+        string module = name[..separator];
+        PythonDocument? document;
+        if (name.StartsWith('.'))
+        {
+            int levels = name.AsSpan().IndexOfAnyExcept('.');
+            string? directory = System.IO.Path.GetDirectoryName(importer.Path);
+            for (int i = 1; i < levels && directory != null; i++) directory = System.IO.Path.GetDirectoryName(directory);
+            if (directory == null && (levels > 1 || importer.Path.Contains('/'))) return null;
+            string parent = directory?.Replace('/', '.') ?? "";
+            string relative = separator < levels ? "" : name[levels..separator];
+            string resolved = parent.Length == 0 || relative.Length == 0 ? parent + relative : parent + "." + relative;
+            document = modules.GetValueOrDefault(resolved);
+        }
+        else if (!modules.TryGetValue(module, out document))
+            document = absolute.GetValueOrDefault(module);
+        return document?.RouteExport(name[(separator + 1)..], this, depth - 1);
+    }
+
+    internal void MountRouter(RouteObject child, Mount mount)
+    {
+        if (!mounts.TryGetValue(child, out var parents)) mounts[child] = parents = [];
+        parents.Add(mount);
+    }
+
+    internal RouteBase[] Bases(RouteObject route, Location site) => Bases(route, site, 10);
+
+    private RouteBase[] Bases(RouteObject route, Location added, int depth)
+    {
+        if (depth == 0) return [];
+        if (!mounts.TryGetValue(route, out var parents)) return route.Prefix is {} prefix ? [new(prefix, [])] : [];
+        List<RouteBase> output = [];
+        foreach (var parent in parents)
+        {
+            if (parent.Prefix == null || route.Framework == "fastapi" && parent.Site.Path == added.Path &&
+                parent.Site.Start.ByteOffset <= added.Start.ByteOffset) continue;
+            string? childPrefix = parent.OverridesPrefix ? "" : route.Prefix;
+            if (childPrefix == null) continue;
+            foreach (var outer in Bases(parent.Parent, parent.Site, depth - 1))
+            {
+                if (output.Count == 16) return [];
+                output.Add(new(Join(Join(outer.Prefix, parent.Prefix), childPrefix), [.. outer.Sites, parent.Site]));
+            }
+        }
+        return [.. output];
+    }
+
+    internal static string Join(string prefix, string path)
+    {
+        if (prefix.Length == 0) return path;
+        if (path.Length == 0) return prefix;
+        return prefix.TrimEnd('/') + "/" + path.TrimStart('/');
+    }
+}

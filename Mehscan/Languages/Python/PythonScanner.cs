@@ -5,31 +5,35 @@ namespace Mehscan;
 internal static class PythonScanner
 {
     private const string RequestRule = "python-http-request-data";
-    private sealed record Catalog(ILookup<string, (RuleDefinition Rule, RuleSymbol Symbol)> Symbols, RuleDefinition Request, string[] Rules);
+    private const string RouteRule = "python-http-entrypoint";
+    private sealed record Catalog(ILookup<string, (RuleDefinition Rule, RuleSymbol Symbol)> Symbols,
+        Dictionary<string, RuleDefinition> Definitions, string[] Rules);
     private static readonly Lazy<Catalog> Rules = new(() =>
     {
         var definitions = RuleCatalog.Compile([Language.Python], acceptRule: Supports, includeSymbols: true)[Language.Python].Items
-            .Select(item => item.Definition).DistinctBy(rule => rule.Id).ToArray();
-        return new(definitions.SelectMany(rule => rule.Symbols.Select(symbol => (Rule: rule, Symbol: symbol)))
-            .ToLookup(entry => entry.Symbol.Canonical, StringComparer.Ordinal), definitions.Single(rule => rule.Id == RequestRule),
-            definitions.Select(rule => rule.Id).Order(StringComparer.Ordinal).ToArray());
+            .Select(item => item.Definition).DistinctBy(rule => rule.Id).ToDictionary(rule => rule.Id, StringComparer.Ordinal);
+        return new(definitions.Values.SelectMany(rule => rule.Symbols.Select(symbol => (Rule: rule, Symbol: symbol)))
+            .ToLookup(entry => entry.Symbol.Canonical, StringComparer.Ordinal), definitions,
+            definitions.Keys.Order(StringComparer.Ordinal).ToArray());
     });
 
-    private static bool Supports(string id) => id is RequestRule or "python-process-execution" or "python-dynamic-code" or "python-outbound-http" or
-        "python-pickle-deserialization" or "python-marshal-deserialization" or "python-pickle-artifact-deserialization" or
-        "python-numpy-pickle-artifact-deserialization" or "python-torch-pickle-artifact-deserialization" or
-        "python-trusted-markup-bypass" or "python-lxml-xpath-query" or "python-filesystem-write" or "python-hash-algorithm-selection";
+    private static bool Supports(string id) => id is RequestRule or RouteRule or "python-process-execution" or "python-dynamic-code" or
+        "python-outbound-http" or "python-pickle-deserialization" or "python-marshal-deserialization" or
+        "python-pickle-artifact-deserialization" or "python-numpy-pickle-artifact-deserialization" or
+        "python-torch-pickle-artifact-deserialization" or "python-trusted-markup-bypass" or "python-lxml-xpath-query" or
+        "python-filesystem-write" or "python-hash-algorithm-selection";
 
     internal static LanguageEvidence Scan(SourceFile[] files, ScanContext context)
     {
         Catalog catalog;
         using (context.Profile?.Measure("rule_compilation")) catalog = Rules.Value;
+        var discovered = context.Discovered.Where(file => file.Language == Language.Python).ToArray();
         // A repository-owned module can shadow a library. File-list scans also supply this index.
-        var localModules = context.Discovered.Where(file => file.Language == Language.Python)
-            .Where(file => !file.Relative.Contains('/') || Path.GetFileNameWithoutExtension(file.Relative) == "__init__")
-            .Select(file => file.Relative.Contains('/') ? file.Relative[..file.Relative.IndexOf('/')] : Path.GetFileNameWithoutExtension(file.Relative))
+        var localModules = discovered.Where(file => !file.Relative.Contains('/') || System.IO.Path.GetFileNameWithoutExtension(file.Relative) == "__init__")
+            .Select(file => file.Relative.Contains('/') ? file.Relative[..file.Relative.IndexOf('/')] : System.IO.Path.GetFileNameWithoutExtension(file.Relative))
             .ToHashSet(StringComparer.Ordinal);
         var reports = new FileEvidence<PythonEvidence>[files.Length];
+        var documents = new PythonDocument?[files.Length];
         Parallel.For(0, files.Length, context.Workers, i =>
         {
             var file = files[i];
@@ -37,20 +41,69 @@ internal static class PythonScanner
             try
             {
                 var source = new SourceText(file, scanInput: true, context.Profile);
-                SyntaxTree tree;
-                using (context.Profile?.Measure("parse_context")) tree = new(Language.Python, source.Bytes);
-                var change = context.Changes?.GetValueOrDefault(file.Relative);
-                var (evidence, paths) = context.Changes == null || change != null
-                    ? new PythonDocument(source, tree).Collect(catalog.Symbols, catalog.Request, localModules, change?.ChangedLines) : ([], []);
-                bool damaged = ParseErrors.HasUnsupported(tree);
-                reports[i] = new(new(file.Relative, "python", damaged ? "parse_failed" : "scanned", evidence.Count,
-                    damaged ? "parser produced ERROR or missing nodes; retained evidence outside invalid syntax ranges" : null), evidence, paths);
+                documents[i] = Parse(source, context.Profile, out bool damaged);
+                reports[i] = new(new(file.Relative, "python", damaged ? "parse_failed" : "scanned", 0,
+                    damaged ? "parser produced ERROR or missing nodes; retained evidence outside invalid syntax ranges" : null), [], []);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
             {
                 reports[i] = new(new(file.Relative, "python", "unreadable", 0, error.Message), [], []);
             }
         });
+
+        PythonProject project;
+        using (context.Profile?.Measure("python_project_context"))
+        {
+            List<PythonDocument> projectDocuments = [.. documents.OfType<PythonDocument>()];
+            if (discovered.Length > files.Length)
+            {
+                var selected = files.Select(file => file.Relative).ToHashSet(StringComparer.Ordinal);
+                var unselected = discovered.Where(file => !selected.Contains(file.Relative)).ToArray();
+                var supporting = new PythonDocument?[unselected.Length];
+                Parallel.For(0, unselected.Length, context.Workers, i => supporting[i] = ReadRouteSupport(unselected[i], context.Profile));
+                projectDocuments.AddRange(supporting.OfType<PythonDocument>());
+            }
+            project = new([.. projectDocuments], localModules);
+        }
+
+        Parallel.For(0, files.Length, context.Workers, i =>
+        {
+            if (documents[i] is not {} document) return;
+            var change = context.Changes?.GetValueOrDefault(document.Path);
+            if (context.Changes != null && change == null) return;
+            using var analysis = context.Profile?.Measure("analysis");
+            var (evidence, paths) = document.Collect(catalog.Symbols, catalog.Definitions[RequestRule],
+                catalog.Definitions[RouteRule], project, change?.ChangedLines);
+            reports[i] = new(reports[i].Coverage with { EvidenceCount = evidence.Count }, evidence, paths);
+        });
         return new(reports, catalog.Rules);
     }
+
+    private static PythonDocument Parse(SourceText source, ScanProfile? profile, out bool damaged)
+    {
+        SyntaxTree tree;
+        using (profile?.Measure("parse_context")) tree = new(Language.Python, source.Bytes);
+        damaged = ParseErrors.HasUnsupported(tree);
+        var document = new PythonDocument(source, tree);
+        document.Index();
+        return document;
+    }
+
+    private static PythonDocument? ReadRouteSupport(SourceFile file, ScanProfile? profile)
+    {
+        try
+        {
+            var bytes = SourceText.ReadBytes(file, scanInput: true);
+            return RouteSupport(bytes) || System.IO.Path.GetFileName(file.Relative) == "__init__.py"
+                ? Parse(new SourceText(file.Relative, bytes, profile), profile, out _) : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return null;
+        }
+    }
+
+    private static bool RouteSupport(ReadOnlySpan<byte> source) => source.IndexOf("include_router"u8) >= 0 ||
+        source.IndexOf("register_blueprint"u8) >= 0 || source.IndexOf("urlpatterns"u8) >= 0 ||
+        source.IndexOf("APIRouter"u8) >= 0 || source.IndexOf("FastAPI"u8) >= 0 || source.IndexOf("Blueprint"u8) >= 0 || source.IndexOf("Flask"u8) >= 0;
 }

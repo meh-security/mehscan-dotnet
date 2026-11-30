@@ -8,6 +8,7 @@ internal sealed class PythonProject
     private readonly Dictionary<string, PythonDocument?> modules = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PythonDocument?> absolute = new(StringComparer.Ordinal);
     private readonly Dictionary<RouteObject, List<Mount>> mounts = [];
+    private readonly HashSet<string> moduleRoots = new(StringComparer.Ordinal);
     internal IReadOnlySet<string> LocalModules { get; }
 
     internal PythonProject(PythonDocument[] documents, IReadOnlySet<string> localModules)
@@ -22,6 +23,7 @@ internal sealed class PythonProject
             {
                 Add(absolute, suffix, document);
                 int dot = suffix.IndexOf('.');
+                moduleRoots.Add(dot < 0 ? suffix : suffix[..dot]);
                 if (dot < 0) break;
                 suffix = suffix[(dot + 1)..];
             }
@@ -43,6 +45,8 @@ internal sealed class PythonProject
         if (stem.EndsWith("/__init__", StringComparison.Ordinal)) stem = stem[..^"/__init__".Length];
         return stem.Replace('/', '.');
     }
+
+    internal bool HasModuleRoot(string name) => moduleRoots.Contains(name);
 
     internal RouteObject? ExportedRouter(PythonDocument importer, string name, int depth) =>
         depth > 0 && Export(importer, name) is {} target ? target.Document.RouteExport(target.Member, this, depth - 1) : null;

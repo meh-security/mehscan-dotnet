@@ -74,7 +74,7 @@ internal static class PythonScanner
                 catalog.Definitions[RouteRule], catalog.Definitions, project);
             reports[i] = new(reports[i].Coverage with { EvidenceCount = evidence.Count }, evidence, paths);
         });
-        using (context.Profile?.Measure("python_cross_file_inputs"))
+        using (context.Profile?.Measure("python_project_context"))
             PythonDocument.LinkForwardedInputs(project, documents.OfType<PythonDocument>().ToArray());
         if (context.Changes is {} changes) FilterChanges(reports, changes);
         return new(reports, catalog.Rules);

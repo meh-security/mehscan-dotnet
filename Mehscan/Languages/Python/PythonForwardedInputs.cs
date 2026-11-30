@@ -43,10 +43,14 @@ internal sealed partial class PythonDocument
     private void IndexForwardingCalls(PythonProject project, Dictionary<Callable, ArgumentSlot[]?> signatures,
         Dictionary<Callable, List<IncomingCall>> incoming)
     {
+        var importNames = names.Where(row => row.Value is {} binding && (binding.Canonical.StartsWith('.') ||
+            Head(binding.Canonical) == "asyncio" || project.HasModuleRoot(Head(binding.Canonical))))
+            .Select(row => row.Key.Name).ToHashSet(StringComparer.Ordinal);
+        if (importNames.Count == 0 && moduleFunctions.Count == 0) return;
         foreach (int call in calls)
         {
             int function = Field(call, "function");
-            if (Kind(function) is not ("identifier" or "attribute")) continue;
+            if (!MightForward(function, importNames)) continue;
             var symbol = Resolve(function, project.LocalModules, allowProject: true);
             bool thread = symbol?.Canonical == "asyncio.to_thread" &&
                 Resolve(function, project.LocalModules)?.Canonical == "asyncio.to_thread";
@@ -66,6 +70,19 @@ internal sealed partial class PythonDocument
             // Keep one sentinel beyond the bound so very common helpers remain unresolved.
             if (sites.Count <= 24) sites.Add(new(this, call, operands, thread));
         }
+    }
+
+    private bool MightForward(int function, HashSet<string> importNames)
+    {
+        if (Kind(function) == "identifier")
+        {
+            string name = Text(function);
+            return moduleFunctions.ContainsKey(name) || importNames.Contains(name);
+        }
+        int receiver = function;
+        for (int depth = 0; depth < 12 && Kind(receiver) == "attribute"; depth++)
+            receiver = Field(receiver, "object");
+        return Kind(receiver) == "identifier" && importNames.Contains(Text(receiver));
     }
 
     private Callable? CallableTarget(int reference, PythonProject project, ResolvedSymbol? known)

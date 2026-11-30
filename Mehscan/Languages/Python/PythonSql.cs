@@ -120,7 +120,7 @@ internal sealed partial class PythonDocument
             if (!fixedText)
             {
                 AddForwardedSink(sql.Call, item, operands, followComposition: true);
-                if (ingress.Count != 0) LinkDirectInputs(item, operands, ingress, paths, followSqlValues: true);
+                if (ingress.Count != 0) LinkDirectInputs(item, operands, ingress, paths, composition: true);
             }
         }
 

@@ -16,7 +16,7 @@ internal sealed partial class PythonDocument
         internal readonly Dictionary<int, (Callable Target, bool Thread)?> Targets = [];
         internal ILookup<int, int>? Calls;
     }
-    private sealed record MutationRegistration(int Handler, int Decorator, int Path, PythonHttpRoute[] Routes, Location[] Mounts);
+    private sealed record MutationRegistration(int Handler, int Anchor, int Path, Location Registration, PythonHttpRoute[] Routes, Location[] Mounts);
     private sealed record MutationCall(Callable Callable, OperandFact[] Handoffs, int Depth);
 
     internal static void LinkMutations(PythonProject project, PythonDocument?[] documents, FileEvidence<PythonEvidence>[] reports)
@@ -221,18 +221,18 @@ internal sealed partial class PythonDocument
         var first = registrations.First();
         int handler = registrations.Key;
         string name = Name(handler, "name");
-        var at = Locate(first.Decorator);
-        var facts = new List<OperandFact> { new("resource_operation", "query_structure", Locate(tree[handler].Parent), "local_callable_context", []) };
-        facts.AddRange(registrations.Skip(1).Take(3).Select(registration => new OperandFact("mutation_registration", "semantic_definition",
-            Locate(registration.Decorator), "alternate route to the same handler", ["runtime_registration"])));
+        var at = Locate(first.Anchor);
+        int owner = tree[handler].Parent;
+        var facts = new List<OperandFact> { new("resource_operation", "query_structure",
+            Locate(Kind(owner) == "decorated_definition" ? owner : handler), "local_callable_context", []) };
+        facts.AddRange(registrations.Select(registration => registration.Registration).Distinct().Where(site => site != at).Take(4)
+            .Select(site => new OperandFact("mutation_registration", "semantic_definition", site, "framework route registration", ["runtime_registration"])));
         facts.AddRange(registrations.SelectMany(registration => registration.Mounts).Distinct().Take(3).Select(site =>
             new OperandFact("mutation_registration", "semantic_definition", site, "framework router mount", ["runtime_registration"])));
         facts.AddRange(effects);
-        var evidence = Observe(MutationDefinition, first.Decorator, at, new()
-        {
-            ["route"] = first.Path,
-            ["operation"] = Field(handler, "name")
-        }, MutationDefinition.Tags, [.. facts], null);
+        var operands = new Dictionary<string, int> { ["operation"] = Field(handler, "name") };
+        if (first.Path >= 0) operands.Add("route", first.Path);
+        var evidence = Observe(MutationDefinition, first.Anchor, at, operands, MutationDefinition.Tags, [.. facts], null);
         return evidence with
         {
             EnclosingSymbol = name,

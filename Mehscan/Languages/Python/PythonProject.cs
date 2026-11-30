@@ -30,6 +30,7 @@ internal sealed class PythonProject
             document.IndexRouteObjects(localModules);
         }
         foreach (var document in documents) document.IndexRouteMounts(this);
+        foreach (var document in documents) document.IndexRouteEntries(this);
     }
 
     private static void Add(Dictionary<string, PythonDocument?> index, string name, PythonDocument document)
@@ -53,6 +54,9 @@ internal sealed class PythonProject
 
     internal (PythonDocument Document, int Function)? ExportedFunction(PythonDocument importer, string name, int depth) =>
         depth > 0 && Export(importer, name) is {} target ? target.Document.FunctionExport(target.Member, this, depth - 1) : null;
+
+    internal (PythonDocument Document, int Class)? ExportedClass(PythonDocument importer, string name, int depth) =>
+        depth > 0 && Export(importer, name) is {} target ? target.Document.ClassExport(target.Member, this, depth - 1) : null;
 
     internal (Location Site, string Name)? ExportedEnvironment(PythonDocument importer, string name, int depth) =>
         depth > 0 && Export(importer, name) is {} target ? target.Document.EnvironmentExport(target.Member, this, depth - 1) : null;

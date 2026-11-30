@@ -15,13 +15,129 @@ internal sealed partial class PythonDocument
         return names.GetValueOrDefault((0, name)) is {} imported ? project.ExportedFunction(this, imported.Canonical, depth) : null;
     }
 
-    private (string Access, string[] Guards, OperandFact[] Facts) DjangoPolicy(int handler, PythonProject project)
+    internal (PythonDocument Document, int Class)? ClassExport(string name, PythonProject project, int depth)
     {
-        (PythonDocument Document, int Function)? owned = Kind(handler) == "identifier" &&
-            scopes[handler] == 0 && moduleFunctions.TryGetValue(Text(handler), out int local) && local < handler ? (this, local) :
-            Resolve(handler, project.LocalModules, allowProject: true) is {} imported ? project.ExportedFunction(this, imported.Canonical, 8) : null;
-        if (owned is not {} callable) return ("unknown", [], []);
-        return callable.Document.DjangoDecorators(callable.Function, project.LocalModules);
+        if (wildcardImports.Contains(0)) return null;
+        if (moduleClasses.TryGetValue(name, out int owner)) return (this, owner);
+        return names.GetValueOrDefault((0, name)) is {} imported ? project.ExportedClass(this, imported.Canonical, depth) : null;
+    }
+
+    private sealed record DjangoCallback(Callable Target, string Framework, string[] Methods, string Access, string[] Guards, OperandFact[] Facts);
+
+    private DjangoCallback[] DjangoCallbacks(int handler, PythonProject project)
+    {
+        if (Kind(handler) != "call")
+        {
+            if (CallableTarget(handler, project, Resolve(handler, project.LocalModules, allowProject: true)) is not {} target) return [];
+            return [target.Document.DjangoCallbackFor(target, project.LocalModules, null, -1)];
+        }
+        int function = Field(handler, "function");
+        if (Kind(function) != "attribute" || MemberWritten(function) || Name(function, "attribute") != "as_view") return [];
+        int reference = Field(function, "object");
+        if (OwnedClass(reference, project) is not {} owned || owned.Document.DjangoClassKind(owned.Class, project, 8) is not {} framework)
+            return [];
+        var arguments = new PythonArguments(this, Field(handler, "arguments"));
+        if (!arguments.FixedPositionalCount || arguments.PositionalCount != 0 || arguments.OpaqueKeywords || arguments.KeywordNames.Any()) return [];
+        var document = owned.Document;
+        string[]? methodNames = document.ClassHttpMethods(owned.Class);
+        return [.. document.classMethods.Where(row => row.Key.Class == owned.Class && row.Value >= 0 && HttpMethods.Contains(row.Key.Name) &&
+                (methodNames == null || methodNames.Contains(row.Key.Name.ToUpperInvariant())) &&
+                !document.Decorators(row.Value).Any(decorator => document.QualifiedName(document.Children(decorator).FirstOrDefault(-1)) is "staticmethod" or "builtins.staticmethod"))
+            .Select(row => document.DjangoCallbackFor(new(document, row.Value), project.LocalModules, row.Key.Name.ToUpperInvariant(), owned.Class, framework))];
+    }
+
+    private (PythonDocument Document, int Class)? OwnedClass(int reference, PythonProject project)
+    {
+        if (Kind(reference) == "identifier")
+        {
+            string name = Text(reference);
+            foreach (int scope in LookupScopes(reference))
+            {
+                if (wildcardImports.Contains(scope)) return null;
+                if (!names.ContainsKey((scope, name))) continue;
+                if (scope == 0 && moduleClasses.TryGetValue(name, out int owner) && owner < reference) return (this, owner);
+                break;
+            }
+        }
+        return Resolve(reference, project.LocalModules, allowProject: true) is {} imported ? project.ExportedClass(this, imported.Canonical, 8) : null;
+    }
+
+    private string? DjangoClassKind(int owner, PythonProject project, int depth)
+    {
+        if (depth == 0 || Kind(tree[owner].Parent) == "decorated_definition" || names.ContainsKey((owner, "as_view")) ||
+            names.ContainsKey((owner, "dispatch")) || names.ContainsKey((owner, "initialize_request"))) return null;
+        foreach (int basis in Children(Field(owner, "superclasses")))
+        {
+            string? framework = Resolve(basis, project.LocalModules)?.Canonical switch
+            {
+                "django.views.View" or "django.views.generic.View" or "django.views.generic.base.View" => "django-class",
+                "rest_framework.views.APIView" or "rest_framework.generics.GenericAPIView" => "drf-class",
+                _ => null
+            };
+            if (framework != null) return framework;
+            if (OwnedClass(basis, project) is {} parent && parent.Document.DjangoClassKind(parent.Class, project, depth - 1) is {} inherited)
+                return inherited;
+        }
+        return null;
+    }
+
+    private string[]? ClassHttpMethods(int owner)
+    {
+        var key = (owner, "http_method_names");
+        if (!names.ContainsKey(key)) return null;
+        return initializers.TryGetValue(key, out var assignment) && tree[tree[assignment.Site].Parent].Parent == Field(owner, "body")
+            ? ExplicitMethods(assignment.Value) : [];
+    }
+
+    private DjangoCallback DjangoCallbackFor(Callable target, IReadOnlySet<string> localModules, string? method, int owner, string framework = "django")
+    {
+        var (access, guards, facts) = DjangoDecorators(target.Node, localModules);
+        var methods = method == null ? DjangoMethods(target.Node, localModules, ref framework) : [method];
+        if (access == "unknown" && owner >= 0 && framework == "drf-class" && !classMethods.ContainsKey((owner, "get_permissions")) &&
+            initializers.TryGetValue((owner, "permission_classes"), out var setting) && tree[tree[setting.Site].Parent].Parent == Field(owner, "body"))
+        {
+            var policy = PermissionClasses(setting.Value, localModules);
+            if (policy.Access != "unknown")
+            {
+                access = policy.Access;
+                guards = policy.Guards;
+                facts = [.. facts, new("route_guard", "semantic_definition", Locate(setting.Site), "DRF class permission policy", ["runtime_policy"])];
+            }
+        }
+        return new(target, framework, methods, access, guards, facts);
+    }
+
+    private string[] DjangoMethods(int function, IReadOnlySet<string> localModules, ref string framework)
+    {
+        string[] methods = ["ANY"];
+        foreach (int decorator in Decorators(function))
+        {
+            var (canonical, value) = DecoratorIdentity(decorator, localModules);
+            if (canonical == "rest_framework.decorators.api_view")
+            {
+                framework = "drf";
+                methods = Kind(value) == "call" ? ExplicitMethods(new PythonArguments(this, Field(value, "arguments")).Operand(0, "http_method_names")) : [];
+                if (methods.Length == 0) methods = ["ANY"];
+            }
+            else if (canonical == "django.views.decorators.http.require_POST") methods = ["POST"];
+            else if (canonical == "django.views.decorators.http.require_GET") methods = ["GET"];
+            else if (canonical == "django.views.decorators.http.require_safe") methods = ["GET", "HEAD"];
+            else if (canonical == "django.views.decorators.http.require_http_methods" && Kind(value) == "call")
+            {
+                var explicitMethods = ExplicitMethods(new PythonArguments(this, Field(value, "arguments")).Operand(0, "request_method_list"));
+                if (explicitMethods.Length != 0) methods = explicitMethods;
+            }
+        }
+        return methods;
+    }
+
+    private IEnumerable<int> Decorators(int function) => Kind(tree[function].Parent) == "decorated_definition"
+        ? Children(tree[function].Parent).Where(child => Kind(child) == "decorator") : [];
+
+    private (string? Canonical, int Value) DecoratorIdentity(int decorator, IReadOnlySet<string> localModules)
+    {
+        int value = Children(decorator).FirstOrDefault(-1);
+        return (Resolve(Kind(value) == "call" ? Field(value, "function") : value, localModules)?.Canonical, value);
     }
 
     private (string Access, string[] Guards, OperandFact[] Facts) DjangoDecorators(int function, IReadOnlySet<string> localModules)
@@ -29,12 +145,9 @@ internal sealed partial class PythonDocument
         List<string> guards = [];
         List<OperandFact> facts = [];
         string access = "unknown";
-        int decorated = tree[function].Parent;
-        if (Kind(decorated) != "decorated_definition") return (access, [], []);
-        foreach (int decorator in Children(decorated).Where(child => Kind(child) == "decorator"))
+        foreach (int decorator in Decorators(function))
         {
-            int value = Children(decorator).FirstOrDefault(-1);
-            string? canonical = Resolve(Kind(value) == "call" ? Field(value, "function") : value, localModules)?.Canonical;
+            var (canonical, value) = DecoratorIdentity(decorator, localModules);
             if (canonical is "django.contrib.auth.decorators.login_required")
             {
                 if (access == "unknown") access = "authenticated";
@@ -46,10 +159,28 @@ internal sealed partial class PythonDocument
                 access = "role_restricted";
                 guards.Add("permission_required:" + permission);
             }
+            else if (canonical == "rest_framework.decorators.permission_classes" && Kind(value) == "call")
+            {
+                var policy = PermissionClasses(new PythonArguments(this, Field(value, "arguments")).Operand(0, "permission_classes"), localModules);
+                if (policy.Access == "unknown") continue;
+                if (access == "unknown" || policy.Access == "role_restricted") access = policy.Access;
+                guards.AddRange(policy.Guards);
+            }
             else continue;
             facts.Add(new("route_guard", "semantic_definition", Locate(decorator), canonical!, ["runtime_wrapper", "authorization_policy"]));
         }
         return (access, [.. guards], [.. facts]);
+    }
+
+    private (string Access, string[] Guards) PermissionClasses(int node, IReadOnlySet<string> localModules)
+    {
+        if (Kind(node) is not ("list" or "tuple")) return ("unknown", []);
+        var classes = Children(node).Select(item => Resolve(item, localModules)?.Canonical).ToArray();
+        if (classes.Length == 0) return ("explicitly_public", []);
+        if (classes.Contains("rest_framework.permissions.IsAdminUser")) return ("role_restricted", ["IsAdminUser"]);
+        if (classes.Contains("rest_framework.permissions.IsAuthenticated")) return ("authenticated", ["IsAuthenticated"]);
+        if (classes.All(item => item == "rest_framework.permissions.AllowAny")) return ("explicitly_public", ["AllowAny"]);
+        return ("unknown", []);
     }
 
     private OperandFact[] FastApiDependencies(int handler, PythonArguments args, IReadOnlySet<string> localModules)

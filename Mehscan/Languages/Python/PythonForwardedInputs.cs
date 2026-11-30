@@ -192,6 +192,12 @@ internal sealed partial class PythonDocument
                     yield return new(source, [], []);
                     yield break;
                 }
+                if (document.RouteParameterSource(node) is >= 0 and var declaration &&
+                    document.requestInputs?.GetValueOrDefault(declaration) is {} declared)
+                {
+                    yield return new(declared, [new("alias", document.Locate(node), null, document.Text(node))], []);
+                    yield break;
+                }
                 if (document.Kind(node) == "identifier")
                 {
                     int scope = document.scopes[node];

@@ -50,8 +50,10 @@ public sealed class PythonRouteTests
         var changes = ChangeRequest.Read(source.Repository, null, list, null, false, "files", "full");
         var changed = source.Evidence(changes);
         Assert.Equal("svc/routes/account.py", Assert.Single(changed.Coverage).Path);
-        var scopedRoute = Assert.IsType<PythonEvidence>(Assert.Single(changed.Evidence));
+        var scopedEvidence = changed.Evidence.OfType<PythonEvidence>().ToArray();
+        var scopedRoute = Assert.Single(scopedEvidence, e => e.RuleId == "python-http-entrypoint");
         Assert.Equal(route.Context.HttpRoutes!.Select(r => r.Path), scopedRoute.Context.HttpRoutes!.Select(r => r.Path));
+        Assert.Equal("identifier", Assert.Single(scopedEvidence, e => e.RuleId == "python-fastapi-route-parameter").Captures!["name"].Text);
     }
 
     [Fact]
@@ -93,5 +95,62 @@ public sealed class PythonRouteTests
         var routes = routeEvidence.SelectMany(e => e.Context.HttpRoutes!)
             .Select(route => $"{route.Method} {route.Path}").Order().ToArray();
         Assert.Equal(["ANY /portal/profile/", "GET /library/book", "POST /library/book"], routes);
+    }
+
+    [Fact]
+    public void BindsDjangoAndDrfParametersThroughTheUrlConf()
+    {
+        using var source = new TestRepository();
+        source.Write("portal/urls.py", """
+            from django.urls import path, re_path
+            from . import views
+            urlpatterns = [
+                path("publish/", views.publish),
+                re_path(r"^assets/(?P<asset>[^/]+)$", views.Assets.as_view()),
+                path("opaque/", views.Opaque.as_view()),
+            ]
+            """);
+        source.Write("portal/views.py", """
+            from django.views.decorators.http import require_POST
+            from rest_framework.views import APIView
+            from rest_framework.permissions import IsAuthenticated
+            import requests
+
+            @require_POST
+            def publish(incoming):
+                content = incoming.POST.get("destination")
+                return requests.get(content)
+
+            class Assets(APIView):
+                permission_classes = [IsAuthenticated]
+
+                def get(self, incoming, asset):
+                    payload = incoming.query_params
+                    return requests.get(payload["target"] + asset)
+
+                def post(self, incoming, asset):
+                    incoming = unknown
+                    return requests.get(incoming.data["target"])
+
+            class Opaque:
+                def get(self, incoming):
+                    return requests.get(incoming.query_params["target"])
+            """);
+        var list = source.Write("scope.txt", "portal/views.py\n");
+        var scope = ChangeRequest.Read(source.Repository, null, list, null, false, "files", "full");
+        var report = source.Evidence(scope);
+        var evidence = report.Evidence.OfType<PythonEvidence>().ToArray();
+        Assert.All(evidence, row => Assert.Equal("portal/views.py", row.Location.Path));
+        var paths = report.SecurityPaths!;
+        Assert.Equal(3, paths.Length);
+        var routeParameter = Assert.Single(evidence, e => e.RuleId == "python-django-route-parameter" && e.EnclosingSymbol == "get");
+        Assert.Equal("asset", routeParameter.Captures!["name"].Text);
+        Assert.Equal("portal/urls.py", Assert.Single(routeParameter.Context.OperandFacts!).Location.Path);
+        Assert.Contains(paths, path => path.SourceEvidenceId == routeParameter.Id);
+
+        var publish = Assert.Single(evidence, e => e.RuleId == "python-django-handler-entrypoint" && e.EnclosingSymbol == "publish");
+        Assert.Equal("POST", Assert.Single(publish.Context.HttpRoutes!).Method);
+        var assets = Assert.Single(evidence, e => e.RuleId == "python-django-handler-entrypoint" && e.EnclosingSymbol == "get");
+        Assert.Equal("authenticated", Assert.Single(assets.Context.HttpRoutes!).Access);
     }
 }

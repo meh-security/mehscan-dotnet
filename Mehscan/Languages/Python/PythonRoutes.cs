@@ -5,6 +5,11 @@ internal sealed record PythonHttpRoute(string Method, string Path, string Access
 internal sealed partial class PythonDocument
 {
     private readonly Dictionary<int, PythonProject.RouteObject> routeObjects = [];
+    private readonly List<RouteEntry> routeEntries = [];
+    private readonly Dictionary<int, List<RouteBinding>> routedHandlers = [];
+    private sealed record RouteEntry(int Site, int Template, int Reference, PythonHttpRoute[] Routes, Location[] Mounts, OperandFact[] Facts,
+        int LocalHandler = -1);
+    private sealed record RouteBinding(string Framework, string Template, Location Registration, PythonHttpRoute[] Routes, bool Regex, Location[] Mounts);
     private static readonly HashSet<string> HttpMethods = new(StringComparer.Ordinal)
         { "get", "post", "put", "patch", "delete", "head", "options", "trace" };
 
@@ -101,7 +106,7 @@ internal sealed partial class PythonDocument
 
     private string? String(int node) => Literal(node).Value is StringLiteral value ? value.Value : null;
 
-    private void AddRoutes(RuleDefinition rule, PythonProject project, List<PythonEvidence> output)
+    internal void IndexRouteEntries(PythonProject project)
     {
         foreach (int call in calls)
         {
@@ -116,19 +121,28 @@ internal sealed partial class PythonDocument
                     AddDecorator(call, parent, method, router);
             }
             else if (routeObjects.TryGetValue(parent, out var urlconf) && urlconf.Framework == "django" &&
-                Resolve(function, project.LocalModules)?.Canonical is ("django.urls.path" or "django.urls.re_path") and var djangoRoute)
+                Resolve(function, project.LocalModules)?.Canonical is ("django.urls.path" or "django.urls.re_path") and var constructor)
             {
                 var args = new PythonArguments(this, Field(call, "arguments"));
                 int path = args.Operand(0, "route"), handler = args.Operand(1, "view");
-                if (String(path) is not {} pattern || handler < 0 ||
+                if (RoutePattern(path) is not {} pattern || handler < 0 ||
                     (Kind(handler) is not ("identifier" or "attribute") &&
                      (Kind(handler) != "call" || Name(Field(handler, "function"), "attribute") != "as_view"))) continue;
-                var bases = project.Bases(urlconf, Locate(call));
-                var policy = DjangoPolicy(handler, project);
-                PythonHttpRoute[] routes = djangoRoute == "django.urls.path" ? [.. bases
-                    .Select(prefix => new PythonHttpRoute("ANY", PythonProject.Join("/", PythonProject.Join(prefix.Prefix, pattern)), policy.Access, policy.Guards))
-                    .DistinctBy(route => route.Path)] : [];
-                Add(call, path, handler, routes, bases.SelectMany(item => item.Sites).Distinct().ToArray(), policy.Facts);
+                if (!Valid(call)) continue;
+                var site = Locate(call);
+                var bases = project.Bases(urlconf, site);
+                var mounts = bases.SelectMany(item => item.Sites).Distinct().ToArray();
+                var callbacks = DjangoCallbacks(handler, project);
+                PythonHttpRoute[] routes = callbacks.Length == 0
+                    ? DjangoRoutes(bases, pattern, ["ANY"], "unknown", [])
+                    : [.. callbacks.SelectMany(callback =>
+                    {
+                        var concrete = DjangoRoutes(bases, pattern, callback.Methods, callback.Access, callback.Guards);
+                        callback.Target.Document.RegisterHandler(callback.Target.Node, callback.Framework, pattern, site, concrete, mounts,
+                            constructor == "django.urls.re_path");
+                        return concrete;
+                    }).DistinctBy(route => (route.Method, route.Path, route.Access))];
+                routeEntries.Add(new(call, path, handler, routes, mounts, [.. callbacks.SelectMany(callback => callback.Facts).Distinct()]));
             }
         }
 
@@ -147,31 +161,62 @@ internal sealed partial class PythonDocument
                 .DistinctBy(route => (route.Method, route.Path)).ToArray();
             var sites = bases.SelectMany(item => item.Sites).Distinct().ToArray();
             var facts = router.Framework == "fastapi" ? FastApiDependencies(handler, args, project.LocalModules) : [];
-            Add(decorator, path, Field(handler, "name"), routes, sites, facts);
-            if (mutations != null && Valid(handler) && routes.Any(route => route.Method is "POST" or "PUT" or "PATCH" or "DELETE"))
-                mutations.Registrations.Add(new(handler, decorator, path, routes, sites));
-        }
-
-        void Add(int site, int path, int handler, PythonHttpRoute[] routes, Location[] mounts, OperandFact[] additional)
-        {
-            if (!Valid(site)) return;
-            var at = Locate(site);
-            Dictionary<string, int> operands = new(StringComparer.Ordinal) { ["route"] = path, ["handler"] = handler };
-            OperandFact[] facts = [.. mounts.Select(location => new OperandFact("route_registration", "semantic_definition", location,
-                "framework router mount", ["runtime_registration", "authorization_policy"])), .. additional];
-            var evidence = Observe(rule, site, at, operands, rule.Tags, facts.Length == 0 ? null : facts, null);
-            output.Add(evidence with
-            {
-                EnclosingSymbol = Text(handler),
-                Context = evidence.Context with { HttpRoutes = routes.Length == 0 ? null : routes }
-            });
+            if (!Valid(decorator)) return;
+            routeEntries.Add(new(decorator, path, Field(handler, "name"), routes, sites, facts, handler));
+            RegisterHandler(handler, router.Framework, literal, Locate(decorator), routes, sites);
         }
     }
+
+    private string? RoutePattern(int node)
+    {
+        if (String(node) is {} plain) return plain.Length <= 1024 ? plain : null;
+        if (Kind(node) != "string") return null;
+        string raw = Text(node);
+        return raw.Length is >= 3 and <= 1027 && raw[0] is 'r' or 'R' && raw[1] is '\'' or '"' && raw[^1] == raw[1]
+            ? raw[2..^1] : null;
+    }
+
+    private static PythonHttpRoute[] DjangoRoutes(PythonProject.RouteBase[] bases, string pattern, string[] methods, string access, string[] guards) =>
+        [.. bases.SelectMany(prefix => methods.Select(method =>
+            new PythonHttpRoute(method, PythonProject.Join("/", PythonProject.Join(prefix.Prefix, pattern)), access, guards)))
+            .DistinctBy(route => (route.Method, route.Path))];
+
+    private void RegisterHandler(int handler, string framework, string template, Location registration, PythonHttpRoute[] routes,
+        Location[] mounts, bool regex = false)
+    {
+        if (!Valid(handler)) return;
+        if (!routedHandlers.TryGetValue(handler, out var registrations)) routedHandlers[handler] = registrations = [];
+        if (registrations.Count < 16) registrations.Add(new(framework, template, registration, routes, regex, mounts));
+    }
+
+    private void AddRoutes(RuleDefinition rule, List<PythonEvidence> output)
+    {
+        foreach (var entry in routeEntries)
+        {
+            Dictionary<string, int> operands = new(StringComparer.Ordinal) { ["route"] = entry.Template, ["handler"] = entry.Reference };
+            OperandFact[] facts = [.. entry.Mounts.Select(location => new OperandFact("route_registration", "semantic_definition", location,
+                "framework router mount", ["runtime_registration", "authorization_policy"])), .. entry.Facts];
+            var evidence = Observe(rule, entry.Site, Locate(entry.Site), operands, rule.Tags, facts.Length == 0 ? null : facts, null);
+            output.Add(evidence with
+            {
+                EnclosingSymbol = Text(entry.Reference),
+                Context = evidence.Context with { HttpRoutes = entry.Routes.Length == 0 ? null : entry.Routes }
+            });
+            if (mutations != null && entry.LocalHandler >= 0 && Valid(entry.LocalHandler) && entry.Routes.Any(IsMutationRoute))
+                mutations.Registrations.Add(new(entry.LocalHandler, entry.Site, entry.Template, Locate(entry.Site), entry.Routes, entry.Mounts));
+        }
+    }
+
+    private static bool IsMutationRoute(PythonHttpRoute route) => route.Method is "POST" or "PUT" or "PATCH" or "DELETE";
 
     private string[] Methods(PythonArguments args)
     {
         if (!args.HasKeyword("methods")) return args.OpaqueKeywords ? [] : ["GET"];
-        int node = args.Keyword("methods");
+        return ExplicitMethods(args.Keyword("methods"));
+    }
+
+    private string[] ExplicitMethods(int node)
+    {
         if (Kind(node) is not ("list" or "tuple" or "set")) return [];
         var verbs = Children(node).Select(item => String(item)?.ToLowerInvariant()).ToArray();
         return verbs.All(verb => verb != null && HttpMethods.Contains(verb)) ? verbs.Select(verb => verb!.ToUpperInvariant()).Distinct().ToArray() : [];

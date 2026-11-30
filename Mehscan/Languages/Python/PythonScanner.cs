@@ -134,6 +134,7 @@ internal static class PythonScanner
 
     private static bool ProjectSupport(ReadOnlySpan<byte> source) => source.IndexOf("include_router"u8) >= 0 ||
         source.IndexOf("register_blueprint"u8) >= 0 || source.IndexOf("urlpatterns"u8) >= 0 || source.IndexOf("django.contrib.auth"u8) >= 0 ||
+        source.IndexOf("rest_framework"u8) >= 0 || source.IndexOf("django.views"u8) >= 0 ||
         source.IndexOf("APIRouter"u8) >= 0 || source.IndexOf("FastAPI"u8) >= 0 || source.IndexOf("Blueprint"u8) >= 0 || source.IndexOf("Flask"u8) >= 0 ||
         source.IndexOf("getenv"u8) >= 0 || source.IndexOf("environ"u8) >= 0;
 }

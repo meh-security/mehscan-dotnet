@@ -44,12 +44,14 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
                 evidence.Add(observation);
                 if (rule.Kind == "sink")
                 {
-                    AddForwardedSink(call, observation, operands, followComposition: false);
-                    if (ingress.Count != 0) LinkDirectInputs(observation, operands, ingress, paths);
+                    bool composition = rule.Capability is "dynamic_code_execution" or "process_execution" or "html_output" or "outbound_network_request";
+                    AddForwardedSink(call, observation, operands, composition);
+                    if (ingress.Count != 0) LinkDirectInputs(observation, operands, ingress, paths, composition);
                 }
             }
         }
-        AddRoutes(route, project, evidence);
+        AddRoutes(route, evidence);
+        AddDjangoHandlers(evidence);
         AddSql(definitions, project, evidence, ingress, paths);
         linkedPaths = paths;
         evidence.Sort(static (left, right) => left.Location.Start.ByteOffset != right.Location.Start.ByteOffset
@@ -73,13 +75,13 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
         }
         var captures = operands.ToDictionary(pair => pair.Key, pair => Capture(pair.Value), StringComparer.Ordinal);
         var literals = operands.ToDictionary(pair => pair.Key, pair => Literal(pair.Value), StringComparer.Ordinal);
-        return new(EvidenceId.For(location.Path, rule.Id, location.Start.ByteOffset, location.End.ByteOffset),
-            rule.Id, rule.Kind, rule.Capability, location, Enclosing(node), captures, rule.Cwe, tags, rule.Confidence,
+        int owner = EnclosingFunction(node);
+        var evidence = new PythonEvidence(EvidenceId.For(location.Path, rule.Id, location.Start.ByteOffset, location.End.ByteOffset),
+            rule.Id, rule.Kind, rule.Capability, location, owner >= 0 ? Name(owner, "name") : null, captures, rule.Cwe, tags, rule.Confidence,
             new("ast", "mehscan Python API binding 1", rule.Version),
             new(false, UnknownReachability, UnknownAvailability, literals, facts), symbol);
+        return WithRouteContext(evidence, owner);
     }
-
-    private string? Enclosing(int node) => EnclosingFunction(node) is >= 0 and var function ? Name(function, "name") : null;
 
     private int EnclosingFunction(int node)
     {

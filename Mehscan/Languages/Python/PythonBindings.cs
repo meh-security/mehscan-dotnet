@@ -10,6 +10,7 @@ internal sealed partial class PythonDocument
     private readonly Dictionary<(int Scope, string Name), (int Site, int Value)> initializers = [];
     private readonly HashSet<string> memberWrites = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> moduleFunctions = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> moduleClasses = new(StringComparer.Ordinal);
     private readonly Dictionary<int, int> contextBlocks = [];
     private readonly HashSet<int> wildcardImports = [];
     private readonly List<int> calls = [];
@@ -51,6 +52,8 @@ internal sealed partial class PythonDocument
                         if (scope == 0 && firstDefinition && ModuleFunction(node)) moduleFunctions.Add(name, node);
                         if (firstDefinition && connectionCallables != null) connectionCallables[(scope, name)] = node;
                     }
+                    else if (scope == 0 && firstDefinition && ModuleFunction(node))
+                        moduleClasses.Add(name, node);
                     break;
                 case "return_statement" when Kind(scope) == "function_definition":
                     if (Kind(scopes[scope]) == "class_definition")
@@ -89,7 +92,7 @@ internal sealed partial class PythonDocument
                         if (Kind(target) == "identifier" && Field(parameter, "type") is >= 0 and var type)
                             parameterTypes[(scope, Text(target))] = UnwrapType(type);
                         RecordFirstConnectionParameter(node, scope, target);
-                        if (Kind(target) == "identifier" && Kind(scope) == "function_definition" && ModuleFunction(scope))
+                        if (Kind(target) == "identifier" && Kind(scope) == "function_definition")
                             flowParameters[(scope, Text(target))] = target;
                     }
                     break;
@@ -120,6 +123,7 @@ internal sealed partial class PythonDocument
         {
             case "identifier":
                 var key = (scope, Text(target));
+                if (classMethods.ContainsKey(key)) classMethods[key] = -1;
                 if (names.ContainsKey(key))
                 {
                     if (instanceParameters.GetValueOrDefault(scope) == key.Item2)
@@ -138,7 +142,11 @@ internal sealed partial class PythonDocument
                 connectionCallables?.Remove(key);
                 InvalidateConnectionParameter(key);
                 TrackConnectionAssignment(key, site, value);
-                if (scope == 0) moduleFunctions.Remove(key.Item2);
+                if (scope == 0)
+                {
+                    moduleFunctions.Remove(key.Item2);
+                    moduleClasses.Remove(key.Item2);
+                }
                 break;
             case "attribute":
                 if (QualifiedName(target) is {} attribute) memberWrites.Add(attribute);
@@ -199,6 +207,7 @@ internal sealed partial class PythonDocument
                 module >= 0 && QualifiedName(module) is {} from ? from + "." + name :
                 module < 0 ? (Kind(child) == "aliased_import" ? name : local) : null;
             var key = (scope, local);
+            if (classMethods.ContainsKey(key)) classMethods[key] = -1;
             parameterTypes.Remove(key);
             flowParameters.Remove(key);
             initializers.Remove(key);
@@ -206,7 +215,11 @@ internal sealed partial class PythonDocument
             connectionCallables?.Remove(key);
             InvalidateConnectionParameter(key);
             TrackConnectionAssignment(key, -1, -1);
-            if (scope == 0) moduleFunctions.Remove(local);
+            if (scope == 0)
+            {
+                moduleFunctions.Remove(local);
+                moduleClasses.Remove(local);
+            }
             Import? row = unconditional && canonical != null
                 ? new(canonical, node, Kind(child) == "aliased_import" ? "alias" : module < 0 ? "imported_namespace" : "static_import") : null;
             if (!names.TryAdd(key, row) && (names[key]?.Canonical != row?.Canonical || row == null))

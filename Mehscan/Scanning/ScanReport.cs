@@ -79,12 +79,15 @@ internal static class ScanReport
         }
         foreach (var item in evidence)
         {
-            if (!Changed(item!["location"]!)) continue;
+            if (!Changed(item!["location"]!) && !MutationContextChanged(item)) continue;
             required.Add((string)item["id"]!);
             if (item["related_evidence"] is JsonArray ids) foreach (var id in ids) required.Add((string)id!);
         }
         for (int i = evidence.Count - 1; i >= 0; --i)
             if (!required.Contains((string)evidence[i]!["id"]!)) evidence.RemoveAt(i);
+
+        bool MutationContextChanged(JsonNode item) => (string?)item["rule_id"] == PythonDocument.MutationRule &&
+            item["context"]?["operand_facts"] is JsonArray facts && facts.Any(fact => fact?["location"] is {} at && Changed(at));
     }
 
     private static JsonObject Coverage(List<SourceFile> files, EvidenceReport result, JsonArray evidence, List<string> excluded,

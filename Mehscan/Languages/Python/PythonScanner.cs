@@ -103,8 +103,7 @@ internal static class PythonScanner
         for (int i = 0; i < reports.Length; i++)
         {
             var report = reports[i];
-            report.Evidence.RemoveAll(row => !Included(row.Location) && !endpoints.Contains(row.Id) &&
-                !(row.RuleId == PythonDocument.MutationRule && row.Context.OperandFacts!.Any(fact => Included(fact.Location))));
+            report.Evidence.RemoveAll(row => !Included(row.Location) && !endpoints.Contains(row.Id));
             reports[i] = report with { Coverage = report.Coverage with { EvidenceCount = report.Evidence.Count } };
         }
     }

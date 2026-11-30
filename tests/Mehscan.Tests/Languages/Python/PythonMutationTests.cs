@@ -94,5 +94,14 @@ public sealed class PythonMutationTests
         var update = Assert.Single(proofs, marker => (string?)marker!["enclosing_symbol"] == "update_note")!;
         Assert.Equal(new[] { "SQL UPDATE", "SQLAlchemy UPDATE" }, update["context"]!["operand_facts"]!.AsArray()
             .Where(fact => (string?)fact!["role"] == "mutation_effect").Select(fact => (string?)fact!["value"]));
+
+        var unlink = Assert.Single(facts, fact => (string?)fact!["value"] == "os.unlink")!;
+        int line = (int)unlink["location"]!["start"]!["line"]!;
+        var changes = source.Changes("full", new ChangedFile("service/store.py", "modified", ChangedLines: [new(line, line)]));
+        string changedInventory = Path.Combine(artifacts.Root, "changed");
+        ReviewBundles.CreateInventory(source.Root, changedInventory, false, changes, null, null, out _);
+        var changedReviews = ReviewBundles.InventoryList(changedInventory, new(Selection: "comprehensive", Capability: "authorization"));
+        var changed = Assert.Single(changedReviews["entries"]!.AsArray())!;
+        Assert.Equal("remove_note", (string?)changed["symbol"]);
     }
 }

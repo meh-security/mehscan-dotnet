@@ -14,7 +14,7 @@ public sealed class ScanContractTests
         repo.Write("a.ts", "export function show(value: string) { document.body.innerHTML = value; }");
         repo.Write("m.c", "void display(void) { printf(\"%s\", \"ready\"); }");
         repo.Write("plain.rb", "class Catalog; end");
-        repo.Write("python.py", "value = 42");
+        repo.Write("unsupported.php", "<?php $value = 42;");
         repo.Write("view.cshtml", "@model string\n@Html.Raw(Model)\n");
 
         var scan = repo.Scan(workers: 1);
@@ -22,9 +22,9 @@ public sealed class ScanContractTests
         Assert.Equal("2.1", (string?)scan["schema_version"]);
         var coverage = scan["coverage"]!["files"]!.AsArray();
         Assert.Equal(6, coverage.Count);
-        var python = Assert.Single(coverage, row => (string?)row?["path"] == "python.py")!;
-        Assert.Equal("ignored", (string?)python["status"]);
-        Assert.Contains("source analysis unavailable", (string?)python["reason"]);
+        var unsupported = Assert.Single(coverage, row => (string?)row?["path"] == "unsupported.php")!;
+        Assert.Equal("ignored", (string?)unsupported["status"]);
+        Assert.Contains("source analysis unavailable", (string?)unsupported["reason"]);
         var rules = scan["evidence"]!.AsArray().Select(e => (string?)e?["rule_id"]);
         Assert.Equal(
             ["typescript-browser-dom-html-output", "c-format-string-output", "csharp-razor-html-raw-output", "csharp-filesystem-read"],

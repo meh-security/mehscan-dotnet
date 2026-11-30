@@ -35,7 +35,7 @@ All five Flask evidence spans and 95 of 96 Open WebUI evidence spans matched Rus
 - SQL evidence binds raw SQLAlchemy and Django expression constructors and supported DB-API, asyncpg and SQLAlchemy receivers. The receiver analysis can follow typed parameters, locally owned pool fields and return values, and context-manager aliases. SQL text, separate bound parameters, and open local query-value flow retain independent captures.
 - Proven fixed SQL stays in raw evidence and the suppression audit. Unbound dynamic SQL expressions feed Comprehensive producer research. Open query paths remain in Value. Grouping uses exact callable ranges so distinct methods with the same name retain distinct groups.
 
-The remaining Python work includes broader Django and DRF router and settings behavior, deeper framework and ORM resource tracking, broader cross-file value propagation, and mutation review tied to proved actions. [Route index](../Mehscan/Languages/Python/PythonProject.cs) · [SQL analysis](../Mehscan/Languages/Python/PythonSql.cs)
+The remaining Python work includes broader Django and DRF router and settings behavior, deeper framework and ORM resource tracking, and broader cross-file value propagation. [Route index](../Mehscan/Languages/Python/PythonProject.cs) · [SQL analysis](../Mehscan/Languages/Python/PythonSql.cs)
 
 ### Release Native AOT validation
 
@@ -81,3 +81,15 @@ The Release Native AOT fixture traced an awaited worker handoff and a regular ca
 | Open WebUI | 860 | 0 | 74 / 69 | 87 / 75 | 840.0 → 878.2 ms |
 
 Both app scans retained the same coverage and evidence IDs. The current reports matched across one and four workers. Open WebUI gained one implementation group because the callable ranges distinguish two outbound loader methods named `load` in one file. In the phase profile, Open WebUI project analysis rose from 42.4 to 66.7 ms. Timings use nine fresh-process pairs after warm-up in alternating order with four workers. All 287 .NET 11 Release tests passed.
+
+## Bound mutation review
+
+- Flask and FastAPI POST, PUT, PATCH, and DELETE registrations can open an authorization question when the handler reaches a recognized write. Supported effects include filesystem removal and moves, DB-API literal INSERT, UPDATE, and DELETE, and SQLAlchemy text and DML executed on a bound receiver. The scanner follows stable module functions and awaited worker handoffs through selected source files.
+- Route aliases and multiple effects share one review per handler. The review bundle preserves the registration, bounded cross-file call sites, and exact effect excerpts. Questions enter Comprehensive with the existing marker budget while the reviewer establishes resource scope and caller authority.
+- A removal of a locally owned `NamedTemporaryFile` by its generated name stays out of mutation review. The proof requires the standard-library constructor, default path selection, and a file object whose uses are limited to reading its path and closing it. The filesystem observation remains available.
+
+Django and DRF mutations, model singleton dispatch, generic ORM session providers, resource ownership, and runtime callers remain open. [Mutation analysis](../Mehscan/Languages/Python/PythonMutations.cs) · [Regression test](../tests/Mehscan.Tests/Languages/Python/PythonMutationTests.cs)
+
+The Release Native AOT scan produced identical ordinary reports before and after the change, and across one and four workers. Flask stayed at 5 reviews in 3 groups in both modes. Open WebUI stayed at 74 Value reviews in 69 groups. Comprehensive rose from 87 reviews in 75 groups to 93 reviews in 81 groups. Three new handler reviews cite SQLAlchemy DML and three cite filesystem effects. The bound temporary-file check removed ten plugin-loader cleanup questions from the initial result. The review sweep for `reset_upload_dir` kept both awaited filesystem effects under one review ID. A Flask fixture verified ten reviews across two marker pages, with both continuation IDs reopened through the sweep. All 288 .NET 11 Release tests passed.
+
+The median scan time was 97.5 → 97.1 ms for Flask and 885.9 → 849.4 ms for Open WebUI. The run used the pinned file lists and nine fresh-process pairs after warm-up, alternating the builds with four workers.

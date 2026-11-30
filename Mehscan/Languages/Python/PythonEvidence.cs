@@ -43,7 +43,7 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
             }
         }
         AddRoutes(route, project, evidence, changed);
-        AddSql(definitions, localModules, evidence, ingress, paths, changed);
+        AddSql(definitions, project, evidence, ingress, paths, changed);
         evidence.Sort(static (left, right) => left.Location.Start.ByteOffset != right.Location.Start.ByteOffset
             ? left.Location.Start.ByteOffset.CompareTo(right.Location.Start.ByteOffset)
             : string.CompareOrdinal(left.RuleId, right.RuleId));

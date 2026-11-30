@@ -60,7 +60,7 @@ internal static class PythonScanner
                 var selected = files.Select(file => file.Relative).ToHashSet(StringComparer.Ordinal);
                 var unselected = discovered.Where(file => !selected.Contains(file.Relative)).ToArray();
                 var supporting = new PythonDocument?[unselected.Length];
-                Parallel.For(0, unselected.Length, context.Workers, i => supporting[i] = ReadRouteSupport(unselected[i], context.Profile));
+                Parallel.For(0, unselected.Length, context.Workers, i => supporting[i] = ReadProjectSupport(unselected[i], context.Profile));
                 projectDocuments.AddRange(supporting.OfType<PythonDocument>());
             }
             project = new([.. projectDocuments], localModules);
@@ -89,12 +89,12 @@ internal static class PythonScanner
         return document;
     }
 
-    private static PythonDocument? ReadRouteSupport(SourceFile file, ScanProfile? profile)
+    private static PythonDocument? ReadProjectSupport(SourceFile file, ScanProfile? profile)
     {
         try
         {
             var bytes = SourceText.ReadBytes(file, scanInput: true);
-            return RouteSupport(bytes) || System.IO.Path.GetFileName(file.Relative) == "__init__.py"
+            return ProjectSupport(bytes) || System.IO.Path.GetFileName(file.Relative) == "__init__.py"
                 ? Parse(new SourceText(file.Relative, bytes, profile), profile, out _) : null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
@@ -103,7 +103,8 @@ internal static class PythonScanner
         }
     }
 
-    private static bool RouteSupport(ReadOnlySpan<byte> source) => source.IndexOf("include_router"u8) >= 0 ||
+    private static bool ProjectSupport(ReadOnlySpan<byte> source) => source.IndexOf("include_router"u8) >= 0 ||
         source.IndexOf("register_blueprint"u8) >= 0 || source.IndexOf("urlpatterns"u8) >= 0 || source.IndexOf("django.contrib.auth"u8) >= 0 ||
-        source.IndexOf("APIRouter"u8) >= 0 || source.IndexOf("FastAPI"u8) >= 0 || source.IndexOf("Blueprint"u8) >= 0 || source.IndexOf("Flask"u8) >= 0;
+        source.IndexOf("APIRouter"u8) >= 0 || source.IndexOf("FastAPI"u8) >= 0 || source.IndexOf("Blueprint"u8) >= 0 || source.IndexOf("Flask"u8) >= 0 ||
+        source.IndexOf("getenv"u8) >= 0 || source.IndexOf("environ"u8) >= 0;
 }

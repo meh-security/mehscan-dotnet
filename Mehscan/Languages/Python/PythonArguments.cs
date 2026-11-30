@@ -8,11 +8,11 @@ internal sealed partial class PythonDocument
         private readonly List<int> positional = [];
         private readonly Dictionary<string, int> keywords = new(StringComparer.Ordinal);
         private readonly bool unpackedKeywords;
+        private readonly bool unpackedPositionals;
 
         internal PythonArguments(PythonDocument document, int list)
         {
             this.document = document;
-            bool knownPositions = true;
             foreach (int argument in document.Children(list))
             {
                 switch (document.Kind(argument))
@@ -22,18 +22,20 @@ internal sealed partial class PythonDocument
                         if (!keywords.TryAdd(name, document.Field(argument, "value"))) keywords[name] = -1;
                         break;
                     case "list_splat":
-                        knownPositions = false;
+                        unpackedPositionals = true;
                         break;
                     case "dictionary_splat":
                         unpackedKeywords = true;
                         break;
                     default:
-                        if (knownPositions) positional.Add(argument);
+                        if (!unpackedPositionals) positional.Add(argument);
                         break;
                 }
             }
         }
 
+        internal bool FixedPositionalCount => !unpackedPositionals;
+        internal int PositionalCount => positional.Count;
         internal bool OpaqueKeywords => unpackedKeywords;
         internal bool HasKeyword(string name) => keywords.ContainsKey(name);
 

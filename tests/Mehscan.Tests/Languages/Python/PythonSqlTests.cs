@@ -119,4 +119,40 @@ public sealed class PythonSqlTests
         Assert.Equal("propagated", path.State);
         Assert.Equal(query.Id, path.SinkEvidenceId);
     }
+    [Fact]
+    public void DefersOnlySqlWithBoundEnvironmentInputsAndCitesTheImportedDefinition()
+    {
+        using var source = new TestRepository();
+        using var artifacts = new TestRepository();
+        source.Write("library/settings.py", """
+            from os import getenv
+            LIMIT = getenv("CATALOGUE_LIMIT", "20")
+            """);
+        source.Write("library/books.py", """
+            from .settings import LIMIT as limit
+            from sqlite3 import Connection
+
+            def search(database: Connection, expression):
+                database.execute(f"SELECT title FROM books LIMIT {limit}")
+                database.execute(f"SELECT {expression} FROM books LIMIT {limit}")
+            """);
+
+        var path = source.Write("scope.txt", "library/books.py\n");
+        var scope = ChangeRequest.Read(source.Repository, null, path, null, false, "files", "full");
+        var results = source.Evidence(scope).Evidence.OfType<PythonEvidence>().ToArray();
+        Assert.Equal(2, results.Length);
+        var producer = Assert.Single(results[0].Context.OperandFacts!, fact => fact.Role == "query_producer");
+        Assert.Equal("library/settings.py", producer.Location.Path);
+        Assert.Contains(PythonDocument.SqlExpressionResearch, results[0].Tags);
+        Assert.DoesNotContain(PythonDocument.SqlExpressionResearch, results[1].Tags);
+        Assert.DoesNotContain(results[0].Context.OperandFacts!, fact => fact.RemainingChecks.Contains(PythonDocument.FixedSqlProof));
+
+        string inventory = Path.Combine(artifacts.Root, "inventory");
+        ReviewBundles.CreateInventory(source.Root, inventory, false, scope, null, null, out _);
+        var value = ReviewBundles.InventoryList(inventory, new(Selection: "value", Capability: "database_query", Grouping: "implementation"));
+        var full = ReviewBundles.InventoryList(inventory, new(Selection: "comprehensive", Capability: "database_query", Grouping: "implementation"));
+        Assert.Equal(1, (int)value["matching_review_count"]!);
+        Assert.Equal(2, (int)full["matching_review_count"]!);
+        Assert.Equal(1, (int)full["implementation_count"]!);
+    }
 }

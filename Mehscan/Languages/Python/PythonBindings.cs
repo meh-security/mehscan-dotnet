@@ -49,6 +49,7 @@ internal sealed partial class PythonDocument
                     {
                         if (Kind(scope) == "class_definition") IndexClassMethod(scope, node);
                         if (scope == 0 && firstDefinition && ModuleFunction(node)) moduleFunctions.Add(name, node);
+                        if (firstDefinition && connectionCallables != null) connectionCallables[(scope, name)] = node;
                     }
                     break;
                 case "return_statement" when Kind(scope) == "function_definition":
@@ -87,6 +88,7 @@ internal sealed partial class PythonDocument
                         Declare(scope, target);
                         if (Kind(target) == "identifier" && Field(parameter, "type") is >= 0 and var type)
                             parameterTypes[(scope, Text(target))] = UnwrapType(type);
+                        RecordFirstConnectionParameter(node, scope, target);
                     }
                     break;
                 case "global_statement" or "nonlocal_statement" or "delete_statement":
@@ -116,8 +118,12 @@ internal sealed partial class PythonDocument
         {
             case "identifier":
                 var key = (scope, Text(target));
-                if (names.ContainsKey(key) && instanceParameters.GetValueOrDefault(scope) == key.Item2)
-                    instanceParameters[scope] = null;
+                if (names.ContainsKey(key))
+                {
+                    if (instanceParameters.GetValueOrDefault(scope) == key.Item2)
+                        instanceParameters[scope] = null;
+                    InvalidateMethodParameter(scope, key.Item2);
+                }
                 if (site >= 0 && names.TryAdd(key, null))
                     initializers[key] = (site, value);
                 else
@@ -126,6 +132,9 @@ internal sealed partial class PythonDocument
                     initializers.Remove(key);
                 }
                 parameterTypes.Remove(key);
+                connectionCallables?.Remove(key);
+                InvalidateConnectionParameter(key);
+                TrackConnectionAssignment(key, site, value);
                 if (scope == 0) moduleFunctions.Remove(key.Item2);
                 break;
             case "attribute":
@@ -189,6 +198,10 @@ internal sealed partial class PythonDocument
             var key = (scope, local);
             parameterTypes.Remove(key);
             initializers.Remove(key);
+            InvalidateMethodParameter(scope, local);
+            connectionCallables?.Remove(key);
+            InvalidateConnectionParameter(key);
+            TrackConnectionAssignment(key, -1, -1);
             if (scope == 0) moduleFunctions.Remove(local);
             Import? row = unconditional && canonical != null
                 ? new(canonical, node, Kind(child) == "aliased_import" ? "alias" : module < 0 ? "imported_namespace" : "static_import") : null;

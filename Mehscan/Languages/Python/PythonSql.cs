@@ -20,9 +20,12 @@ internal sealed partial class PythonDocument
     private sealed record SqlCall(int Call, int Query, int Parameters, string Rule, bool Consumer);
     private readonly Dictionary<(int Node, int Depth), DatabaseType> databaseTypes = [];
 
-    private void AddSql(IReadOnlyDictionary<string, RuleDefinition> definitions, IReadOnlySet<string> localModules,
+    private void AddSql(IReadOnlyDictionary<string, RuleDefinition> definitions, PythonProject project,
         List<PythonEvidence> evidence, Dictionary<int, PythonEvidence> ingress, List<DirectPath> paths, ChangedRange[]? changed)
     {
+        var localModules = project.LocalModules;
+        BindConnectionCallbacks(localModules);
+        BindMethodCalls();
         Dictionary<int, SqlCall> expressions = [];
         Dictionary<int, SqlCall> consumers = [];
         foreach (int call in calls)
@@ -95,12 +98,28 @@ internal sealed partial class PythonDocument
             bool fixedText = FixedSqlText(sql.Query, ref budget);
             var match = Capture(sql.Query);
             OperandFact[]? facts = fixedText ? [new("query", "query_structure", match.Location, match.Text, [FixedSqlProof])] : null;
+            if (sql.Rule != SqlExpression && (callbackOrigins.Count != 0 || methodInputs.Count != 0))
+            {
+                int receiver = ReceiverOrigin(Field(Field(sql.Call, "function"), "object"), 6);
+                if (ParameterSupplier(receiver, 1) is >= 0 and var handler && callbackOrigins.TryGetValue(handler, out var registrations))
+                    facts = [.. facts ?? [], .. registrations.Select(site => ReceiverFact(site, "SQLAlchemy connection callback"))];
+                else if (MethodDeliveries(receiver) is { Count: > 0 } callers && !parameterTypes.ContainsKey((scopes[receiver], Text(receiver))))
+                    facts = [.. facts ?? [], .. callers.Select(site => ReceiverFact(site.Call, "connection argument supplied by an owned method call"))];
+            }
             string[] tags = [.. rule.Tags, "query-role:sql-text"];
             if (!sql.Consumer && !fixedText) tags = [.. tags, SqlExpressionResearch];
+            if (!fixedText && SqlEnvironmentFacts(sql.Query, project) is { Length: > 0 } configuration)
+            {
+                if (!tags.Contains(SqlExpressionResearch)) tags = [.. tags, SqlExpressionResearch];
+                facts = [.. facts ?? [], .. configuration];
+            }
             var item = Observe(rule, sql.Call, at, operands, tags, facts, null);
             evidence.Add(item);
             if (!fixedText && ingress.Count != 0) LinkDirectInputs(item, operands, ingress, paths, followSqlValues: true);
         }
+
+        OperandFact ReceiverFact(int site, string purpose) =>
+            new("database_receiver", "semantic_definition", Locate(site), purpose, ["runtime_driver"]);
 
         void AddParameterEvidence(SqlCall sql, int query)
         {
@@ -145,6 +164,8 @@ internal sealed partial class PythonDocument
         {
             if (parameterTypes.TryGetValue((scopes[node], Text(node)), out int annotation))
                 return TypedDatabase(Resolve(annotation, localModules)?.Canonical);
+            if (CallbackParameter(node)) return DatabaseType.DbConnection;
+            if (MethodInputType(node, localModules, depth - 1) is not DatabaseType.None and var forwarded) return forwarded;
             return DatabaseReceiver(Initializer(node), localModules, depth - 1);
         }
         if (Kind(node) == "attribute") return InstanceFieldType(node, localModules, depth - 1);

@@ -50,6 +50,9 @@ internal sealed class PythonProject
     internal (PythonDocument Document, int Function)? ExportedFunction(PythonDocument importer, string name, int depth) =>
         depth > 0 && Export(importer, name) is {} target ? target.Document.FunctionExport(target.Member, this, depth - 1) : null;
 
+    internal (Location Site, string Name)? ExportedEnvironment(PythonDocument importer, string name, int depth) =>
+        depth > 0 && Export(importer, name) is {} target ? target.Document.EnvironmentExport(target.Member, this, depth - 1) : null;
+
     private (PythonDocument Document, string Member)? Export(PythonDocument importer, string name)
     {
         int separator = name.LastIndexOf('.');

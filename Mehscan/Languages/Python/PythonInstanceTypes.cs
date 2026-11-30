@@ -14,6 +14,7 @@ internal sealed partial class PythonDocument
         // Decorators can replace a method or change the meaning of the first parameter.
         int first = Children(Field(method, "parameters")).FirstOrDefault(-1);
         instanceParameters[method] = Kind(tree[method].Parent) != "decorated_definition" && Kind(first) == "identifier" ? Text(first) : null;
+        IndexMethodParameter(method, key.Item2);
     }
 
     private void IndexClassReturn(int method, int statement)

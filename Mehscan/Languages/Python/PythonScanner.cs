@@ -10,14 +10,14 @@ internal static class PythonScanner
         Dictionary<string, RuleDefinition> Definitions, string[] Rules);
     private static readonly Lazy<Catalog> Rules = new(() =>
     {
-        var definitions = RuleCatalog.Compile([Language.Python], acceptRule: Supports, includeSymbols: true)[Language.Python].Items
-            .Select(item => item.Definition).DistinctBy(rule => rule.Id).ToDictionary(rule => rule.Id, StringComparer.Ordinal);
+        var definitions = RuleCatalog.Definitions(Language.Python, Supports).Concat(PythonDocument.PrimitiveRules)
+            .ToDictionary(rule => rule.Id, StringComparer.Ordinal);
         return new(definitions.Values.SelectMany(rule => rule.Symbols.Select(symbol => (Rule: rule, Symbol: symbol)))
             .ToLookup(entry => entry.Symbol.Canonical, StringComparer.Ordinal), definitions,
             definitions.Keys.Order(StringComparer.Ordinal).ToArray());
     });
 
-    private static bool Supports(string id) => PythonDocument.SupportsSql(id) || id is RequestRule or RouteRule or "python-process-execution" or "python-dynamic-code" or
+    private static bool Supports(string id) => PythonDocument.SupportsSql(id) || PythonDocument.SupportsBoundary(id) || id is RequestRule or RouteRule or "python-process-execution" or "python-dynamic-code" or
         "python-outbound-http" or "python-pickle-deserialization" or "python-marshal-deserialization" or
         "python-pickle-artifact-deserialization" or "python-numpy-pickle-artifact-deserialization" or
         "python-torch-pickle-artifact-deserialization" or "python-trusted-markup-bypass" or "python-lxml-xpath-query" or

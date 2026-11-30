@@ -74,7 +74,8 @@ internal sealed partial class PythonDocument
             var location = Locate(node);
             Dictionary<string, int> operands = new(StringComparer.Ordinal) { ["request"] = owner };
             if (key >= 0) operands.Add("name", key);
-            result.Add(node, Observe(rule, node, location, operands, rule.Tags, null, null));
+            OperandFact[]? facts = routedHandlers.TryGetValue(EnclosingFunction(node), out var registrations) ? RouteBindingFacts(registrations) : null;
+            result.Add(node, Observe(rule, node, location, operands, rule.Tags, facts, null));
         }
     }
 
@@ -166,6 +167,64 @@ internal sealed partial class PythonDocument
         "conditional_expression" when composition && Children(node).ToArray() is [var consequence, _, var alternative] => [consequence, alternative],
         "string" when composition => [.. Children(node).Where(child => Kind(child) == "interpolation").Take(16).Select(child => Field(child, "expression"))],
         "concatenated_string" when composition => [.. Children(node).Take(16)],
+        "call" when composition => TransformInputs(node),
         _ => []
     };
+
+    private int[] TransformInputs(int call)
+    {
+        int function = Field(call, "function");
+        string? canonical = Resolve(function, bindingModules)?.Canonical;
+        string? operand = canonical switch
+        {
+            "os.path.realpath" or "os.path.abspath" or "os.path.normpath" => "path",
+            "urllib.parse.unquote" or "urllib.parse.unquote_plus" => "string",
+            "base64.b64decode" or "base64.urlsafe_b64decode" => "s",
+            _ => null
+        };
+        if (operand != null)
+            return Args(call).Operand(0, operand) is >= 0 and var value ? [value] : [];
+        if (canonical == "re.sub")
+            return Args(call).Operand(2, "string") is >= 0 and var text ? [text] : [];
+        if (canonical is "os.path.join" or "posixpath.join" or "ntpath.join")
+        {
+            var args = Args(call);
+            if (!args.FixedPositionalCount || args.OpaqueKeywords || args.PositionalCount > 12) return [];
+            return [.. Enumerable.Range(0, args.PositionalCount).Select(index => args.Operand(index, null))];
+        }
+        if (Kind(function) == "attribute" && Name(function, "attribute") == "format" &&
+            String(Field(function, "object")) is { Length: <= 4096 } format)
+            return FormatInputs(format, Args(call));
+        return [];
+    }
+
+    private static int[] FormatInputs(ReadOnlySpan<char> template, PythonArguments args)
+    {
+        if (!args.FixedPositionalCount || args.OpaqueKeywords) return [];
+        int next = 0;
+        List<int> operands = [];
+        while (!template.IsEmpty)
+        {
+            int open = template.IndexOf('{');
+            if (open < 0) break;
+            template = template[(open + 1)..];
+            if (!template.IsEmpty && template[0] == '{')
+            {
+                template = template[1..];
+                continue;
+            }
+            int close = template.IndexOf('}');
+            if (close < 0 || operands.Count >= 12) return [];
+            var slot = template[..close];
+            int value;
+            if (slot.IsEmpty) value = args.Operand(next++, null);
+            else if (int.TryParse(slot, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int position))
+                value = args.Operand(position, null);
+            else value = args.Keyword(slot.ToString());
+            if (value < 0) return [];
+            operands.Add(value);
+            template = template[(close + 1)..];
+        }
+        return [.. operands.Distinct()];
+    }
 }

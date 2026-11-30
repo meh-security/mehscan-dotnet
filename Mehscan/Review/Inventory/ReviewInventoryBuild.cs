@@ -246,6 +246,12 @@ internal static partial class ReviewBundles
         else if (Tagged(anchor, PythonDocument.MutationTag))
             entry["value_hint"] = new JsonObject { ["reason"] = "mutation_authorization_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Trace the selected resource and the caller's authority for the bound write. The registration and write call establish the review boundary." };
+        else if (Str(anchor["rule_id"]) == PythonDocument.UnspecifiedYaml)
+            entry["value_hint"] = new JsonObject { ["reason"] = "yaml_loader_research", ["target"] = EvidencePath(anchor),
+                ["assumption"] = "Resolve the installed YAML API version and the effective loader for this operand." };
+        else if (kind == "observation" && PythonDocument.FilesystemProducerResearch(Str(anchor["rule_id"]), Str(anchor["symbol_resolution"]?["canonical"])))
+            entry["value_hint"] = new JsonObject { ["reason"] = "filesystem_path_producer_research", ["target"] = EvidencePath(anchor),
+                ["assumption"] = "Trace the path to its producer and verify the configured root, caller control, and containment." };
         else if (MediumImpactHint(anchor) is {} hint) entry["value_hint"] = hint;
         else if (strength == "sink" && Str(anchor["rule_id"]) == "csharp-filesystem-read" &&
             Str(anchor["symbol_resolution"]?["canonical"]) is "System.IO.Directory.GetFiles" or "System.IO.Directory.GetDirectories" or "System.IO.Directory.EnumerateFiles")

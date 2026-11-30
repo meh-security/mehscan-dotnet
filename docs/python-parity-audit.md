@@ -103,3 +103,17 @@ Flask, FastAPI and Django routes identify named path inputs at their parameter d
 On the reference route fixture, all three named Django parameters are now represented. The port anchors each source to its declaration and cites the use in a traced path. The reference anchors sources at uses. The registered command/deserialization and template fixture groups each gained an open path from a bound request. The remaining fixture gaps cover filesystem and parser boundaries, template proof, settings and credential policy, ORM selectors, source uploads, and OpenAPI handlers.
 
 Release Native AOT kept Flask at 5 Value and 5 Comprehensive reviews and Open WebUI at 74 Value and 93 Comprehensive reviews. Open WebUI added 358 route-parameter records and four request reads. The reports matched across one and four workers. Median Open WebUI scan time was 840.3 → 827.4 ms over seven fresh-process pairs after warm-up, alternating the builds on four workers. All 289 Release tests passed.
+
+## Bound API boundaries
+
+The evidence pass now reads Python rule definitions and symbol tables directly. The structural match command continues to compile and use the YAML patterns. The scanner binds filesystem modes and `pathlib` receivers, HTTP redirects and HTML responses, explicit HTTP TLS verification settings, PyYAML loader policy, SAX external entity configuration, and XPath on recognized lxml values. Local flows follow URL decoding, base64 decoding, path joins and canonicalization, and referenced fields in literal string formats. Review sweeps preserve cross-file route registration excerpts for routed inputs.
+
+Open paths through filesystem operands enter Value. Standalone file boundary questions remain in Comprehensive when the path producer is unresolved. A unique local literal can settle a fixed operand, and an unknown PyYAML loader stays available for Comprehensive version and configuration review.
+
+| Pinned scope | Evidence before → after | Value reviews / groups before → after | Comprehensive reviews / groups before → after | Median scan ms before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Flask | 5 → 14 | 5 / 3 → 5 / 3 | 5 / 3 → 7 / 5 | 104.8 → 96.9 |
+| Open WebUI | 1,222 → 1,374 | 74 / 69 → 65 / 61 | 93 / 81 → 161 / 141 | 913.4 → 954.9 |
+| NetBox | 126 → 230 | 43 / 29 → 43 / 29 | 43 / 29 → 80 / 41 | 1,781.7 → 1,850.8 |
+
+Release Native AOT comparisons used seven alternating fresh-process pairs after warm-up and four workers. One-worker and four-worker reports matched. NetBox was pinned to `d05e1acf407f1d8bfcae05ff60adfdb7cbaf38e3`, with 777 scanned Python files and zero parse failures in both engines. Its largest remaining reference differences are Django route registrations, request binding through class dispatch, and ORM selectors. All 291 Release tests passed. [NetBox revision](https://github.com/netbox-community/netbox/tree/d05e1acf407f1d8bfcae05ff60adfdb7cbaf38e3)

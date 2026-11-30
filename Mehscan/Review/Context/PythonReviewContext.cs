@@ -10,7 +10,8 @@ internal static partial class ReviewBundles
         {
             bool truncated = false;
             foreach (var fact in Objects(anchor["context"]?["operand_facts"]).Where(f => V(f, "kind") == "semantic_definition")
-                .Where(f => V(f, "role") is "query_producer" or "database_receiver" or "mutation_effect" or "mutation_handoff" or "mutation_registration")
+                .Where(f => V(f, "role") is "query_producer" or "database_receiver" or "mutation_effect" or "mutation_handoff" or
+                    "mutation_registration" or "route_registration" or "route_guard" or "route_dependency")
                 .OrderBy(f => V(f, "role") == "mutation_registration").Take(8))
             {
                 if (fact["location"] is not {} location || Str(location["path"]) is not {} path || !input.Files.ContainsKey(path)) continue;
@@ -20,9 +21,11 @@ internal static partial class ReviewBundles
                     "database_receiver" => "python_sql_receiver_context",
                     "mutation_effect" => "python_mutation_effect_context",
                     "mutation_handoff" => "python_mutation_handoff_context",
+                    "route_registration" or "route_guard" or "route_dependency" => "python_route_registration_context",
                     _ => "python_mutation_registration_context"
                 };
-                output.Add(SourceFact(role, GroupSymbol(anchor), location, Start(fact), End(fact), Str(anchor["id"]),
+                string? evidenceId = role == "python_route_registration_context" ? null : Str(anchor["id"]);
+                output.Add(SourceFact(role, GroupSymbol(anchor), location, Start(fact), End(fact), evidenceId,
                     "mehscan Python source binding", ref truncated, margin: 0));
             }
             return truncated;

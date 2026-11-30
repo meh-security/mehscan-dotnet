@@ -115,6 +115,15 @@
         captures: { value: VALUE }
       - pattern: django.utils.html.format_html($FORMAT, $$$VALUE)
         captures: { value: VALUE }
+  symbols:
+    - canonical: html.escape
+      captures: { value: 0 }
+    - canonical: markupsafe.escape
+      captures: { value: 0 }
+    - canonical: django.utils.html.escape
+      captures: { value: 0 }
+    - canonical: django.utils.html.conditional_escape
+      captures: { value: 0 }
   tags: [html, xss, encoding, python]
   ai: *encoding_guidance
   provenance:

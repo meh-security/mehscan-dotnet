@@ -113,6 +113,9 @@
         captures: { location: LOCATION, allowlist: ALLOWED }
       - pattern: url_has_allowed_host_and_scheme($LOCATION, allowed_hosts=$ALLOWED, require_https=$REQUIRE_HTTPS)
         captures: { location: LOCATION, allowlist: ALLOWED, require_https: REQUIRE_HTTPS }
+  symbols:
+    - canonical: django.utils.http.url_has_allowed_host_and_scheme
+      captures: { location: 0 }
   tags: [http, redirect, open-redirect, validation, django, python]
   ai: *redirect_validation_guidance
   provenance:

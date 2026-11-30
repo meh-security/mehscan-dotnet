@@ -14,6 +14,7 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
     private static readonly Reachability UnknownReachability = new("unknown");
     private static readonly Availability UnknownAvailability = new("unknown");
     private static readonly LiteralFact UnknownLiteral = new("unknown");
+    private IReadOnlySet<string> bindingModules = null!;
 
     internal (List<PythonEvidence> Evidence, List<DirectPath> Paths) Collect(
         ILookup<string, (RuleDefinition Rule, RuleSymbol Symbol)> catalog, RuleDefinition request,
@@ -21,13 +22,17 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
     {
         if (reviewQuestions) mutations = new();
         var localModules = project.LocalModules;
+        bindingModules = localModules;
         var ingress = RequestReads(request, localModules);
         requestInputs = ingress;
         List<PythonEvidence> evidence = [.. ingress.Values];
         List<DirectPath> paths = [];
         foreach (int call in calls)
         {
-            if (Resolve(Field(call, "function"), localModules) is not {} symbol) continue;
+            int function = Field(call, "function");
+            var symbol = Resolve(function, localModules);
+            AddPrimitiveBoundary(call, function, symbol, Emit);
+            if (symbol == null) continue;
             if (mutations != null) AddFilesystemMutation(call, symbol.Canonical, localModules);
             if (!catalog.Contains(symbol.Canonical) || !Valid(call)) continue;
             var location = Locate(call);
@@ -40,14 +45,8 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
                 if (operands == null) continue;
                 string[] tags = rule.Tags;
                 var facts = ProcessFacts(symbol.Canonical, args, operands, ref tags);
-                var observation = Observe(rule, call, location, operands, tags, facts, symbol);
-                evidence.Add(observation);
-                if (rule.Kind == "sink")
-                {
-                    bool composition = rule.Capability is "dynamic_code_execution" or "process_execution" or "html_output" or "outbound_network_request";
-                    AddForwardedSink(call, observation, operands, composition);
-                    if (ingress.Count != 0) LinkDirectInputs(observation, operands, ingress, paths, composition);
-                }
+                if (!AddCatalogOperands(rule.Id, args, operands)) continue;
+                Record(rule, call, location, operands, tags, facts, symbol);
             }
         }
         AddRoutes(route, evidence);
@@ -58,6 +57,24 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
             ? left.Location.Start.ByteOffset.CompareTo(right.Location.Start.ByteOffset)
             : string.CompareOrdinal(left.RuleId, right.RuleId));
         return (evidence, paths);
+
+        void Emit(string id, int site, Dictionary<string, int> operands, ResolvedSymbol? symbol)
+        {
+            if (!Valid(site)) return;
+            var rule = definitions[id];
+            Record(rule, site, Locate(site), operands, rule.Tags, null, symbol);
+        }
+
+        void Record(RuleDefinition rule, int site, Location at, Dictionary<string, int> operands, string[] tags, OperandFact[]? facts, ResolvedSymbol? symbol)
+        {
+            var observation = Observe(rule, site, at, operands, tags, facts, symbol);
+            evidence.Add(observation);
+            if (rule.Kind != "sink") return;
+            bool composition = rule.Capability is "dynamic_code_execution" or "process_execution" or "html_output" or "redirect" or
+                "outbound_network_request" or "filesystem_read" or "filesystem_write" or "deserialization" or "xml_parsing";
+            AddForwardedSink(site, observation, operands, composition);
+            if (ingress.Count != 0) LinkDirectInputs(observation, operands, ingress, paths, composition);
+        }
     }
 
     private PythonEvidence Observe(RuleDefinition rule, int node, Location location, Dictionary<string, int> operands,
@@ -69,12 +86,13 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
             {
                 "database_query" => "query_operation",
                 "outbound_network_request" => "outbound_operation",
+                "filesystem_read" or "filesystem_write" => "resource_operation",
                 _ => null
             };
             if (role != null) facts = [.. facts ?? [], new(role, "query_structure", Locate(callable), "local_callable_context", [])];
         }
         var captures = operands.ToDictionary(pair => pair.Key, pair => Capture(pair.Value), StringComparer.Ordinal);
-        var literals = operands.ToDictionary(pair => pair.Key, pair => Literal(pair.Value), StringComparer.Ordinal);
+        var literals = operands.ToDictionary(pair => pair.Key, pair => Literal(StableValue(pair.Value)), StringComparer.Ordinal);
         int owner = EnclosingFunction(node);
         var evidence = new PythonEvidence(EvidenceId.For(location.Path, rule.Id, location.Start.ByteOffset, location.End.ByteOffset),
             rule.Id, rule.Kind, rule.Capability, location, owner >= 0 ? Name(owner, "name") : null, captures, rule.Cwe, tags, rule.Confidence,
@@ -95,7 +113,7 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
         Dictionary<string, int> result = new(StringComparer.Ordinal);
         foreach (var (role, position) in definition.Captures)
         {
-            int operand = args.Operand(position, Keyword(definition.Canonical, role));
+            int operand = args.Operand(position, Keyword(definition.Canonical, role, position));
             if (operand < 0)
             {
                 if (role == "arguments" && definition.Canonical == "asyncio.create_subprocess_exec") continue;
@@ -108,7 +126,7 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
         return result;
     }
 
-    private static string? Keyword(string canonical, string role) => role switch
+    private static string? Keyword(string canonical, string role, int position) => role switch
     {
         "endpoint" => "url",
         "method" when canonical is "requests.request" or "httpx.request" => "method",
@@ -116,8 +134,15 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
         "payload" when canonical == "numpy.load" => "file",
         "payload" when canonical is "torch.load" => "f",
         "source" when canonical.StartsWith("shutil.", StringComparison.Ordinal) => "src",
-        "path" when canonical.StartsWith("shutil.", StringComparison.Ordinal) => "dst",
+        "destination" when canonical.StartsWith("shutil.", StringComparison.Ordinal) => "dst",
+        "path" when canonical.StartsWith("shutil.", StringComparison.Ordinal) => position == 0 ? "src" : "dst",
         "path" when canonical is "os.remove" or "os.unlink" => "path",
+        "location" when canonical is "flask.redirect" or "flask.helpers.redirect" => "location",
+        "location" when canonical == "django.shortcuts.redirect" => "to",
+        "location" when canonical.StartsWith("django.http.", StringComparison.Ordinal) => "redirect_to",
+        "location" => "url",
+        "value" when canonical.StartsWith("os.path.", StringComparison.Ordinal) => "path",
+        "value" when canonical.StartsWith("urllib.parse.", StringComparison.Ordinal) => "url",
         _ => null
     };
 

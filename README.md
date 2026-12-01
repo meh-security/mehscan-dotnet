@@ -1,6 +1,6 @@
 # Mehscan for .NET 11
 
-Mehscan’s .NET 11 CLI runs structural queries, declarative rules and evidence scans for C#, Razor, Blazor, Web Forms, Go, Rust, Java, JavaScript, JSX, TypeScript, TSX, EJS, Vue, Ruby, C and C++. Scans can target a directory, Git changes or a file list. The C# ast-grep matcher and its internal tree-sitter runtime parse C#, Go, HTML, Java, JavaScript, JSX, Rust, TypeScript and TSX directly from UTF-8. The remaining structural-query languages use native tree-sitter. [Port status and verification](MIGRATION.md)
+Mehscan’s .NET 11 CLI runs structural queries, declarative rules and evidence scans for C#, Razor, Blazor, Web Forms, Go, Rust, Java, JavaScript, JSX, TypeScript, TSX, EJS, Vue, Python, Ruby, C and C++. Python evidence currently covers a subset of the reference rules. Scans can target a directory, Git changes or a file list. The C# ast-grep matcher and its internal tree-sitter runtime parse C#, Go, HTML, Java, JavaScript, JSX, Python, Rust, TypeScript and TSX directly from UTF-8. The remaining structural-query languages use native tree-sitter. [Port status and verification](MIGRATION.md)
 
 ## Build and run
 

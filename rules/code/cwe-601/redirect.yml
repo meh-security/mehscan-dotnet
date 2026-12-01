@@ -129,6 +129,23 @@
         captures: { location: LOCATION }
       - pattern: flask.redirect($LOCATION)
         captures: { location: LOCATION }
+  symbols:
+    - canonical: flask.redirect
+      captures: { location: 0 }
+    - canonical: flask.helpers.redirect
+      captures: { location: 0 }
+    - canonical: django.shortcuts.redirect
+      captures: { location: 0 }
+    - canonical: django.http.HttpResponseRedirect
+      captures: { location: 0 }
+    - canonical: django.http.response.HttpResponseRedirect
+      captures: { location: 0 }
+    - canonical: django.http.HttpResponsePermanentRedirect
+      captures: { location: 0 }
+    - canonical: starlette.responses.RedirectResponse
+      captures: { location: 0 }
+    - canonical: fastapi.responses.RedirectResponse
+      captures: { location: 0 }
   tags: [http, redirect, navigation, fastapi, flask]
   ai: *redirect_guidance
   provenance:

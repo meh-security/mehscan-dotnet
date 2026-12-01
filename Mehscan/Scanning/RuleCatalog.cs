@@ -75,6 +75,19 @@ internal static class RuleCatalog
         return ((YamlSequenceNode)yaml.Documents.Single().RootNode).Cast<YamlMappingNode>().ToArray();
     }
 
+    public static IEnumerable<RuleDefinition> Definitions(Language language, Func<string, bool> acceptRule) =>
+        ReadRules(null).Where(rule => Enum.Parse<Language>(rule["language"].ToString(), true) == language && acceptRule(rule["id"].ToString()))
+            .Select(rule => ReadDefinition(rule, includeSymbols: true));
+
+    private static RuleDefinition ReadDefinition(YamlMappingNode rule, bool includeSymbols) =>
+        new(rule["id"].ToString(), rule["kind"].ToString(), rule["capability"].ToString(),
+            rule.Children.TryGetValue("confidence", out var confidence) ? confidence.ToString() : "high",
+            int.Parse(rule["version"].ToString(), System.Globalization.CultureInfo.InvariantCulture),
+            Values(rule, "cwe"), Values(rule, "tags"), includeSymbols && rule.Children.TryGetValue("symbols", out var symbols)
+                ? ((YamlSequenceNode)symbols).Cast<YamlMappingNode>().Select(sym => new RuleSymbol(sym["canonical"].ToString(),
+                    sym.Children.TryGetValue("captures", out var operands) ? ((YamlMappingNode)operands).ToDictionary(p => p.Key.ToString(),
+                        p => int.Parse(p.Value.ToString(), System.Globalization.CultureInfo.InvariantCulture)) : [])).ToArray() : []);
+
     public static Dictionary<Language, PatternSet<RulePattern>> Compile(HashSet<Language> requested, Func<string, bool>? acceptCatalog = null, Func<string, bool>? acceptRule = null, bool includeSymbols = false, ScanProfile? profile = null)
     {
         var rules = requested.ToDictionary(language => language, _ => new List<RulePattern>());
@@ -87,13 +100,7 @@ internal static class RuleCatalog
             if (match.Children.ContainsKey("native_captures")) continue;
             string id = rule["id"].ToString();
             if (acceptRule != null && !acceptRule(id)) continue;
-            var definition = new RuleDefinition(id, rule["kind"].ToString(), rule["capability"].ToString(),
-                rule.Children.TryGetValue("confidence", out var confidence) ? confidence.ToString() : "high",
-                int.Parse(rule["version"].ToString(), System.Globalization.CultureInfo.InvariantCulture),
-                Values(rule, "cwe"), Values(rule, "tags"), includeSymbols && rule.Children.TryGetValue("symbols", out var symbols)
-                    ? ((YamlSequenceNode)symbols).Cast<YamlMappingNode>().Select(sym => new RuleSymbol(sym["canonical"].ToString(),
-                        sym.Children.TryGetValue("captures", out var operands) ? ((YamlMappingNode)operands).ToDictionary(p => p.Key.ToString(),
-                            p => int.Parse(p.Value.ToString(), System.Globalization.CultureInfo.InvariantCulture)) : [])).ToArray() : []);
+            var definition = ReadDefinition(rule, includeSymbols);
             foreach (YamlMappingNode spec in (YamlSequenceNode)match["any"])
             {
                 string? selector = spec.Children.TryGetValue("selector", out var kind) ? kind.ToString() : null;

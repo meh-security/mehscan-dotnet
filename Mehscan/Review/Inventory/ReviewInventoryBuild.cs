@@ -48,7 +48,8 @@ internal static partial class ReviewBundles
 
     private static string EvidencePath(JsonNode e) => Str(e["location"]!["path"])!;
     private static string GroupSymbol(JsonNode e) => Str(e["enclosing_symbol"]) ?? $"line-{e["location"]!["start"]!["line"]}-{e["location"]!["start"]!["column"]}";
-    private static bool ReviewBoundary(JsonObject e) => Str(e["kind"]) is "sink" or "sensitive_operation" or "security_configuration" && Words(e,"cwe_candidates").Any();
+    private static bool ReviewBoundary(JsonObject e) => Str(e["kind"]) is "sink" or "sensitive_operation" or "security_configuration" &&
+        Words(e,"cwe_candidates").Any() && !Tagged(e, PythonDocument.MutationTag);
 
     private static void BuildReviewEntries(Dictionary<string, SourceFile> files, JsonObject scan, JsonObject catalog, JsonObject inventory, bool material, ReviewJobInputs? job = null, int markerPage = 0)
     {
@@ -140,6 +141,13 @@ internal static partial class ReviewBundles
             subjects[id] = PathSubject(catalog, candidate, Index);
             var entry = InventoryEntry(anchor, id, "path", Str(candidate["state"])!, Str(anchor["enclosing_symbol"]));
             entry["cwe_candidates"] = Copy(candidate["cwe_candidates"]);
+            if (Str(candidate["state"]) == "protected" && files[EvidencePath(anchor)].Language == AstGrep.Language.Python)
+                entry["value_hint"] = new JsonObject { ["reason"] = "bound_control_context_research", ["target"] = EvidencePath(anchor),
+                    ["assumption"] = "Verify the bound control and the effective runtime context for this operand." };
+            else if (Str(anchor["rule_id"]) is PythonDocument.DjangoResource or PythonDocument.AlchemyResource &&
+                !Words(anchor, "tags").Any(tag => tag is "operation:update" or "operation:delete" or "operation:aupdate" or "operation:adelete"))
+                entry["value_hint"] = new JsonObject { ["reason"] = "orm_selector_research", ["target"] = EvidencePath(anchor),
+                    ["assumption"] = "Trace the looked-up resource to its response or write and verify the caller's applicable policy." };
             entries.Add(entry);
         }
 
@@ -154,7 +162,7 @@ internal static partial class ReviewBundles
                 bool sink = Str(anchor["kind"]) == "sink", covered = allUsed.Contains(id);
                 string path = EvidencePath(anchor);
                 bool exactQuerySite = Str(anchor["capability"]) == "database_query" &&
-                    (files[path].Language is AstGrep.Language.Java or AstGrep.Language.Go or AstGrep.Language.Rust or AstGrep.Language.C or AstGrep.Language.Cpp || Tagged(anchor, CsharpDocument.SqlOperandResearchTag) ||
+                    (files[path].Language is AstGrep.Language.Java or AstGrep.Language.Python or AstGrep.Language.Go or AstGrep.Language.Rust or AstGrep.Language.C or AstGrep.Language.Cpp || Tagged(anchor, CsharpDocument.SqlOperandResearchTag) ||
                      Tagged(anchor, JavaScriptDocument.SdkQueryResearchTag) && Words(anchor, "cwe_candidates").SequenceEqual(["CWE-89"]));
                 bool duplicate = covered || (sink && CoveredByPath(anchor, pathSinks[path], exactQuerySite)) || Superseded(anchor, local);
                 bool suppressed = duplicate || FixedOperand(anchor) || FixedJavaScriptOperand(anchor) || (Str(anchor["rule_id"]) == "csharp-cookie-httponly-flag" && CaptureText(anchor, "http_only") == "true");
@@ -185,7 +193,7 @@ internal static partial class ReviewBundles
         var (markers, accounting) = MutationPage(files.Values, scan, markerPage, material);
         if (job != null)
         {
-            foreach (var marker in markers) job.Evidence.Add(Str(marker["id"])!, marker);
+            foreach (var marker in markers) job.Evidence.TryAdd(Str(marker["id"])!, marker);
             job.Recognized += markers.Count + (int)accounting["previously_admitted"]! + (int)accounting["budget_deferred"]!;
         }
         remaining.AddRange(markers.Select(e => (e, 1)));
@@ -223,7 +231,7 @@ internal static partial class ReviewBundles
         {
             string? type = Str(fact["kind"]), role = Str(fact["role"]);
             if (type is "immutable_filesystem_operand" or "shared_outbound_destination" or "shared_filesystem_producer" && Words(fact, "remaining_checks").Contains("partial_semantic_context")) continue;
-            operands.Add(type == "semantic_definition" || role is "resource_operation" or "resource_execution_context" or "outbound_operation" ?
+            operands.Add(type == "semantic_definition" || role is "resource_operation" or "resource_execution_context" or "outbound_operation" or "query_operation" ?
                 Pick(fact, "kind", "value", "location", "role") : Pick(fact, "kind", "value"));
         }
         if (operands.Count > 0) entry["operand_facts"] = MapObjects(operands);
@@ -232,7 +240,8 @@ internal static partial class ReviewBundles
                 ["assumption"] = "Comprehensive follow-up needs to verify the values returned by each reachable branch and how the database API interprets the predicate." };
         else if (kind == "observation" && (Tagged(anchor, JavaScriptDocument.SdkQueryResearchTag) || Tagged(anchor, JavaDocument.OperandResearchTag) ||
                  Tagged(anchor, CsharpDocument.SqlOperandResearchTag) || Tagged(anchor, GoDocument.SqlResearchTag) ||
-                 Tagged(anchor, RustDocument.SqlResearchTag) || Tagged(anchor, NativeDocument.SqlResearchTag)))
+                 Tagged(anchor, RustDocument.SqlResearchTag) || Tagged(anchor, NativeDocument.SqlResearchTag) ||
+                 Tagged(anchor, PythonDocument.SqlExpressionResearch) || Tagged(anchor, PythonDocument.NoSqlResearch)))
             entry["value_hint"] = new JsonObject { ["reason"] = "sdk_query_operand_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Trace the exact query operand through its caller, helper, or branch to determine whether input can alter query structure." };
         else if (kind == "observation" && Str(anchor["rule_id"]) == JavaDocument.UnresolvedUrlConnectionRule)
@@ -241,6 +250,24 @@ internal static partial class ReviewBundles
         else if (kind == "observation" && Tagged(anchor, RustDocument.HttpResearchTag))
             entry["value_hint"] = new JsonObject { ["reason"] = "outbound_endpoint_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Resolve the destination and client policy of the captured request builder before assessing the dispatch." };
+        else if (Tagged(anchor, PythonDocument.MutationTag))
+            entry["value_hint"] = new JsonObject { ["reason"] = "mutation_authorization_research", ["target"] = EvidencePath(anchor),
+                ["assumption"] = "Trace the selected resource and the caller's authority for the bound write. The registration and write call establish the review boundary." };
+        else if (Str(anchor["rule_id"]) == PythonDocument.UnspecifiedYaml)
+            entry["value_hint"] = new JsonObject { ["reason"] = "yaml_loader_research", ["target"] = EvidencePath(anchor),
+                ["assumption"] = "Resolve the installed YAML API version and the effective loader for this operand." };
+        else if (kind == "observation" && PythonDocument.FilesystemProducerResearch(Str(anchor["rule_id"]), Str(anchor["symbol_resolution"]?["canonical"])))
+            entry["value_hint"] = new JsonObject { ["reason"] = "filesystem_path_producer_research", ["target"] = EvidencePath(anchor),
+                ["assumption"] = "Trace the path to its producer and verify the configured root, caller control, and containment." };
+        else if (kind == "observation" && Str(anchor["rule_id"]) is PythonDocument.DjangoResource or PythonDocument.AlchemyResource)
+            entry["value_hint"] = new JsonObject { ["reason"] = "orm_selector_research", ["target"] = EvidencePath(anchor),
+                ["assumption"] = "Trace the queryset selector and verify the effective permission and owner or tenant policy." };
+        else if (Tagged(anchor, PythonDocument.RuntimePolicyResearch))
+            entry["value_hint"] = new JsonObject { ["reason"] = "runtime_policy_research", ["target"] = EvidencePath(anchor),
+                ["assumption"] = "Verify the effective runtime configuration and the application or deployment boundary that owns this control." };
+        else if (kind == "observation" && Tagged(anchor, PythonDocument.TemplateContextResearch))
+            entry["value_hint"] = new JsonObject { ["reason"] = "frontend_html_producer_research", ["target"] = EvidencePath(anchor),
+                ["assumption"] = "Trace the template context value to its producer and verify the effective template, escaping, and output context." };
         else if (MediumImpactHint(anchor) is {} hint) entry["value_hint"] = hint;
         else if (strength == "sink" && Str(anchor["rule_id"]) == "csharp-filesystem-read" &&
             Str(anchor["symbol_resolution"]?["canonical"]) is "System.IO.Directory.GetFiles" or "System.IO.Directory.GetDirectories" or "System.IO.Directory.EnumerateFiles")

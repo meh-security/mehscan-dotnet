@@ -115,6 +115,11 @@
         captures: { value: VALUE }
       - pattern: pathlib.Path($VALUE).resolve()
         captures: { value: VALUE }
+  symbols:
+    - canonical: os.path.realpath
+      captures: { value: 0 }
+    - canonical: os.path.abspath
+      captures: { value: 0 }
   tags: [filesystem, path, canonicalization, python]
   ai: *canonicalization_guidance
   provenance:

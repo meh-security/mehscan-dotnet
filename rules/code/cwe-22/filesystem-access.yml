@@ -401,6 +401,11 @@
         captures: { path: PATH, destination: DESTINATION }
       - pattern: shutil.copy2($PATH, $DESTINATION)
         captures: { path: PATH, destination: DESTINATION }
+  symbols:
+    - canonical: shutil.copy
+      captures: { path: 0, destination: 1 }
+    - canonical: shutil.copy2
+      captures: { path: 0, destination: 1 }
   tags: [filesystem, path]
   ai: *filesystem_guidance
   provenance: &python_filesystem_provenance

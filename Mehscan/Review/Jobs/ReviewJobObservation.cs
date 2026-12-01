@@ -55,7 +55,9 @@ internal static partial class ReviewBundles
                 ["security_question"] = question, ["observations"] = MapObjects(items.DistinctBy(e => V(e, "rule_id")).Select(Basis)), ["deterministic_facts"] = ScanReport.Strings(semantics) };
             AddGuidance(basis, items);
             var established = items.Select(e => $"Observed {DebugLabel(V(e, "kind"))} rule {e["rule_id"]} for {Capability(e)} at {EvidencePath(e)}:{Start(e)}; this observation alone does not establish a source-to-sink relationship.").ToList();
-            if (marker && rustBoundary == null) established.Add($"The bounded classifier recorded `{CaptureText(anchor, "operation") ?? "unknown operation"}` as a candidate operation with a `{CaptureText(anchor, "effect") ?? "mutation"}` text hint for `{Words(anchor, "tags").FirstOrDefault(t => t.StartsWith("review-invariant:"))?[17..] ?? "security"}` review. Verify the registered boundary and executable effect; names, documentation and this marker do not establish a mutation or missing control.");
+            if (Tagged(anchor, PythonDocument.MutationTag))
+                established.Add("The Python route declaration reaches the recorded write API through bound source calls. Verify the runtime policy, selected resource and authority for the action.");
+            else if (marker && rustBoundary == null) established.Add($"The bounded classifier recorded `{CaptureText(anchor, "operation") ?? "unknown operation"}` as a candidate operation with a `{CaptureText(anchor, "effect") ?? "mutation"}` text hint for `{Words(anchor, "tags").FirstOrDefault(t => t.StartsWith("review-invariant:"))?[17..] ?? "security"}` review. Verify the registered boundary and executable effect; names, documentation and this marker do not establish a mutation or missing control.");
             string rule = V(anchor, "rule_id");
             string? cookieOmission = CookieOmission(rule);
             if (cookieOmission != null) established.Add(CookieOmissionFact(cookieOmission));

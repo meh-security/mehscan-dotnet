@@ -173,7 +173,7 @@ internal static partial class ReviewBundles
         {
             var loc = fact["location"];
             if (Str(fact["kind"]) != "query_structure" || Str(fact["value"]) != "local_callable_context" ||
-                Str(fact["role"]) is not ("resource_operation" or "outbound_operation") ||
+                Str(fact["role"]) is not ("resource_operation" or "outbound_operation" or "query_operation") ||
                 Str(loc?["path"]) is not {} path || path != Str(entry["path"]) ||
                 Num(loc?["start"]?["byte_offset"]) is not {} start || !(Num(loc?["end"]?["byte_offset"]) > start) ||
                 Num(loc?["start"]?["line"]) is not > 0 || !(Num(loc?["start"]?["line"]) <= Num(entry["line"]) &&

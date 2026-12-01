@@ -117,3 +117,21 @@ The baseline AOT executable was 26,148,640 bytes (SHA-256 `cde926186a9cff11d2c07
 The in-process check used six alternating process pairs per fixture, three warm-ups followed by nine scans with serialization, two workers and matching report hashes. Mixed warm medians varied between runs. The candidate median was 0.8 ms slower. These small fixtures exercise startup; larger workload performance remains an independent release measurement.
 
 **Decision:** retain the bounded implementation on the pilot PR. Keep the wider authoring rollout and any guide or response-contract changes separately reviewable. To roll back, revert the implementation commit and rebuild. Inventories created after a future semantic change require regeneration under the selected scanner.
+
+### Offline reviewer adapter acceptance
+
+On 2026-12-01 the [adapter comparison](catalog_adapter_checks.py) exercised the baseline and pilot .NET scanners with the reviewer from `meh-security/mehscan` at `1244540037b737138dcb18f6fb4190343138c7a9`. Both Release and Linux x64 Native AOT pairs passed. The pinned reviewer's 127 provider-adapter tests also passed.
+
+The harness creates a SQL fixture, inventory, native review bundle and sweep through each CLI. It assembles a bounded worker context with the pinned trusted skill, line-addressed source handles and the selected review ID. It then runs the real reviewer adapter and launcher through an initial research turn and a final-only continuation. A process test double supplies synthetic CLI events and answers. The check reads the actual file passed to `--output-schema` and captures the prompt passed to the model process.
+
+- All eight dispatches used the same schema bytes. SHA-256 was `dcd8eb4e75407d9fcbb1c83cdc2e17205ceee0de5b604016199a01e1e7bde508`.
+- Within each executable pair, both the initial prompt and the continuation matched their respective baseline in full. The continuation resumed the fixture thread with a new guidance handle and exhausted research allowance.
+- The SQL bucket appeared in the trusted contract. The detailed SQL guide appeared on demand in the continuation. A change-pass contract with zero native questions omitted that bucket. The exact-turn schema accepted the fixture draft and rejected further research and an unknown artifact handle.
+
+Run from the port checkout with Python and the pinned adapter's `jsonschema` dependency available:
+
+```sh
+python3 docs/catalog_adapter_checks.py "$REVIEWER_CHECKOUT" "$BASELINE_CLI" "$CANDIDATE_CLI"
+```
+
+This closes the launcher-boundary portion of T08 for this native SQL fixture. Full installed-host scheduling, cross-client memory resolution and provider cache accounting remain separate gates. Live requests and billed tokens in this check were zero.

@@ -230,6 +230,13 @@ internal static partial class ReviewBundles
         if (Tagged(anchor, JavaScriptDocument.ConditionalNoSqlResearchTag))
             entry["value_hint"] = new JsonObject { ["reason"] = "conditional_nosql_operand_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Comprehensive follow-up needs to verify the values returned by each reachable branch and how the database API interprets the predicate." };
+        else if (Tagged(anchor, PhpDocument.EncodingContextResearch))
+            entry["value_hint"] = new JsonObject { ["reason"] = "php_relationship_research", ["target"] = EvidencePath(anchor),
+                ["assumption"] = "Verify the encoding arguments and the final response context for this value." };
+        else if (kind == "observation" && (Tagged(anchor, PhpDocument.RelationshipResearch) ||
+            Str(anchor["rule_id"]) is "php-html-output" or "php-file-inclusion"))
+            entry["value_hint"] = new JsonObject { ["reason"] = "php_relationship_research", ["target"] = EvidencePath(anchor),
+                ["assumption"] = "Verify the bound producer, relationship to request input and effective execution context." };
         else if (kind == "observation" && (Tagged(anchor, JavaScriptDocument.SdkQueryResearchTag) || Tagged(anchor, JavaDocument.OperandResearchTag) ||
                  Tagged(anchor, CsharpDocument.SqlOperandResearchTag) || Tagged(anchor, GoDocument.SqlResearchTag) ||
                  Tagged(anchor, RustDocument.SqlResearchTag) || Tagged(anchor, NativeDocument.SqlResearchTag)))

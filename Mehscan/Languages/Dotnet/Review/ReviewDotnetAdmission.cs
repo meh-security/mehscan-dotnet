@@ -74,6 +74,7 @@ internal static partial class ReviewBundles
             (Tagged(e,"outbound-request:unresolved-proxy-policy") || Tagged(e,"outbound-request:unresolved-client-options"))) return false;
         if (Str(e["kind"]) != "sink") return false;
         if (ClosedOperand(e) != null) return true;
+        if (Str(e["rule_id"]) == "php-file-inclusion") return Tagged(e, PhpDocument.FixedInclude);
         if (cap == "process_execution")
             return e["captures"]?["command"] != null && !Words(e,"tags").Any(t => t is "process-invocation:unresolved-builder-state" or "process-invocation:unresolved-shell" or "process-invocation:unresolved-execution") &&
                 !Objects(e["context"]?["operand_facts"]).Any(f => Str(f["role"]) == "process_options" && (Str(f["kind"]) == "operand_boundary" || Str(f["value"]) == "unresolved")) &&

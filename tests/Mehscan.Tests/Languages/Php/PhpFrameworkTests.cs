@@ -61,10 +61,10 @@ public sealed class PhpFrameworkTests
         Assert.Equal("write", fill.EnclosingSymbol);
         Assert.Contains(fill.Context.OperandFacts!, fact => fact.Role == "model_persistence");
         Assert.Equal("authenticated", Assert.Single(fill.Context.HttpRoutes!).Access);
-        var path = Assert.Single(scan.SecurityPaths!, path => path.SinkEvidenceId == fill.Id);
+        var path = Assert.Single(scan.SecurityPaths!, path => path.SinkEvidenceId == fill.Id && path.CweCandidates.SequenceEqual(["CWE-915"]));
         Assert.Equal("app/Catalog.php", evidence[path.SourceEvidenceId].Location.Path);
         Assert.Equal(2, path.Steps.Count(step => step.Kind == "alias"));
-        Assert.Single(scan.SecurityPaths!, path => path.CweCandidates.SequenceEqual(["CWE-639"]));
+        Assert.Single(scan.SecurityPaths!, path => path.SinkEvidenceId == fill.Id && path.CweCandidates.SequenceEqual(["CWE-639"]));
         Assert.DoesNotContain(evidence.Values, row => row.Capability == "database_query");
     }
 

@@ -187,10 +187,15 @@ internal static partial class ReviewBundles
     private static JsonObject ImplementationQueue(List<JsonObject> entries, JsonObject inventory, ulong offset, int limit)
     {
         var order = ChangedSnapshot.PathOrder;
-        var groups = entries.Select(e => (Entry: e, Loc: OperationLocation(e))).GroupBy(row =>
+        var groups = entries.Select(e =>
+        {
+            var write = Objects(e["operand_facts"]).FirstOrDefault(fact =>
+                Str(fact["role"]) == PhpDocument.ModelWriteImplementation && Str(fact["location"]?["path"]) == Str(e["path"]))?["location"];
+            return (Entry: e, Loc: write ?? OperationLocation(e), ModelWrite: write != null);
+        }).GroupBy(row =>
             (Path: Str(row.Entry["path"]), Symbol: row.Loc == null ? Str(row.Entry["symbol"]) : null,
              Start: Num(row.Loc?["start"]?["byte_offset"]), End: Num(row.Loc?["end"]?["byte_offset"]),
-             Capability: Str(row.Entry["capability"]), Cwes: row.Entry["cwe_candidates"]?.ToJsonString()))
+             Capability: Str(row.Entry["capability"]), row.ModelWrite, Cwes: row.ModelWrite ? null : row.Entry["cwe_candidates"]?.ToJsonString()))
             .Select(group => group.OrderBy(row => Num(row.Entry["line"]))
                 .ThenBy(row => Str(row.Entry["review_id"]) ?? "", order).ToArray())
             .OrderByDescending(rows => rows.Length).ThenBy(rows => Str(rows[0].Entry["path"]) ?? "", order)
@@ -200,9 +205,11 @@ internal static partial class ReviewBundles
             totals[group.Key] = new JsonObject { ["review_count"] = group.Sum(rows => rows.Length), ["implementation_count"] = group.Count() };
         var page = Page(groups, offset, limit).Select(rows =>
         {
-            var (first, loc) = rows[0];
+            var (first, loc, modelWrite) = rows[0];
             var result = Pick(first, "path", "symbol", "capability", "cwe_candidates");
-            result["grouping_basis"] = loc == null ? "source_label" : "callable_range";
+            if (modelWrite)
+                result["cwe_candidates"] = JsonStrings(rows.SelectMany(row => Words(row.Entry, "cwe_candidates")).Distinct().Order(order));
+            result["grouping_basis"] = modelWrite ? "model_write" : loc == null ? "source_label" : "callable_range";
             result["source_location"] = Copy(loc);
             result["review_count"] = rows.Length;
             result["verified"] = false;

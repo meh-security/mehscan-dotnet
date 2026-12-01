@@ -8,6 +8,11 @@ internal sealed partial class PhpDocument
             return (-1, false);
         int index = sites.BinarySearch(at);
         index = index >= 0 ? index - 1 : ~index - 1;
+        // An ordinary assignment takes effect after evaluation of its right-hand side.
+        while (index >= 0 && Kind(sites[index]) == "assignment_expression" &&
+            Kind(Field(sites[index], "left")) == "variable_name" &&
+            Field(sites[index], "right") is >= 0 and var right && at >= right && at < tree[right].Next)
+            index--;
         return index >= 0 ? (sites[index], true) : (-1, false);
     }
 
@@ -44,7 +49,7 @@ internal sealed partial class PhpDocument
             if (!includeNested && prior != Scope(use) && site < tree[prior].Next || tree[site].Next > end) continue;
             if (--budget == 0) return true;
             if (PassedTo(site, variable) && Resolve(Field(site, "function"), true) is not
-                ("parse_url" or "realpath" or "htmlspecialchars" or "htmlentities" or "escapeshellarg" or "json_decode" or "strlen" or "is_string") &&
+                ("parse_url" or "realpath" or "htmlspecialchars" or "htmlentities" or "escapeshellarg" or "json_decode" or "strlen" or "is_string" or "is_null") &&
                 !PassedByValue(site, variable)) return true;
         }
         return false;

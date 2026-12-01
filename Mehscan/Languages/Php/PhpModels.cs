@@ -31,24 +31,33 @@ internal sealed partial class PhpDocument
             if (!HasOrigin(args[0])) return;
             OperandFact[] facts = [new("assigned_fields", "operand_boundary", Locate(args[0]), "eloquent_model_attributes",
                 ["fillable_and_guarded_attributes", "validated_field_set", "field_authorization"])];
-            if (method is "update" or "create")
-                facts = [.. facts, Persistence(call)];
-            else if (FollowingSave(call, receiver) is >= 0 and var save)
-                facts = [.. facts, Persistence(save)];
-            Emit(ModelFill.Id, call, new() { ["assigned_fields"] = args[0], ["model"] = receiver }, type + "::" + method, facts: facts);
+            int save = method is "update" or "create" ? call : FollowingSave(call, receiver);
+            if (save >= 0) facts = [.. facts, Persistence(save)];
+            var selection = save >= 0 && !isStatic && IsModel(type) ? ModelWriteOrigins(receiver, call) : [];
+            if (selection.Count > 0)
+                facts = [.. facts, new(ModelWriteImplementation, "semantic_definition", Locate(call), "selected_model_write", [])];
+            if (Emit(ModelFill.Id, call, new() { ["assigned_fields"] = args[0], ["model"] = receiver }, type + "::" + method, facts: facts) is {} write)
+                AddModelWritePaths(write, selection);
             return;
         }
 
-        if (method is "where" or "wherein" && (args.Length is < 2 or > 3 || StringValue(args[0]) == null ||
-            method == "where" && args.Length == 3 && StringValue(args[1]) != "=")) return;
         if (method is "where" or "wherein" && !HasModelConsumer(call)) return;
-        int selector = method is "where" or "wherein" ? args[method == "where" ? args.Length - 1 : 1] : args[0];
-        if (!HasOrigin(selector)) return;
+        int selector = ModelSelectorOperand(method, args);
+        if (selector < 0 || !HasOrigin(selector)) return;
         Emit(ModelSelector.Id, call, new() { ["filter"] = selector, ["model"] = receiver }, type + "::" + method,
             tags: method is "where" or "wherein" or "wherekey" ? [QuerySelectorResearch] : null,
             facts: [new("filter", "operand_boundary", Locate(selector), "effective_selector_slot",
                 ["query_execution", "actor_scope", "object_authorization"])]);
     }
+
+    private int ModelSelectorOperand(string method, int[] args) => method switch
+    {
+        "find" or "findorfail" or "wherekey" when args.Length > 0 => args[0],
+        "where" when args.Length is 2 or 3 && StringValue(args[0]) != null &&
+            (args.Length == 2 || StringValue(args[1]) == "=") => args[^1],
+        "wherein" when args.Length is 2 or 3 && StringValue(args[0]) != null => args[1],
+        _ => -1
+    };
 
     private bool HasOrigin(int operand)
     {

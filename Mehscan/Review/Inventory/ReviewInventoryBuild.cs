@@ -60,6 +60,12 @@ internal static partial class ReviewBundles
         var byId = observations.ToDictionary(e => Str(e["id"])!);
         var groups = observations.Where(e => Str(e["kind"]) != "secret").ToLookup(e => (EvidencePath(e), GroupSymbol(e)));
         var candidates = Objects(ScanCandidates.Build(scan)["candidates"]).ToArray();
+        var selectedModelPredicates = candidates.Where(PhpSelectedModelWrite).SelectMany(candidate =>
+            Objects(candidate["steps"]).Where(step => Str(step["symbol"]) == PhpDocument.WrittenModelSelector)
+                .Select(step => (Source: Str(candidate["source"]?["id"]), Location: step["location"]!
+                    .Deserialize(OutputContext.Default.Location)!)))
+            .Select(item => (item.Source, EvidenceId.For(item.Location.Path, PhpDocument.ModelSelector.Id,
+                item.Location.Start.ByteOffset, item.Location.End.ByteOffset))).ToHashSet();
         if (job != null)
         {
             job.Files = files;
@@ -136,6 +142,8 @@ internal static partial class ReviewBundles
             }
             if (QueryOnlyRedirect(candidate, byId[producer], anchor, files)) continue;
             pathOwned.UnionWith(used);
+            if (Str(anchor["rule_id"]) == PhpDocument.ModelSelector.Id && selectedModelPredicates.Contains((producer, sink)))
+                continue;
             string id = "review-" + Str(candidate["id"])![5..];
             if (job != null) job.Paths.Add(id, candidate);
             subjects[id] = PathSubject(catalog, candidate, Index);
@@ -148,6 +156,9 @@ internal static partial class ReviewBundles
                 !Words(anchor, "tags").Any(tag => tag is "operation:update" or "operation:delete" or "operation:aupdate" or "operation:adelete"))
                 entry["value_hint"] = new JsonObject { ["reason"] = "orm_selector_research", ["target"] = EvidencePath(anchor),
                     ["assumption"] = "Trace the looked-up resource to its response or write and verify the caller's applicable policy." };
+            else if (PhpSelectedModelWrite(candidate))
+                entry["value_hint"] = new JsonObject { ["reason"] = "php_selected_model_write_context", ["target"] = EvidencePath(anchor),
+                    ["assumption"] = "Verify the route binding or lookup, the selected model's identity, and the authorization for its write." };
             else if (Tagged(anchor, PhpDocument.QuerySelectorResearch))
                 entry["value_hint"] = new JsonObject { ["reason"] = "php_structured_selector_context", ["target"] = EvidencePath(anchor),
                     ["assumption"] = "Verify the full Eloquent predicate, actor scope and authorization for this structured selector." };
@@ -222,6 +233,9 @@ internal static partial class ReviewBundles
         inventory["admission_audit"] = AdmissionAudit(observations.Where(ReviewBoundary), dispositions);
         inventory["entries"] = MapObjects(entries);
     }
+
+    private static bool PhpSelectedModelWrite(JsonObject candidate) =>
+        Str(candidate["provenance"]?["engine"]) == PhpDocument.ModelWritePath;
 
     private static JsonObject InventoryEntry(JsonObject anchor, string id, string kind, string strength, string? symbol)
     {

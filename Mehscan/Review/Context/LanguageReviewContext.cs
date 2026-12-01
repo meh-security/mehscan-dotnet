@@ -27,6 +27,8 @@ internal static partial class ReviewBundles
             var language = input.Files[EvidencePath(sink)].Language;
             if (JavaScriptAnalysis.Supports(language)) return JavaScriptPathFacts(facts, source, sink, steps);
             if (language == AstGrep.Language.Java) return JavaPathFacts(facts, source, sink);
+            if (language == AstGrep.Language.Php && V(sink, "rule_id") == PhpDocument.ModelFill.Id)
+                return PhpModelPathFacts(facts, source, sink, steps);
             if (language == AstGrep.Language.Python)
             {
                 bool sourceTruncated = PythonObservationFacts(facts, source);

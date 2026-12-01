@@ -28,11 +28,17 @@ internal sealed partial class PhpDocument
     {
         definitions = rules;
         for (int node = 1; node < tree.Count; node++)
-            if ((RequestRule(node, out int field) ?? FrameworkInput(node, out field)) is {} id &&
-                Emit(id, node, new() { ["field"] = field }, tags:
-                    id == "php-http-request-data" && Kind(node) == "member_call_expression" && FieldText(node, "name") is "validated" or "safe" ?
-                    [ValidatedRequestInput] : null) is {} observation)
+        {
+            if ((RequestRule(node, out int field) ?? FrameworkInput(node, out field)) is not {} id) continue;
+            bool validated = id == "php-http-request-data" && Kind(node) == "member_call_expression" &&
+                FieldText(node, "name") is "validated" or "safe";
+            OperandFact[]? facts = validated && FormRequestAuthorization(BoundType(Field(node, "object"), node)) is {} authorization
+                ? [new("php_form_request_authorization", "semantic_definition", authorization.Document.Locate(authorization.Node),
+                    FormAuthorization, ["effective_form_request_policy", "selected_resource"])]
+                : null;
+            if (Emit(id, node, new() { ["field"] = field }, tags: validated ? [ValidatedRequestInput] : null, facts: facts) is {} observation)
                 inputs[node] = observation;
+        }
     }
 
     internal (List<PhpEvidence> Evidence, List<DirectPath> Paths) Collect()

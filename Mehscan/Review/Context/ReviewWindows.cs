@@ -136,6 +136,10 @@ internal static partial class ReviewBundles
         foreach (var f in present.Where(f => Str(f["evidence_id"]) == anchorId &&
             Str(f["role"]) is "captured_definition_context" or "rust_dependency_definition_context").Take(Str(review["language"]) == "rust" ? 8 : 1))
             result.Add((JsonNode)Helper(f, Clipped(f)));
+        if (Str(review["language"]) == "php")
+            foreach (var fact in present.Where(f => Str(f["role"]) is "php_model_authorization_context" or
+                "php_form_request_authorization_context" or "php_model_persistence_context").Take(8))
+                result.Add((JsonNode)Helper(fact, Clipped(fact)));
         if (Str(review["language"]) != "python") return result;
         foreach (var f in present)
         {

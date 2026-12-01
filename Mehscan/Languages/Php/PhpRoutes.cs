@@ -112,10 +112,7 @@ internal sealed partial class PhpDocument
         if (Kind(node) == "variable_name" && routes.TryGetValue(owner, out var registrations) && !LastWrite(node, node).Found &&
             Parameter(owner, Text(node), out _) is >= 0 and var parameter && node >= tree[parameter].Next && !IsWriteTarget(node))
         {
-            string name = Text(node).TrimStart('$');
-            if (registrations.Any(registration => registration.Route.Path.Contains("{" + name + "}", StringComparison.Ordinal) ||
-                registration.Route.Path.Contains("{" + name + ":", StringComparison.Ordinal) ||
-                registration.Route.Path.Contains("{" + name + "?}", StringComparison.Ordinal)))
+            if (registrations.Any(registration => RouteParameter(registration, Text(node))))
             {
                 capture = node;
                 return "php-http-request-data";
@@ -128,5 +125,13 @@ internal sealed partial class PhpDocument
         if (!RouteRequest(receiver, node, 6) && !(FieldText(node, "name") == "get" && SymfonyRequestBag(receiver, node))) return null;
         capture = args.Length == 0 ? node : args[0];
         return "php-http-request-data";
+    }
+
+    private static bool RouteParameter(RouteBinding binding, string variable)
+    {
+        string parameter = "{" + variable.TrimStart('$');
+        return binding.Route.Path.Contains(parameter + "}", StringComparison.Ordinal) ||
+            binding.Route.Path.Contains(parameter + ":", StringComparison.Ordinal) ||
+            binding.Route.Path.Contains(parameter + "?}", StringComparison.Ordinal);
     }
 }

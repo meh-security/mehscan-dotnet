@@ -134,6 +134,8 @@ Use `investigate source-review-plan ROOT --inventory DIR` to prepare byte-bounde
 
 Use `investigate review-facts ROOT --inventory DIR --notes notes.json --output facts.json` to attach reviewer notes to an inventory. Each note supplies a contract, a statement, source line citations and remaining checks. Reopen it with `--facts facts.json` to verify the citations against the current source. An optional `--contract` selects one set of notes.
 
+Use `--runtime observations.json` in place of `--notes` to record a supplied Kotlin deployment observation. Ktor module and Spring method-security observations bind to the exact review, scan fingerprint and cited source hashes. [Kotlin runtime observation format](docs/kotlin-parity-audit.md#kotlin-runtime-observations)
+
 For a large ASP.NET review, `investigate review-inventory ROOT --continue-from DIR --marker-page N --output NEXT_DIR` opens the next page of mutation-handler questions. The inventory overview records how many markers were recognized, admitted and deferred.
 
 Start a local project review with `mehscan project prepare ROOT --config FILE --output NEW_DIR`. Place the config and output outside the source directory. The JSON config needs a stable `repository_key` and can set a default `stream`. Preparation writes an inventory and a project receipt, and captures a local source snapshot. Pass `--memory-mode temporary` for a run without persistent review memory.

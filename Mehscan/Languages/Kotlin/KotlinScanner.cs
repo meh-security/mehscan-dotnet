@@ -4,7 +4,7 @@ namespace Mehscan;
 
 internal static class KotlinScanner
 {
-    internal const string ReviewRevision = "kotlin-jvm-project-and-config-v3";
+    internal const string ReviewRevision = "kotlin-dispatch-storage-and-config-v4";
     private static readonly Lazy<PatternSet<RulePattern>> Catalog = new(() =>
         RuleCatalog.Compile([Language.Kotlin], includeSymbols: true)[Language.Kotlin]);
 
@@ -42,13 +42,17 @@ internal static class KotlinScanner
         var inheritance = parsed.SelectMany(d => d.InheritanceDeclarations()).ToLookup(type => type.Type, StringComparer.Ordinal);
         var repos = parsed.SelectMany(d => d.StoredRepositories()).ToLookup(repository => repository.Type, StringComparer.Ordinal);
         var properties = parsed.SelectMany(d => d.StoredProperties()).ToLookup(property => property.Entity, StringComparer.Ordinal);
+        var identities = parsed.SelectMany(d => d.StoredKeys()).ToLookup(key => key.Entity, StringComparer.Ordinal);
         var methodSecurity = parsed.SelectMany(d => d.SpringMethodSecurity()).ToLookup(setting => setting.Project, StringComparer.Ordinal);
         foreach (var doc in parsed)
         {
             doc.SetProject(projectTypes, functions, beans, java, inheritance);
             doc.SetStorageDeclarations(properties, repos);
+            doc.StoredIdentities = identities;
             doc.MethodSecurity = methodSecurity;
         }
+        var adapters = parsed.SelectMany(d => d.StorageAdapterDeclarations()).ToLookup(adapter => (adapter.Owner, adapter.Method, adapter.Write));
+        foreach (var doc in parsed) doc.StorageAdapters = adapters;
         KotlinDocument.BindKtorModules(parsed, context.Discovered);
         Parallel.For(0, inputs.Length, context.Workers, i =>
         {

@@ -80,3 +80,32 @@ The fixture Value and Comprehensive totals moved from 211 and 231 to 210 and 230
 Runtime-selected inheritance and registrations, computed configuration includes, custom persistence adapters and other deployed behavior still require runtime or deployment evidence. The Kotlin inventory revision rebuilds older analyses before preparing live review work.
 
 All 358 Release tests passed. The 38 pinned scopes reproduced the previous .NET scan JSON and inventory comparison. The Rust comparison still matches all 460 evidence sites and 57 paths, with the same two deliberate capture differences and all five Petclinic authorization review sites. Focused fixtures exercised inherited declarations, property storage, HOCON and YAML mounts, and method-security flags. Fresh review bundles carried the corresponding Java declaration, storage write, Ktor configuration item and Spring profile excerpts. Opening an inventory from the previous Kotlin revision requested a rebuild. Offline non-Kotlin review and provider-wire checks passed.
+
+## Dispatch, explicit storage keys and local configuration graphs
+
+| Behavior | Source contract |
+| --- | --- |
+| Virtual dispatch | Follow an immutable receiver's exact construction or a bounded `if` or `when` whose every arm constructs a known type. The receiver can have a broader declared type. An intervening override or unknown branch leaves the call unresolved. Source-owned Kotlin and Java superclass declarations provide a shared chain. |
+| Custom storage adapters | Follow a uniquely bound member that directly forwards its entity or key parameter to a known Spring Data operation. A transforming or unresolved forwarding body leaves that route open. The path cites the adapter's exact repository operation. |
+| Primary keys | Compare explicit stable literals for a unique mapped, non-generated `@Id`. Exclude unequal numeric keys from the relationship. Retain unresolved keys and different string keys for review because database string comparison can depend on collation. A matched key keeps the deployed partition and ordering as open checks. |
+| HOCON | Resolve repository-local literal `.conf` includes and local list substitutions. Cite both the included entry and the include or substitution that led to it. Includes remain in discovered source, and cycles, concatenation and unresolved substitutions leave the affected module unresolved. Tokenize directly from file text. |
+
+## Kotlin runtime observations
+
+An operator can attach a structured runtime observation to a saved review with `review-facts`. The scanner matches it to a specific review and exact source declaration, checks both source SHA-256 digests, and writes a reusable source fact with the deployment, build, observation timestamp and artifact digest. Runtime facts retain the operator's reported value even when it differs from the checked-in option. Verify the collector and deployment identity when assessing the observation.
+
+```sh
+mehscan investigate review-facts ROOT --inventory DIR --runtime observations.json --output facts.json
+mehscan investigate review-facts ROOT --inventory DIR --facts facts.json
+```
+
+The input has `schema_version` set to the string `"1"`, a `deployment` identifier, a `build` identifier, an ISO 8601 `observed_at` timestamp with offset, the inventory's `source_fingerprint`, and an `observations` array. Each observation names an existing `review_id`, its file's `source_sha256`, and the supporting `declaration_path`, `declaration_line`, and `declaration_sha256`.
+
+- `kind: "ktor_module_loaded"` adds `module`, the JVM module name reported by the collector and matched to the review's configuration evidence.
+- `kind: "spring_method_security"` adds `option` (`prePostEnabled` or `securedEnabled`) and the observed boolean `enabled`, matched to the review's declared guard.
+
+The observation covers a recorded deployment and build. Specific route activation, request-time decisions, and collector authenticity require corresponding runtime evidence. Inventories from previous Kotlin analysis revisions require a rebuild.
+
+### Verification
+
+All 364 Release tests passed. The 38 pinned scopes reproduced the previous .NET scan and review comparison, including 460 evidence sites, 57 paths and all five Petclinic authorization review sites. Six added tests cover constructor alternatives, adapter forwarding with unequal numeric keys, HOCON includes and include cycles, a bound Ktor runtime record and a Spring runtime flag that differs from the source declaration. The published CLI format was exercised by recording and reopening a supplied Ktor observation. The static reviewer schema and non-Kotlin prompt checks passed.

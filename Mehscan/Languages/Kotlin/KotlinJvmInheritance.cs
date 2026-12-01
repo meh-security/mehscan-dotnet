@@ -6,24 +6,26 @@ internal sealed partial class KotlinDocument
     private ILookup<string, KotlinParent>? kotlinParents;
     private readonly Dictionary<int, Location[]> inheritedMethods = [];
 
-    internal sealed record KotlinParent(string Type, string Parent, Location Declaration, string[] Methods);
+    internal sealed record KotlinParent(string Type, string Parent, Location Declaration, string[] Methods, bool Closed);
 
     internal IEnumerable<KotlinParent> InheritanceDeclarations()
     {
         foreach (int declaration in Named(0).Where(n => Kind(n) == "class_declaration" && Valid(n)))
         {
+            int modifiers = Child(declaration, "modifiers");
             if (tree.Children(declaration).Any(n => Text(n) == "interface") ||
-                Named(Child(declaration, "modifiers")).Any(n => Kind(n) == "annotation" ||
-                    Text(n) is "open" or "abstract" or "sealed" or "expect" or "annotation" or "value")) continue;
-            if (Named(declaration).Where(n => Kind(n) == "delegation_specifier").ToArray() is not [var baseType] ||
-                Child(baseType, "constructor_invocation") is not (>= 0 and var constructor)) continue;
+                Named(modifiers).Any(n => Text(n) is "expect" or "annotation" or "value")) continue;
+            int[] bases = Named(declaration).Where(n => Kind(n) == "delegation_specifier").ToArray();
+            if (bases.Any(n => Child(n, "explicit_delegation") >= 0) ||
+                bases.Select(n => Child(n, "constructor_invocation")).Where(n => n >= 0).ToArray() is not [var constructor]) continue;
             int parentType = Child(constructor, "user_type");
             if (ProjectTypeName(Text(parentType), parentType) is not {} parent) continue;
             string name = Text(Child(declaration, "type_identifier"));
             if (name.Length == 0) continue;
             string[] methods = Named(Child(declaration, "class_body")).Where(n => Kind(n) == "function_declaration")
                 .Select(n => Text(Child(n, "simple_identifier"))).ToArray();
-            yield return new(Qualified(Package, name), parent, Locate(parentType), methods);
+            bool closed = !Named(modifiers).Any(n => Kind(n) == "annotation" || Text(n) is "open" or "abstract" or "sealed");
+            yield return new(Qualified(Package, name), parent, Locate(parentType), methods, closed);
         }
     }
 
@@ -45,29 +47,85 @@ internal sealed partial class KotlinDocument
             "jakarta.servlet.http.HttpServletResponseWrapper" or "com.fasterxml.jackson.databind.ObjectMapper" or
             "java.net.URLConnection" or "java.net.HttpURLConnection" or "javax.net.ssl.HttpsURLConnection"))
             return false;
-        if (ReceiverProjectType(receiver) is not {} type) return false;
-        int dot = type.LastIndexOf('.');
-        string package = dot < 0 ? "" : type[..dot];
-        string name = type[(dot + 1)..];
-        if (kotlinParents?[type].Take(2).ToArray() is [var child] && !child.Methods.Contains(method) &&
-            !javaTypes.ContainsType(package, name))
+        int origin = LocalOrigin(receiver);
+        var possible = ConstructedChoices(origin, owner, 0);
+        var declarations = new List<Location>();
+        if (possible is { Length: > 0 })
         {
-            if (child.Parent == owner && javaTypes.Find(owner) == null)
-            {
-                inheritedMethods.TryAdd(site, [child.Declaration]);
-                return true;
-            }
-            if (javaTypes.InheritsMethod(child.Parent, owner, method, requireFinal: false) is {} parents)
-            {
-                inheritedMethods.TryAdd(site, [child.Declaration, .. parents]);
-                return true;
-            }
+            foreach (string candidate in possible.Distinct(StringComparer.Ordinal))
+                if (!Follow(candidate, requireFinal: false)) return false;
         }
-        // A source declaration of the same Kotlin name leaves a mixed-language owner ambiguous.
-        if (projectTypes.Contains((package, name))) return false;
-        if (javaTypes.InheritsMethod(type, owner, method, requireFinal: true) is not {} declarations) return false;
-        inheritedMethods.TryAdd(site, declarations);
+        else if (ReceiverProjectType(receiver) is not {} type || !Follow(type, requireFinal: true)) return false;
+        if (declarations.Count == 0)
+        {
+            if (possible == null) return false;
+            declarations.Add(Locate(origin));
+        }
+        inheritedMethods.TryAdd(site, declarations.Distinct().ToArray());
         return true;
+
+        bool Follow(string type, bool requireFinal)
+        {
+            for (int depth = 0; depth < MaxDepth; depth++)
+            {
+                var identity = PackageAndType(type);
+                bool kotlin = projectTypes.Contains(identity), java = javaTypes.ContainsType(identity.Package, identity.Name);
+                if (type == owner) return !kotlin && !java;
+                if (kotlin && java) return false;
+                if (kotlin && kotlinParents?[type].Take(2).ToArray() is [var child] &&
+                    (!requireFinal || child.Closed) && !child.Methods.Contains(method))
+                {
+                    declarations.Add(child.Declaration);
+                    type = child.Parent;
+                }
+                else if (java && javaTypes.Find(type) is { Interface: false } parent &&
+                    (!requireFinal || parent.Document.FinalClass(parent.Node)) &&
+                    parent.Document.InheritanceOf(parent.Node, method, out var declaration, out var baseType))
+                {
+                    declarations.Add(declaration);
+                    type = baseType;
+                }
+                else return false;
+                requireFinal = false;
+            }
+            return false;
+        }
+    }
+
+    private static (string Package, string Name) PackageAndType(string type)
+    {
+        int dot = type.LastIndexOf('.');
+        return (dot < 0 ? "" : type[..dot], type[(dot + 1)..]);
+    }
+
+    private string[]? ConstructedChoices(int value, string expected, int depth)
+    {
+        if (depth >= 4 || value < 0) return null;
+        if (ConstructorType(value) is {} type)
+        {
+            var identity = PackageAndType(type);
+            return type == expected || projectTypes.Contains(identity) || javaTypes.ContainsType(identity.Package, identity.Name) ? [type] : null;
+        }
+        int[] branches;
+        if (Kind(value) == "if_expression")
+            branches = [tree.Field(value, "consequence"), tree.Field(value, "alternative")];
+        else if (Kind(value) == "when_expression")
+        {
+            var entries = Named(value).Where(n => Kind(n) == "when_entry").ToArray();
+            if (entries.Length is < 2 or > 8 || !tree.Children(entries[^1]).Any(n => Text(n) == "else")) return null;
+            branches = entries.Select(n => Child(n, "control_structure_body")).ToArray();
+        }
+        else return null;
+        List<string> possible = [];
+        foreach (int branch in branches)
+        {
+            int expression = Kind(branch) == "control_structure_body" ? Named(branch).FirstOrDefault(-1) : branch;
+            if (Kind(expression) == "statements" && Named(expression).Take(2).ToArray() is [var single]) expression = single;
+            if (ConstructedChoices(LocalOrigin(expression), expected, depth + 1) is not {} choices || possible.Count + choices.Length > 16)
+                return null;
+            possible.AddRange(choices);
+        }
+        return [.. possible];
     }
 
     private string? ReceiverProjectType(int n)

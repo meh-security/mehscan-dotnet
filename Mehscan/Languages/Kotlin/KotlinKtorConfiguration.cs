@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.RegularExpressions;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
@@ -7,25 +6,30 @@ namespace Mehscan;
 
 internal static class KotlinKtorConfiguration
 {
-    internal sealed record Module(string Project, string Name, Location Declaration);
+    internal sealed record Module(string Project, string Name, Location Declaration, Location[] Dependencies);
     private static readonly string[] JvmSourceSets = ["main", "jvmMain"];
-    private static class HoconLexer
-    {
-        internal static readonly Regex Token = new("""//[^\r\n]*|\#[^\r\n]*|"(?:[^"\\\r\n]|\\.)*"|\$\{[^}\r\n]*\}|[\w.\-]+|[^\s]""",
-            RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
-    }
 
-    internal static IEnumerable<Module> Read(IEnumerable<SourceFile> files)
+    internal static IEnumerable<Module> Read(SourceFile[] files)
     {
+        Dictionary<string, SourceFile>? hocon = null;
         foreach (var file in files)
         {
             string name = Path.GetFileName(file.Relative);
             if (name is not ("application.conf" or "application.yaml" or "application.yml") ||
                 Project(file.Relative, "resources") is not {} project ||
                 Repository.IsNonproduction(file.Relative)) continue;
-            var entries = Read(file, name == "application.conf");
+            if (name == "application.conf")
+            {
+                hocon ??= files.Where(f => !Repository.IsNonproduction(f.Relative) && !f.IsLink &&
+                    f.Relative.EndsWith(".conf", StringComparison.Ordinal))
+                    .ToDictionary(f => f.Relative, StringComparer.Ordinal);
+                foreach (var (entry, dependencies) in KotlinHoconModules.Read(file, hocon))
+                    yield return new(project, entry.Text, entry.Location, dependencies);
+                continue;
+            }
+            var entries = ReadYaml(file);
             foreach (var entry in entries)
-                yield return new(project, entry.Text, entry.Location);
+                yield return new(project, entry.Text, entry.Location, []);
         }
     }
 
@@ -41,16 +45,13 @@ internal static class KotlinKtorConfiguration
         return relative.Contains('/') ? null : "";
     }
 
-    private static SourceMatch[] Read(SourceFile file, bool hocon)
+    private static SourceMatch[] ReadYaml(SourceFile file)
     {
         try
         {
-            if (new FileInfo(file.FullPath).Length > 64 * 1024) return [];
-            var source = new SourceText(file);
-            string text = Encoding.UTF8.GetString(source.Bytes);
-            return (hocon ? HoconModules(text) : YamlModules(text)).Where(p => ModuleName(p.Name))
-                .Select(p => new SourceMatch(p.Name, source.Locate(Encoding.UTF8.GetByteCount(text.AsSpan(0, p.Start)),
-                    Encoding.UTF8.GetByteCount(text.AsSpan(0, p.End))))).ToArray();
+            if (ConfigText(file) is not {} config) return [];
+            return YamlModules(config.Text).Where(p => ModuleName(p.Name))
+                .Select(p => new SourceMatch(p.Name, CharacterLocation(config.Source, config.Text, p.Start, p.End))).ToArray();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or YamlException)
         {
@@ -58,7 +59,19 @@ internal static class KotlinKtorConfiguration
         }
     }
 
-    private static bool ModuleName(string value) => value.Split('.') is { Length: >= 2 } parts &&
+    internal static (SourceText Source, string Text)? ConfigText(SourceFile file)
+    {
+        if (new FileInfo(file.FullPath).Length > 64 * 1024) return null;
+        var source = new SourceText(file);
+        return (source, Encoding.UTF8.GetString(source.Bytes));
+    }
+
+    internal static Location CharacterLocation(SourceText source, string text, int start, int end) =>
+        source.Locate(Encoding.UTF8.GetByteCount(text.AsSpan(0, start)), Encoding.UTF8.GetByteCount(text.AsSpan(0, end)));
+
+    internal static bool ModuleName(string value) => value.Contains('.') && PropertyPath(value);
+
+    internal static bool PropertyPath(string value) => value.Split('.') is {} parts &&
         parts.All(p => p.Length > 0 && (char.IsAsciiLetter(p[0]) || p[0] == '_') &&
             p.All(c => char.IsAsciiLetterOrDigit(c) || c == '_'));
 
@@ -75,61 +88,4 @@ internal static class KotlinKtorConfiguration
             node is YamlMappingNode map && map.Children.TryGetValue(new YamlScalarNode(key), out var value) ? value : null;
     }
 
-    private static (string Name, int Start, int End)[] HoconModules(string text)
-    {
-        var tokens = HoconLexer.Token.Matches(text).Cast<Match>().Where(m => m.Value[0] != '#' && !m.Value.StartsWith("//", StringComparison.Ordinal)).ToArray();
-        if (tokens.Length >= 2 && tokens[0].Value == "{" && tokens[^1].Value == "}") tokens = tokens[1..^1];
-        var objects = new Stack<string>();
-        var result = new List<(string Name, int Start, int End)>();
-        bool seen = false;
-        for (int i = 0; i < tokens.Length; i++)
-        {
-            string tokenKey = tokens[i].Value;
-            string key = tokenKey[0] == '"' && tokenKey.Contains('.') ? tokenKey : tokenKey.Trim('"');
-            if (key == "}")
-            {
-                if (!objects.TryPop(out _)) return [];
-                continue;
-            }
-            if (i + 1 >= tokens.Length) continue;
-            int value = i + 1;
-            bool separator = tokens[value].Value is "=" or ":";
-            if (separator) value++;
-            if (value >= tokens.Length) return [];
-            string prefix = objects.TryPeek(out var owner) ? owner + "." : "";
-            if (tokens[value].Value == "{")
-            {
-                if (!ModuleName("scope." + key) || objects.Count >= 16) return [];
-                objects.Push(prefix + key);
-                i = value;
-            }
-            else if (tokens[value].Value == "[")
-            {
-                bool modules = prefix + key == "ktor.application.modules";
-                if (modules && (seen || !separator)) return [];
-                int depth = 1;
-                for (i = value + 1; i < tokens.Length && depth != 0; i++)
-                {
-                    var token = tokens[i];
-                    if (token.Value == "[") depth++;
-                    else if (token.Value == "]") depth--;
-                    else if (modules && token.Value != ",")
-                    {
-                        string name = token.Value.Trim('"');
-                        if (!ModuleName(name) || depth != 1 || result.Count >= 32) return [];
-                        result.Add((name, token.Index, token.Index + token.Length));
-                    }
-                }
-                if (depth != 0) return [];
-                seen |= modules;
-                i--;
-            }
-            else if (value != i + 1)
-            {
-                if (prefix + key == "ktor.application.modules") return [];
-                i = value;
-            }
-        }
-        return objects.Count == 0 ? [.. result] : [];
-    }
 }

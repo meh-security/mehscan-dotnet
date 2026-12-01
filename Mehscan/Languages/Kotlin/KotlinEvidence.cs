@@ -63,7 +63,7 @@ internal sealed partial class KotlinDocument
         if (inheritedMethods.Remove(node, out var lineage))
             foreach (var declaration in lineage)
                 facts.Add(new("kotlin_jvm_inherited_boundary", "query_structure", declaration, "Source-owned inherited SDK method",
-                    ["The receiver's final class inherits the SDK method through this declaration."]));
+                    ["The visible receiver type or all bound constructor choices inherit the SDK method through this declaration."]));
         string kind = rule.Kind;
         if (rule.Id == "kotlin-webclient-uri")
         {

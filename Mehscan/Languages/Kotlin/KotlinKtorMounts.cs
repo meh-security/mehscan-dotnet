@@ -9,7 +9,7 @@ internal sealed partial class KotlinDocument
 
     internal static void BindKtorModules(KotlinDocument[] documents, IEnumerable<SourceFile> files)
     {
-        var modules = KotlinKtorConfiguration.Read(files).ToArray();
+        var modules = KotlinKtorConfiguration.Read(files.ToArray()).ToArray();
         if (modules.Length == 0) return;
         var extensions = documents.SelectMany(d => d.KtorExtensions()).ToArray();
         var byName = extensions.ToLookup(d => (d.Project, d.Name));
@@ -17,8 +17,10 @@ internal sealed partial class KotlinDocument
         foreach (var module in modules)
         {
             if (roots[(module.Project, module.Name)].Take(2).ToArray() is not [var root]) continue;
-            Follow(root, [new("kotlin_ktor_module_configuration", "query_structure", module.Declaration, "Ktor deployment module declaration",
+            Follow(root, [new("kotlin_ktor_module_configuration", "query_structure", module.Declaration, module.Name,
                     ["This checked-in configuration names the exact JVM entry point. Confirm the running service selects this file and profile."]),
+                .. module.Dependencies.Select(dependency => new OperandFact("kotlin_ktor_configuration_dependency", "query_structure",
+                    dependency, "Local Ktor configuration include or substitution", [])),
                 new("kotlin_ktor_module_entrypoint", "query_structure", root.Document.Locate(root.Node), "Declared application extension", [])], 0);
         }
 

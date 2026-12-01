@@ -8,69 +8,10 @@
   cwe: [CWE-89]
   match: &extended_match_1
     any:
-      - pattern: "$DATABASE.raw($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.raw($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.fromRaw($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.fromRaw($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.whereRaw($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.whereRaw($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.orWhereRaw($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.orWhereRaw($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.andWhereRaw($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.andWhereRaw($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.havingRaw($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.havingRaw($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.orderByRaw($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.orderByRaw($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.groupByRaw($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.groupByRaw($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.joinRaw($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.joinRaw($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.batch($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.batch($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.run($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.run($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.get($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.get($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.all($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.all($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.each($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.each($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.exec($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.exec($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.prepare($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.prepare($QUERY, $$$ARGS)"
+      - calls:
+          receiver: $DATABASE
+          methods: [raw, fromRaw, whereRaw, orWhereRaw, andWhereRaw, havingRaw, orderByRaw, groupByRaw, joinRaw, batch, run, get, all, each, exec, prepare]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGS)']
         captures: { database: DATABASE, query: QUERY }
   tags: [database, extended-rules, sql, raw-query]
   ai: &extended_sql_guidance

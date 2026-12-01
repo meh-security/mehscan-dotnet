@@ -1,5 +1,5 @@
 using AstGrep;
-using YamlDotNet.RepresentationModel;
+using System.Text.Json;
 
 namespace Mehscan;
 
@@ -11,112 +11,95 @@ internal sealed record RuleGuidance(string Title, string Note, string[] Investig
 
 internal static class RuleCatalog
 {
-    private sealed record CatalogFile(string Name, Lazy<YamlMappingNode[]> Rules);
+    private static readonly Lazy<Dictionary<Language, Lazy<JsonElement>>> Shards = new(() =>
+        CatalogPack.Bundled.Members.EnumerateArray().Select(row => Text(row, "language")).Distinct(StringComparer.Ordinal)
+            .ToDictionary(name => Enum.Parse<Language>(name, true),
+                name => new Lazy<JsonElement>(() => CatalogPack.Bundled.Read($"rules/{name}.json"))));
 
-    // The compiler, coverage and review guides read the same bundled rules.
-    // Cache each file independently so a filtered scan can still skip catalogs.
-    private static readonly Lazy<CatalogFile[]> CatalogFiles = new(() => typeof(RuleCatalog).Assembly.GetManifestResourceNames()
-        .Where(name => name.StartsWith("rules/", StringComparison.Ordinal)).Order(StringComparer.Ordinal)
-        .Select(name => new CatalogFile(name, new(() => LoadRules(name)))).ToArray());
+    private static string Text(JsonElement row, string field) => row.GetProperty(field).GetString()!;
+    private static string[] Values(JsonElement row, string field) =>
+        row.TryGetProperty(field, out var list) && list.ValueKind != JsonValueKind.Null
+            ? list.EnumerateArray().Select(item => item.GetString()!).ToArray() : [];
 
-    private static string[] Values(YamlMappingNode rule, string name) =>
-        rule.Children.TryGetValue(name, out var list) ? ((YamlSequenceNode)list).Select(node => node.ToString()).ToArray() : [];
-
+    private static readonly Lazy<JsonElement> Guidance = new(() => CatalogPack.Bundled.Read("guidance.json"));
     internal static readonly Lazy<Dictionary<string, (Language Language, string[] Cwes, string[] Guidance)>> Metadata = new(() =>
-        ReadRules(null).ToDictionary(rule => rule["id"].ToString(), rule =>
-            (Enum.Parse<Language>(rule["language"].ToString(), true), Values(rule, "cwe"), rule.Children.TryGetValue("ai", out var ai) ? Values((YamlMappingNode)ai, "investigate") : []), StringComparer.Ordinal));
+        CatalogPack.Bundled.Members.EnumerateArray().ToDictionary(row => Text(row, "id"), row =>
+            (Enum.Parse<Language>(Text(row, "language"), true), Values(row, "cwe"),
+             Values(Guidance.Value.GetProperty(Text(row, "id")).GetProperty("ai"), "investigate")), StringComparer.Ordinal));
 
     internal static readonly Lazy<Dictionary<string, RuleGuidance>> ReviewGuides = new(() =>
-        ReadRules(null).ToDictionary(r => r["id"].ToString(), r =>
+        Guidance.Value.EnumerateObject().ToDictionary(property => property.Name, property =>
         {
-            var ai = (YamlMappingNode)r["ai"];
-            return new RuleGuidance(r["title"].ToString(), r["provenance"]["note"].ToString(), Values(ai, "investigate"), Values(ai, "verify"), Values(ai, "exclude"));
+            var guide = property.Value;
+            var ai = guide.GetProperty("ai");
+            return new RuleGuidance(Text(guide, "title"), Text(guide.GetProperty("provenance"), "note"),
+                Values(ai, "investigate"), Values(ai, "verify"), Values(ai, "exclude"));
         }, StringComparer.Ordinal));
 
-    // The relation catalog describes which source capabilities are eligible for each sink.
     internal sealed record Relation(string Sink, string[] Sources, string[] Inputs, string[] Cwes, string? Protection);
     internal static readonly Lazy<ILookup<string, Relation>> Relations = new(() =>
-    {
-        using var stream = typeof(RuleCatalog).Assembly.GetManifestResourceStream("security-paths.yml")!;
-        using var reader = new StreamReader(stream);
-        var yaml = new YamlStream();
-        yaml.Load(reader);
-        var relations = ((YamlSequenceNode)yaml.Documents.Single().RootNode).Cast<YamlMappingNode>().Select(row =>
+        CatalogPack.Bundled.Read("relations.json").EnumerateArray().Select(row =>
         {
-            var source = (YamlMappingNode)row["source"];
-            var sink = (YamlMappingNode)row["sink"];
-            var sources = source.Children.TryGetValue("capability", out var single) ? [single.ToString()] : Values(source, "capabilities");
-            string? protection = row.Children.TryGetValue("protection", out var guard) ? guard["capability"].ToString() : null;
-            return new Relation(sink["capability"].ToString(), sources, Values(sink, "input_roles"), Values(row, "cwe_candidates"), protection);
-        });
-        return relations.ToLookup(relation => relation.Sink, StringComparer.Ordinal);
-    });
+            var source = row.GetProperty("source");
+            var sink = row.GetProperty("sink");
+            var sources = source.TryGetProperty("capability", out var single) ? [single.GetString()!] : Values(source, "capabilities");
+            string? protection = row.TryGetProperty("protection", out var guard) ? Text(guard, "capability") : null;
+            return new Relation(Text(sink, "capability"), sources, Values(sink, "input_roles"), Values(row, "cwe_candidates"), protection);
+        }).ToLookup(relation => relation.Sink, StringComparer.Ordinal));
 
     internal static readonly Lazy<Dictionary<string, HashSet<string>>> RelationSources = new(() =>
         Relations.Value.ToDictionary(g => g.Key, g => g.SelectMany(r => r.Sources).ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal));
 
-    private static IEnumerable<YamlMappingNode> ReadRules(Func<string, bool>? acceptCatalog, ScanProfile? profile = null)
+    private static IEnumerable<JsonElement> ReadRules(Language language, ScanProfile? profile = null)
     {
-        foreach (var catalog in CatalogFiles.Value)
+        JsonElement rows;
+        using (profile?.Measure("catalog_loading"))
         {
-            if (acceptCatalog != null && !acceptCatalog(catalog.Name)) continue;
-            YamlMappingNode[] rules;
-            using (profile?.Measure("catalog_loading")) rules = catalog.Rules.Value;
-            foreach (var rule in rules) yield return rule;
+            if (!Shards.Value.TryGetValue(language, out var shard)) yield break;
+            rows = shard.Value;
         }
-    }
-
-    private static YamlMappingNode[] LoadRules(string name)
-    {
-        using var stream = typeof(RuleCatalog).Assembly.GetManifestResourceStream(name)!;
-        using var reader = new StreamReader(stream);
-        var yaml = new YamlStream();
-        yaml.Load(reader);
-        return ((YamlSequenceNode)yaml.Documents.Single().RootNode).Cast<YamlMappingNode>().ToArray();
+        foreach (var row in rows.EnumerateArray()) yield return row;
     }
 
     public static IEnumerable<RuleDefinition> Definitions(Language language, Func<string, bool> acceptRule) =>
-        ReadRules(null).Where(rule => Enum.Parse<Language>(rule["language"].ToString(), true) == language && acceptRule(rule["id"].ToString()))
-            .Select(rule => ReadDefinition(rule, includeSymbols: true));
+        ReadRules(language).Where(rule => acceptRule(Text(rule, "id"))).Select(rule => ReadDefinition(rule, includeSymbols: true));
 
-    private static RuleDefinition ReadDefinition(YamlMappingNode rule, bool includeSymbols) =>
-        new(rule["id"].ToString(), rule["kind"].ToString(), rule["capability"].ToString(),
-            rule.Children.TryGetValue("confidence", out var confidence) ? confidence.ToString() : "high",
-            int.Parse(rule["version"].ToString(), System.Globalization.CultureInfo.InvariantCulture),
-            Values(rule, "cwe"), Values(rule, "tags"), includeSymbols && rule.Children.TryGetValue("symbols", out var symbols)
-                ? ((YamlSequenceNode)symbols).Cast<YamlMappingNode>().Select(sym => new RuleSymbol(sym["canonical"].ToString(),
-                    sym.Children.TryGetValue("captures", out var operands) ? ((YamlMappingNode)operands).ToDictionary(p => p.Key.ToString(),
-                        p => int.Parse(p.Value.ToString(), System.Globalization.CultureInfo.InvariantCulture)) : [])).ToArray() : []);
+    private static RuleDefinition ReadDefinition(JsonElement rule, bool includeSymbols) =>
+        new(Text(rule, "id"), Text(rule, "kind"), Text(rule, "capability"),
+            rule.TryGetProperty("confidence", out var confidence) ? confidence.GetString()! : "high",
+            int.Parse(Text(rule, "version"), System.Globalization.CultureInfo.InvariantCulture),
+            Values(rule, "cwe"), Values(rule, "tags"), includeSymbols && rule.TryGetProperty("symbols", out var symbols)
+                ? symbols.EnumerateArray().Select(sym => new RuleSymbol(Text(sym, "canonical"),
+                    sym.TryGetProperty("captures", out var operands) ? operands.EnumerateObject().ToDictionary(p => p.Name,
+                        p => int.Parse(p.Value.GetString()!, System.Globalization.CultureInfo.InvariantCulture)) : [])).ToArray() : []);
 
-    public static Dictionary<Language, PatternSet<RulePattern>> Compile(HashSet<Language> requested, Func<string, bool>? acceptCatalog = null, Func<string, bool>? acceptRule = null, bool includeSymbols = false, ScanProfile? profile = null)
+    public static Dictionary<Language, PatternSet<RulePattern>> Compile(HashSet<Language> requested, Func<string, bool>? acceptRule = null, bool includeSymbols = false, ScanProfile? profile = null)
     {
         var rules = requested.ToDictionary(language => language, _ => new List<RulePattern>());
-        if (requested.Count == 0) return [];
-        foreach (var rule in ReadRules(acceptCatalog, profile))
+        foreach (var (language, compiled) in rules)
+        foreach (var rule in ReadRules(language, profile))
         {
-            var language = Enum.Parse<Language>(rule["language"].ToString(), true);
-            if (!rules.TryGetValue(language, out var compiled)) continue;
-            var match = (YamlMappingNode)rule["match"];
-            if (match.Children.ContainsKey("native_captures")) continue;
-            string id = rule["id"].ToString();
+            var match = rule.GetProperty("match");
+            if (match.TryGetProperty("native_captures", out _)) continue;
+            string id = Text(rule, "id");
             if (acceptRule != null && !acceptRule(id)) continue;
             var definition = ReadDefinition(rule, includeSymbols);
-            foreach (YamlMappingNode spec in (YamlSequenceNode)match["any"])
+            foreach (var spec in match.GetProperty("any").EnumerateArray())
             {
-                string? selector = spec.Children.TryGetValue("selector", out var kind) ? kind.ToString() : null;
-                var src = spec[selector == null ? "pattern" : "context"].ToString();
+                string? selector = spec.TryGetProperty("selector", out var kind) ? kind.GetString() : null;
+                var src = Text(spec, selector == null ? "pattern" : "context");
                 try
                 {
                     Pattern pattern;
                     using (profile?.Measure("pattern_compilation")) pattern = new(language, src, selector);
                     var captures = new Dictionary<string, string>(StringComparer.Ordinal);
-                    if (spec.Children.TryGetValue("captures", out var mapping))
-                        foreach (var (key, value) in (YamlMappingNode)mapping)
+                    if (spec.TryGetProperty("captures", out var mapping))
+                        foreach (var property in mapping.EnumerateObject())
                         {
-                            var variable = value.ToString();
+                            var variable = property.Value.GetString()!;
                             if (!pattern.Variables.ContainsKey(variable) && !pattern.Variables.ContainsKey("$$$" + variable))
                                 throw new ArgumentException($"Undefined capture {variable}");
-                            captures.Add(key.ToString(), variable);
+                            captures.Add(property.Name, variable);
                         }
                     compiled.Add(new(definition, pattern, captures));
                 }

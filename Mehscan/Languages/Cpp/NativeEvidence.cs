@@ -25,16 +25,22 @@ internal static class NativeEvidence
         "c-format-string-output", "cpp-format-string-output", LocalBufferCapacity.CapacityRule, LocalBufferCapacity.TerminationRule
     ];
 
-    private static bool Catalog(string name) => name is
-        "rules/cwe-120/native-buffer-write.yml" or "rules/cwe-134/format-string.yml" or "rules/cwe-20/native-external-input.yml" or
-        "rules/cwe-22/filesystem-access.yml" or "rules/cwe-22/path-canonicalization.yml" or "rules/cwe-78/process-execution.yml" or
-        "rules/cwe-78/process-argument-separation.yml" or "rules/cwe-89/database-query.yml" or "rules/cwe-918/outbound-request.yml" or
-        "rules/cwe-327/hash-algorithm.yml" or "rules/extended-boundaries.yml" or "rules/extended-database.yml";
+    private static bool SupportsRule(string id) => id is
+        "c-native-buffer-write" or "cpp-native-buffer-write" or "c-format-string-output" or
+        "cpp-format-string-output" or "c-native-external-input" or "cpp-native-external-input" or
+        "c-filesystem-read" or "c-filesystem-write" or "cpp-filesystem-read" or "cpp-filesystem-write" or
+        "c-path-canonicalization" or "cpp-path-canonicalization" or "c-openssl-hash-selection" or
+        "cpp-openssl-hash-selection" or "c-process-argument-separation" or "cpp-process-argument-separation" or
+        "c-process-execution" or "cpp-process-execution" or "c-sqlite-query" or "cpp-sqlite-query" or
+        "c-client-database-query" or "cpp-client-database-query" or "c-libcurl-outbound-request" or
+        "cpp-libcurl-outbound-request" or "c-libcurl-request-dispatch" or "cpp-libcurl-request-dispatch" or
+        "c-extended-ldap-query" or "cpp-extended-ldap-query" or "c-extended-nosql-native" or
+        "cpp-extended-nosql-native" or "cpp-extended-nosql-query";
 
     private static readonly Lazy<PatternSet<RulePattern>> C = new(() => Compile(Language.C));
     private static readonly Lazy<PatternSet<RulePattern>> Cpp = new(() => Compile(Language.Cpp));
 
-    private static PatternSet<RulePattern> Compile(Language language) => RuleCatalog.Compile([language], Catalog)[language];
+    private static PatternSet<RulePattern> Compile(Language language) => RuleCatalog.Compile([language], SupportsRule)[language];
 
     internal static LanguageEvidence Scan(SourceFile[] files, ScanContext context)
     {

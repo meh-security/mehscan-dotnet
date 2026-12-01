@@ -10,7 +10,7 @@ internal sealed partial class CsharpDocument
     public static readonly string[] FilesystemRuleIds = [FileRead, FileWrite, "csharp-filestream-read", "csharp-filestream-write",
         "csharp-file-copy-source", "csharp-file-copy-destination", "csharp-file-move-source", "csharp-file-move-destination"];
     private static readonly Lazy<PatternSet<RulePattern>> FilePatterns = new(() => RuleCatalog.Compile([Language.Csharp],
-        name => name.Replace('\\', '/') == "rules/cwe-22/filesystem-access.yml", id => id is FileRead or FileWrite, includeSymbols: true)[Language.Csharp]);
+        id => id is FileRead or FileWrite, includeSymbols: true)[Language.Csharp]);
     private static readonly Lazy<ILookup<string, (RuleDefinition Rule, RuleSymbol Symbol)>> FileMethods = new(() =>
         FilePatterns.Value.Items.Select(p => p.Definition).DistinctBy(d => d.Id).SelectMany(d => d.Symbols.Select(s => (d, s)))
             .ToLookup(pair => Terminal(pair.s.Canonical), pair => (pair.d, pair.s), StringComparer.Ordinal));

@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <ProjectReference Include="../../tools/CatalogPack/CatalogPack.csproj" />
     <ProjectReference Include="../../Mehscan/Mehscan.Core.csproj" />
   </ItemGroup>
 </Project>

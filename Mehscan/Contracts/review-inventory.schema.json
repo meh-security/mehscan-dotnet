@@ -213,6 +213,7 @@
         "schema_version": {"type": "string"},
         "portable_input_fingerprint": {"type": "boolean", "default": false, "x-omit-default": true},
         "rust_configuration_revision": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "rule_catalog_revision": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true},
         "cpp_effect_revision": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true},
         "source_fingerprint": {"type": "string"},
         "include_review_material": {"type": "boolean"},

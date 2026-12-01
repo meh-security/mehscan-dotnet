@@ -2,6 +2,9 @@
   <Project Path="AstGrep/AstGrep.csproj" />
   <Project Path="Mehscan/Mehscan.Core.csproj" />
   <Project Path="Mehscan.Cli/Mehscan.Cli.csproj" />
+  <Folder Name="/tools/">
+    <Project Path="tools/CatalogPack/CatalogPack.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/AstGrep.Tests/AstGrep.Tests.csproj" />
     <Project Path="tests/Mehscan.Tests/Mehscan.Tests.csproj" />

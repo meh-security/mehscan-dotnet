@@ -1,9 +1,12 @@
 {
+  "definitions": {
+    "path-containment": "Does the shown code canonicalize the source-derived path and enforce containment within an intended base directory before filesystem access?"
+  },
   "controls": {
     "DatabaseQuery": "Does the shown query bind every source-derived value as a database parameter rather than composing SQL text?",
-    "FilesystemRead": "Does the shown code canonicalize the source-derived path and enforce containment within an intended base directory before filesystem access?",
-    "FilesystemWrite": "Does the shown code canonicalize the source-derived path and enforce containment within an intended base directory before filesystem access?",
-    "ArchiveEntryPath": "Does the shown code canonicalize the source-derived path and enforce containment within an intended base directory before filesystem access?",
+    "FilesystemRead": {"ref": "path-containment"},
+    "FilesystemWrite": {"ref": "path-containment"},
+    "ArchiveEntryPath": {"ref": "path-containment"},
     "OutboundNetworkRequest": "What resource or credential boundary must this request enforce, and do its effective scheme, address, redirect and proxy/client controls prevent unintended reach or disclosure? A fixed host allowlist is not required for intended public-URL retrieval.",
     "ProcessExecution": "Who controls the executable, shell mode and child-program options? Separate arguments prevent shell parsing only when no shell/interpreter is invoked; check the target program's argument semantics.",
     "DynamicCodeExecution": "Does the shown code prevent source-derived text from being interpreted as executable code?",

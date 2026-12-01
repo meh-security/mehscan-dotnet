@@ -1,6 +1,7 @@
 """Run catalog pilot acceptance checks with Python 3.9+ (standard library)."""
 import argparse
 import json
+import zipfile
 import subprocess
 import tempfile
 from pathlib import Path
@@ -26,6 +27,33 @@ def contracts(baseline, candidate):
     print("PASS: checked-in response schema and triage contract")
 
 
+def expanded(baseline, pack):
+    # PyYAML is only used by this independent legacy oracle. The product build uses YamlDotNet.
+    import yaml
+    def rows(path):
+        return yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    rules = baseline / "rules"
+    original = [(path.relative_to(rules).as_posix(), row)
+                for path in sorted((rules / "code").rglob("*.yml"))
+                for row in rows(path)]
+    with zipfile.ZipFile(pack) as archive:
+        def read(name):
+            return json.loads(archive.read(name))
+        manifest = read("manifest.json")
+        guides = read("guidance.json")
+        expanded_rows = {row["id"]: {**row, **guides[row["id"]]}
+                         for name in archive.namelist() if name.startswith("rules/")
+                         for row in read(name)}
+        actual = [(item["source"], expanded_rows[item["id"]]) for item in manifest["rules"]]
+        if actual != original or len(actual) != len(expanded_rows):
+            raise ValueError("expanded catalog differs from original ordered YAML definitions")
+        if read("relations.json") != rows(rules / "relations/security-paths.yml"):
+            raise ValueError("expanded relationships differ from original YAML")
+        if read("questions.json") != json.loads((baseline / "Mehscan/Contracts/review-questions.json").read_bytes()):
+            raise ValueError("rendered questions differ from original contract")
+    print(f"PASS: {len(actual)} ordered rules, all relationship fields and rendered questions")
+
+
 def invoke(executable, args):
     run = subprocess.run([str(executable.resolve()), *map(str, args)],
                          check=True, stdout=subprocess.PIPE, timeout=120)
@@ -34,7 +62,8 @@ def invoke(executable, args):
 
 def parity(baseline, candidate):
     with tempfile.TemporaryDirectory(prefix="mehscan-catalog-") as temp:
-        root = Path(temp)
+        root = Path(temp, "source")
+        root.mkdir()
         (root / "Catalog.cs").write_text(
             "using System;\nusing System.Data.SqlClient;\n"
             "using Microsoft.AspNetCore.Mvc;\nclass Catalog : Controller {\n"
@@ -61,14 +90,49 @@ def parity(baseline, candidate):
                     json.dumps(new, sort_keys=True, indent=2))
             print(f"PASS: {args[0]} baseline/candidate equality")
 
+        inventory = Path(temp, "inventory")
+        invoke(baseline, ["investigate", "review-inventory", root, "--output", inventory])
+        args = ["investigate", "review-inventory-list", "--inventory", inventory, "--selection", "value"]
+        selected = invoke(baseline, args)["entries"]
+        if not selected:
+            raise ValueError("expected at least one Value review")
+        ids = ",".join(row["review_id"] for row in selected)
+        for binary, label in ((baseline, "before"), (candidate, "after")):
+            invoke(binary, ["investigate", "review-bundles", root, "--inventory", inventory,
+                            "--review-ids", ids, "--output", Path(temp, label)])
+        def wire_files(label):
+            directory = Path(temp, label)
+            files = list((directory / "requests").glob("*.json"))
+            if not files:
+                raise ValueError("no provider input requests produced")
+            files.append(directory / "input-binding.json")
+            return {p.relative_to(directory): p.read_bytes() for p in files}
+        if wire_files("before") != wire_files("after"):
+            raise ValueError("saved-inventory bundle requests or input bindings differ")
+        print("PASS: baseline inventory readback, selected request bytes and bindings")
+
+        cache_file = inventory / "scan-cache.json"
+        cache = json.loads(cache_file.read_bytes())
+        cache["rule_catalog_revision"] = "incompatible-catalog"
+        cache_file.write_text(json.dumps(cache), encoding="utf-8")
+        rejected = subprocess.run([str(candidate.resolve()), "investigate", "review-bundles",
+                                   str(root), "--inventory", str(inventory), "--review-ids", ids,
+                                   "--output", str(Path(temp, "stale"))],
+                                  capture_output=True, text=True, timeout=120)
+        if rejected.returncode == 0 or "Rule catalog changed" not in rejected.stderr:
+            raise ValueError("candidate must reject a stale catalog revision before preparing work")
+        print("PASS: incompatible catalog inventory rejected")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["contracts", "cli"])
+    parser.add_argument("mode", choices=["contracts", "pack", "cli"])
     parser.add_argument("baseline", type=Path, help="checkout for contracts, CLI executable for cli")
     parser.add_argument("candidate", type=Path, help="checkout for contracts, CLI executable for cli")
     args = parser.parse_args()
     if args.mode == "contracts":
         contracts(args.baseline, args.candidate)
+    elif args.mode == "pack":
+        expanded(args.baseline, args.candidate)
     else:
         parity(args.baseline, args.candidate)

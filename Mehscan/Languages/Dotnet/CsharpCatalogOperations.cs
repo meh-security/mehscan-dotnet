@@ -10,9 +10,6 @@ internal sealed partial class CsharpDocument
         "csharp-uploaded-file-content", "csharp-uploaded-file-path", "csharp-uploaded-filename-validation"];
 
     private static readonly Lazy<PatternSet<RulePattern>> OperationPatterns = new(() => RuleCatalog.Compile([Language.Csharp],
-        name => name.Replace('\\', '/') is "rules/cwe-94/dynamic-code.yml" or "rules/cwe-94/dynamic-code-restriction.yml" or
-            "rules/cwe-327/hash-algorithm.yml" or "rules/cwe-434/file-upload.yml" or "rules/cwe-434/uploaded-file-path.yml" or
-            "rules/cwe-434/uploaded-file-content.yml" or "rules/cwe-434/uploaded-filename-validation.yml",
         id => CatalogOperationIds.Contains(id), includeSymbols: true)[Language.Csharp]);
 
     private Dictionary<int, DotnetEvidence>? scriptRestrictions;

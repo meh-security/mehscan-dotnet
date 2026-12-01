@@ -37,6 +37,7 @@ internal static partial class ReviewBundles
         var catalog = SourceCatalog(root, files.Values, key, sourceKey, out var fingerprint);
         var cache = new JsonObject { ["identity_catalog"] = catalog, ["schema_version"] = "38", ["portable_input_fingerprint"] = true,
             ["source_fingerprint"] = fingerprint, ["include_review_material"] = material, ["scan"] = scan };
+        if (CatalogPack.Bundled.Revision != CatalogPack.LegacyRevision) cache["rule_catalog_revision"] = CatalogPack.Bundled.Revision;
         if (HasAnalyzedRust(scan["coverage"]!["languages"]!["rust"]))
             cache["rust_configuration_revision"] = RustSourceScanner.ReviewRevision;
         if (scan["coverage"]!["languages"]!["cpp"] != null)

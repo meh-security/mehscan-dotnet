@@ -132,6 +132,23 @@ public sealed class RustBoundaryReviewTests
         Assert.Equal("unrelated", Symbol(boundary));
     }
 
+    [Fact]
+    public void UnsafeThreadTransferReviewNamesItsConcreteImplementationType()
+    {
+        using var repo = new TestRepository();
+        using var output = new TestRepository();
+        repo.Write("src/lib.rs", """
+            pub struct Queue<T> { pub pending: T }
+            unsafe impl<T: Send> Send for Queue<T> {}
+            """);
+
+        string inventory = Path.Combine(output.Root, "inventory");
+        ReviewBundles.CreateInventory(repo.Root, inventory, false, null, null, null, out _);
+        var entries = ReviewBundles.InventoryList(inventory, new(Selection: "comprehensive"))["entries"]!.AsArray();
+        var implementation = Assert.Single(entries, e => (string?)e?["rule_id"] == "rust-thread-safety-implementation-review");
+        Assert.Equal("Queue<T>", (string?)implementation?["symbol"]);
+    }
+
     private static JsonObject[] ReviewEvidence(TestRepository repo) =>
         ScanReport.Read(repo.Repository, false, 2, null, includeReviewQuestions: true)["evidence"]!.AsArray().OfType<JsonObject>().ToArray();
 

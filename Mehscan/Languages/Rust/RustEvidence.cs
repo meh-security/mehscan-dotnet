@@ -36,6 +36,7 @@ internal sealed partial class RustDocument
 
     private string? Enclosing(int node)
     {
+        if (Kind(node) == "impl_item" && Field(node, "type") is >= 0 and var type) return Text(type);
         int function = Kind(node) == "function_item" ? node : Ancestor(node, "function_item");
         return function < 0 ? null : Named(function, "name");
     }

@@ -2,6 +2,8 @@
 
 Selected for a private port trial on 2026-12-01. Implemented on PR #3. See the port acceptance results below for exercised cases and host follow-up. Reference scanner: `5235ebbf307b77d528d6932d065fb3e33e8a3475`. Pin the actual candidate and executable digest for each run.
 
+The catalog-wide rollout is documented in the [authoring guide](rule-catalog.md) and the acceptance record at the end of this file. The original pilot scope and measurements follow.
+
 ## Outcome and scope
 
 A contributor adding a method with an existing SQL call shape edits one method list and its fixture. A contributor reusing an identical review question references one definition. An engineer can inspect the expanded matcher, capture roles, relationship and consuming pass for any pilot rule. Ship an offline, versioned pack in the CLI. Preserve existing review behavior across all languages while trialing shorthand on a single family.
@@ -135,3 +137,30 @@ python3 docs/catalog_adapter_checks.py "$REVIEWER_CHECKOUT" "$BASELINE_CLI" "$CA
 ```
 
 This closes the launcher-boundary portion of T08 for this native SQL fixture. Full installed-host scheduling, cross-client memory resolution and provider cache accounting remain separate gates. Live requests and billed tokens in this check were zero.
+
+## Catalog-wide authoring acceptance on 2026-12-01
+
+Private .NET port decision: adopt the compact source format across the existing catalog on PR #3. The implementation and AOT inspection fix are pinned at `f02e2ea2f5df95dfaf88b99abd9cbb59b6773696` after the pilot at `c3212fc6`. The scanner comparison still uses the pre-pack reference `5235ebbf`. To restore the single-family pilot, revert `f02e2ea2` followed by `b9eb0197`.
+
+| Measure | Pinned source | Catalog-wide source |
+| --- | ---: | ---: |
+| Rule YAML bytes across 50 files | 501,686 | 392,088 |
+| Relationship YAML bytes | 15,494 | 12,601 |
+| Expanded rules / relationships | 432 / 51 | 432 / 51 |
+| Structural alternatives / native rules | 2,219 / 17 | 2,219 / 17 |
+
+The authored YAML saves 112,491 bytes (21.8%). There are 329 base definitions and 103 language variants. Across those definitions, 53 call groups and 178 ordered pattern lists share repeated shapes or captures. Nineteen relationships use three named source sets. Fifty inherit the common strategy and one selects its own. Fourteen control entries reuse five exact question texts.
+
+The independent legacy-source comparison matched every field and rendered question. A separate compiler invocation reproduced the 95,485-byte pilot ZIP byte for byte (SHA-256 `bdf5099e19b84868c48ab502516a4c0fbee898a61121bbf3e466d4eff216bc70`). The expanded catalog revision is `90b811502729a3e85cc4ff0cc21eda91a016204e2e9fff2a1f01640fc10efa4c`.
+
+The Release solution build produced zero warnings and all 329 tests passed. Tests cover ordered contextual patterns, variant identity and overrides, named sources, explicit strategies, malformed inputs, catalog-only languages and explanation by ID. To compare the inspection command against the complete pre-pack catalog, run the following from the port checkout.
+
+```sh
+python3 docs/catalog_pilot_checks.py explain "$BASELINE_ROOT" "$CANDIDATE_CLI"
+```
+
+The Release and Linux x64 Native AOT inspection commands reproduced all 432 rules, source paths, language-pass availability, relationship memberships and 51 complete relationship rows. Both executable pairs matched the baseline scan, investigation, saved-inventory and selected-request checks. The offline launcher comparison on the pinned SQL fixture matched both initial and continuation prompts, with the same wire schema across all eight dispatches (SHA-256 `dcd8eb4e75407d9fcbb1c83cdc2e17205ceee0de5b604016199a01e1e7bde508`). All 127 pinned provider-adapter tests passed. Installed-host scheduling, cross-client memory resolution and live provider cache receipts remain outside these port results.
+
+The final Linux x64 AOT executable is 25,930,864 bytes (SHA-256 `a59f81437ca47c74a6130fe85387aede7ad165b81ce80fff38df15a96971dc89`). This is 217,776 bytes smaller than the pre-pack reference and 8,224 bytes larger than the single-family pilot.
+
+On the pilot Java and mixed Java/C#/TypeScript fixtures, fresh-process AOT evidence scans with two workers produced identical output bytes in every pair. After one warm-up pair, seven alternating pairs had baseline/rollout medians of 64.1/25.1 ms for Java and 77.1/41.0 ms for mixed. The earlier in-process measurements above describe the pilot build.

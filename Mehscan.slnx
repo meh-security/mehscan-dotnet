@@ -9,5 +9,6 @@
   <Folder Name="/tests/">
     <Project Path="tests/AstGrep.Tests/AstGrep.Tests.csproj" />
     <Project Path="tests/Mehscan.Tests/Mehscan.Tests.csproj" />
+    <Project Path="tests/Mehscan.Turso.Tests/Mehscan.Turso.Tests.csproj" />
   </Folder>
 </Solution>

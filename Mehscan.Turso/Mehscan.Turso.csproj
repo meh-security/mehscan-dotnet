@@ -5,6 +5,6 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
     <InternalsVisibleTo Include="Mehscan.Core" />
-    <InternalsVisibleTo Include="Mehscan.Tests" />
+    <InternalsVisibleTo Include="Mehscan.Turso.Tests" />
   </ItemGroup>
 </Project>

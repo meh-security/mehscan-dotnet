@@ -1,15 +1,15 @@
+using System.Buffers.Binary;
 using System.Text;
-using Mehscan.Testing;
-using Mehscan.Turso;
+using System.Text.Json.Nodes;
 
-namespace Mehscan.Core.Tests;
+namespace Mehscan.Turso.Tests;
 
 public sealed class TursoPageSnapshotTests
 {
     [Fact]
     public void IncrementalSnapshotUpdatesOnlySuppliedPagesAndAppendsNewPages()
     {
-        using var files = new TestRepository();
+        using var files = new TestDirectory();
         string path = Path.Combine(files.Root, "replica.db");
         using var reply = Response("r2", 3, replace: false, (1, 21), (2, 30));
 
@@ -21,7 +21,7 @@ public sealed class TursoPageSnapshotTests
     [Fact]
     public void IncrementalSnapshotTruncatesPagesBeyondTheServerSize()
     {
-        using var files = new TestRepository();
+        using var files = new TestDirectory();
         string path = Path.Combine(files.Root, "replica.db");
         using var reply = Response("r2", 1, replace: false, (0, 11));
 
@@ -33,7 +33,7 @@ public sealed class TursoPageSnapshotTests
     [Fact]
     public void ReplacementUsesCompleteServerImageEvenWhenRevisionIsUnchanged()
     {
-        using var files = new TestRepository();
+        using var files = new TestDirectory();
         string path = Path.Combine(files.Root, "replica.db");
         using var reply = Response("r1", 1, replace: true, (0, 11));
 
@@ -45,7 +45,7 @@ public sealed class TursoPageSnapshotTests
     [Fact]
     public void UnchangedRevisionSkipsReconstructingThePreviousImage()
     {
-        using var files = new TestRepository();
+        using var files = new TestDirectory();
         string path = Path.Combine(files.Root, "replica.db");
         using var reply = Response("r1", 1, replace: false);
 
@@ -59,7 +59,7 @@ public sealed class TursoPageSnapshotTests
     [InlineData(3, 2)]
     public void IncrementalSnapshotRejectsMissingPages(int size, int page)
     {
-        using var files = new TestRepository();
+        using var files = new TestDirectory();
         string path = Path.Combine(files.Root, "replica.db");
         using var reply = Response("r2", size, replace: false, page < 0 ? [] : [(page, 30)]);
 
@@ -68,14 +68,41 @@ public sealed class TursoPageSnapshotTests
         Assert.Contains("Incomplete Turso snapshot", error.Message);
     }
 
-    [Fact]
-    public void CheckpointPreservesLocalRowsAndCanReconstructTheSynchronizedImage()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void SnapshotRejectsDuplicateAndOutOfRangePageIndexes(int invalidIndex)
     {
-        using var files = new TestRepository();
+        using var files = new TestDirectory();
+        string path = Path.Combine(files.Root, "replica.db");
+        using var reply = Response("r2", 2, replace: false, (0, 10), (invalidIndex, 20));
+
+        var error = Assert.Throws<InvalidDataException>(() => TursoSession.ReadPageSnapshot(reply, path, null, null));
+        Assert.Equal("Invalid or duplicate Turso snapshot page", error.Message);
+    }
+
+    [Fact]
+    public void SnapshotRejectsATruncatedPageFrame()
+    {
+        using var files = new TestDirectory();
+        string path = Path.Combine(files.Root, "replica.db");
+        using var reply = Response("r1", 1, replace: false, (0, 11));
+        reply.SetLength(reply.Length - 1);
+
+        Assert.Throws<EndOfStreamException>(() => TursoSession.ReadPageSnapshot(reply, path, null, null));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CheckpointPreservesLocalRowsAndCanReconstructTheSynchronizedImage(bool synchronizedRowsInWal)
+    {
+        using var files = new TestDirectory();
         string replica = Path.Combine(files.Root, "replica.db");
         string checkpoint = Path.Combine(files.Root, "checkpoint.db");
         string restored = Path.Combine(files.Root, "restored.db");
         File.WriteAllBytes(replica, []);
+        var metadata = TursoReplica.CreatePageMetadata("http://localhost", "r1", "test-client", 0, null);
         using (var db = TursoReplica.Open(replica))
         using (var cmd = db.CreateCommand())
         {
@@ -87,20 +114,33 @@ public sealed class TursoPageSnapshotTests
                 PRAGMA wal_checkpoint(TRUNCATE);
                 """;
             cmd.ExecuteNonQuery();
+            if (synchronizedRowsInWal)
+            {
+                cmd.CommandText = "INSERT INTO messages VALUES ('synchronized')";
+                cmd.ExecuteNonQuery();
+                using var wal = File.OpenRead(replica + "-wal");
+                Span<byte> header = stackalloc byte[32];
+                wal.ReadExactly(header);
+                metadata["revert_since_wal_salt"] = new JsonArray(
+                    BinaryPrimitives.ReadUInt32BigEndian(header[16..]),
+                    BinaryPrimitives.ReadUInt32BigEndian(header[20..]));
+                metadata["revert_since_wal_watermark"] = (wal.Length - header.Length) / (24 + TursoReplica.PageSize);
+            }
             cmd.CommandText = "INSERT INTO messages VALUES ('local')";
             cmd.ExecuteNonQuery();
         }
 
-        var metadata = TursoReplica.CreatePageMetadata("http://localhost", "r1", "test-client", 0, null);
         Assert.True(TursoReplica.HasWalFrames(replica));
         TursoReplica.PrepareCheckpoint(replica, checkpoint, metadata);
         Assert.False(TursoReplica.HasWalFrames(checkpoint));
         Assert.True(File.Exists(checkpoint + "-wal-revert"));
 
         TursoReplica.RestorePageBaseline(checkpoint, restored, metadata);
-        Assert.Equal(["local", "upstream"], ReadMessages(checkpoint));
-        Assert.Equal(["upstream"], ReadMessages(restored));
-        Assert.Equal(["local", "upstream"], ReadMessages(replica));
+        string[] baselineRows = synchronizedRowsInWal ? ["synchronized", "upstream"] : ["upstream"];
+        string[] localRows = ["local", .. baselineRows];
+        Assert.Equal(localRows, ReadMessages(checkpoint));
+        Assert.Equal(baselineRows, ReadMessages(restored));
+        Assert.Equal(localRows, ReadMessages(replica));
 
         static string[] ReadMessages(string path)
         {

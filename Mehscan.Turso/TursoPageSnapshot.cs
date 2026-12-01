@@ -22,7 +22,7 @@ internal sealed partial class TursoSession
         using var req = new HttpRequestMessage(HttpMethod.Post, new Uri(endpoint, "pull-updates")) { Content = new ByteArrayContent(request) };
         req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/protobuf");
         if (!string.IsNullOrEmpty(token)) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        using var reply = Client.Send(req, HttpCompletionOption.ResponseHeadersRead, Cancellation);
+        using var reply = client.Send(req, HttpCompletionOption.ResponseHeadersRead, Cancellation);
         reply.EnsureSuccessStatusCode();
         using var input = new BufferedStream(reply.Content.ReadAsStream(Cancellation));
         using var counted = new CountingStream(input);

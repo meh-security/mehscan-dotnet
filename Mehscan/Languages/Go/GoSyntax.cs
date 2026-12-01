@@ -186,7 +186,7 @@ internal sealed partial class GoDocument(string path, string fullPath, SourceTex
         string? inferred = alias switch
         {
             "http" => "net/http", "url" => "net/url", "filepath" => "path/filepath",
-            "plugin" => "plugin", "json" => "encoding/json", "gob" => "encoding/gob",
+            "plugin" => "plugin", "json" => "encoding/json", "gob" => "encoding/gob", "strings" => "strings",
             "template" => "html/template", "html" => "html", "tls" => "crypto/tls",
             "hmac" => "crypto/hmac", "exec" => "os/exec", "gin" => "github.com/gin-gonic/gin",
             _ => null

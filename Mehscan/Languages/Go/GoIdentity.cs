@@ -2,6 +2,8 @@ namespace Mehscan;
 
 internal sealed partial class GoDocument
 {
+    private readonly Dictionary<int, List<(int Call, int Input)>> decodedMongoFilters = [];
+
     private IEnumerable<CallSummary> SummarizeIdentity()
     {
         foreach (var (name, function, _) in Callables())
@@ -38,11 +40,34 @@ internal sealed partial class GoDocument
         int target = Field(value, "operand");
         string? type = Type(target);
         int input = OriginValue(call.Arg(0));
-        if (!Family(type, GoApi.Mongo) || type?.EndsWith(".M", StringComparison.Ordinal) != true ||
-            !observations.ContainsKey(("go-net-http-request-body", input))) return;
-        Synthetic(call.Node, "go-request-object-mongodb-filter", "sensitive_operation", "database_query", Cwes("CWE-943"),
-            ["database", "mongodb", "request-object", "review-origin:decision-critical"],
-            Operands(("nosql_query", call.Arg(0)), ("target", target), ("dynamic_operand", call.Arg(0))));
+        if (!Family(type, GoApi.Mongo) || type?.EndsWith(".M", StringComparison.Ordinal) != true || Lookup(target) is not {} binding)
+            return;
+        if (!decodedMongoFilters.TryGetValue(binding.Name, out var decodes))
+            decodedMongoFilters.Add(binding.Name, decodes = []);
+        decodes.Add((call.Node, observations.ContainsKey(("go-net-http-request-body", input)) ? input : -1));
+    }
+
+    private void CollectMongoRequestFilter(int operation, int operand)
+    {
+        for (int depth = 0; depth <= FlowDepth && operand >= 0; depth++)
+        {
+            operand = Unwrap(operand);
+            if (Lookup(operand) is not {} binding || !Stable(binding, operand)) return;
+            if (decodedMongoFilters.TryGetValue(binding.Name, out var decodes))
+            {
+                for (int i = decodes.Count - 1; i >= 0; i--)
+                {
+                    var (decode, input) = decodes[i];
+                    if (decode >= operand || Function(decode) != Function(operand)) continue;
+                    if (input < 0 || !Contains(Scope(decode), operand)) return;
+                    Synthetic(operation, "go-request-object-mongodb-filter", "sensitive_operation", "database_query", Cwes("CWE-943"),
+                        ["database", "mongodb", "request-object", "review-origin:decision-critical"],
+                        Operands(("nosql_query", operand), ("dynamic_operand", operand), ("decode", decode), ("request_body", input)));
+                    return;
+                }
+            }
+            operand = Initializer(operand);
+        }
     }
 
     private void CollectPasswordDigest(int node, int operand, int helper)

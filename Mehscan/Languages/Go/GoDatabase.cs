@@ -25,6 +25,7 @@ internal sealed partial class GoDocument
         {
             Synthetic(call.Node, "go-mongodb-query", "sensitive_operation", "database_query", Cwes("CWE-943"),
                 ["database", "mongodb", "review-origin:decision-critical"], Operands(("filter", call.Arg(1)), ("dynamic_operand", call.Arg(1))));
+            CollectMongoRequestFilter(call.Node, call.Arg(1));
             return;
         }
         if (receiver == "database/sql.Stmt" && operation is "Query" or "QueryRow" or "Exec")

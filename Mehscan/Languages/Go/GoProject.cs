@@ -231,6 +231,10 @@ internal sealed partial class GoDocument
                 foreach (int index in ParameterInputs(filter, parameters, 0).Distinct())
                     yield return new(this, function, index, "go-ldap-filter-query-summary");
             }
+            if (observation.Item.RuleId == "go-mongodb-query" && observation.Operands.TryGetValue("filter", out int mongoFilter) &&
+                Kind(Unwrap(mongoFilter)) == "identifier")
+                foreach (int index in ParameterInputs(mongoFilter, parameters, 0).Distinct())
+                    yield return new(this, function, index, "go-request-object-mongodb-filter");
             if (observation.Item.RuleId is "go-database-query" or "go-extended-sqlx-query" or "go-extended-pgx-query" or "go-xorm-query" or "go-gorm-query" &&
                 !observation.Item.Tags.Contains("query-role:structured-filter"))
             {
@@ -309,6 +313,9 @@ internal sealed partial class GoDocument
                         break;
                     case "go-md5-password-hash":
                         CollectPasswordDigest(node, argument, call.Function);
+                        break;
+                    case "go-request-object-mongodb-filter":
+                        CollectMongoRequestFilter(node, argument);
                         break;
                 }
             }

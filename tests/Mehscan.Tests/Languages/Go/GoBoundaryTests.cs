@@ -115,4 +115,72 @@ public sealed class GoBoundaryTests
         Assert.Equal("r.FormValue(\"title\")", bound.Captures!["bound_input"].Text);
         Assert.Contains(scan.SecurityPaths!, path => path.SinkEvidenceId == query.Id);
     }
+
+    [Fact]
+    public void DecodedRequestMapMustReachTheMongoFilterOfTheResolvedHelper()
+    {
+        using var source = new TestRepository();
+        source.Write("go.mod", "module example.test/catalogue\n");
+        source.Write("store/lookup.go", """
+            package store
+            import ("context"; "go.mongodb.org/mongo-driver/bson"; "go.mongodb.org/mongo-driver/mongo")
+            func Lookup(collection *mongo.Collection, filter bson.M) {
+                collection.FindOne(context.Background(), filter)
+            }
+            """);
+        source.Write("routes.go", """
+            package catalogue
+            import (
+                "encoding/json"
+                "io"
+                "net/http"
+                "example.test/catalogue/store"
+                "go.mongodb.org/mongo-driver/bson"
+                "go.mongodb.org/mongo-driver/mongo"
+            )
+            func route(r *http.Request, collection *mongo.Collection) {
+                body, _ := io.ReadAll(r.Body)
+                var filter bson.M
+                _ = json.Unmarshal(body, &filter)
+                alias := filter
+                store.Lookup(collection, alias)
+                _ = json.Unmarshal([]byte("{}"), &filter)
+                store.Lookup(collection, filter)
+                filter = bson.M{"archived": false}
+                store.Lookup(collection, filter)
+                store.Lookup(collection, bson.M{"archived": false})
+            }
+            """);
+
+        var scan = source.Evidence();
+        var operation = Assert.Single(scan.Evidence.OfType<GoEvidence>(), e => e.RuleId == "go-request-object-mongodb-filter");
+        Assert.Equal("routes.go", operation.Location.Path);
+        Assert.Equal("filter", operation.Captures!["nosql_query"].Text);
+        Assert.Equal("json.Unmarshal(body, &filter)", operation.Captures["decode"].Text);
+        Assert.Equal("io.ReadAll(r.Body)", operation.Captures["request_body"].Text);
+    }
+
+    [Fact]
+    public void StandardReaderConnectsRequestToDecoderInExcerpts()
+    {
+        using var source = new TestRepository();
+        source.Write("decode.go", """
+            package books
+            func decode(r *http.Request) error {
+                var destination any
+                payload := r.FormValue("payload")
+                return gob.NewDecoder(strings.NewReader(payload)).Decode(&destination)
+            }
+            func localReader(r *http.Request, strings struct{ NewReader func(string) any }) error {
+                var destination any
+                return gob.NewDecoder(strings.NewReader(r.FormValue("payload"))).Decode(&destination)
+            }
+            """);
+
+        var scan = source.Evidence();
+        var path = Assert.Single(scan.SecurityPaths!);
+        Assert.Equal("deserialization", path.Capability);
+        Assert.Equal("propagated", path.State);
+        Assert.Equal(5, path.Steps[^1].Location.Start.Line);
+    }
 }

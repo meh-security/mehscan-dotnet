@@ -21,7 +21,11 @@ internal static partial class ReviewBundles
         Require(Str(meta["remote_pull_protocol"]) == "pages" && meta["partial_bootstrap_server_revision"] == null, "Expected a full Turso page replica");
         string wal = replica + "-wal";
         if (File.Exists(wal) && new FileInfo(wal).Length > 32)
-            ReplaceReplicaFiles(root, replica, remote, key, fresh => BuildCheckpoint(replica, fresh, meta));
+            ReplaceReplicaFiles(root, replica, remote, key, fresh =>
+            {
+                BuildCheckpoint(replica, fresh, meta);
+                return true;
+            });
         return new() { ["status"] = "checkpointed" };
     }
 
@@ -32,31 +36,50 @@ internal static partial class ReviewBundles
         File.Copy(wal, fresh + "-wal");
         long frames = ApplyWal(fresh);
         string baseline = Path.Combine(Path.GetDirectoryName(fresh)!, "baseline");
+        var (salt1, salt2) = RestorePageBaseline(replica, baseline, meta, frames);
+        WriteRevertWal(baseline, fresh, fresh + "-wal-revert");
+        File.WriteAllBytes(fresh + "-wal", []);
+        if (File.Exists(replica + "-changes")) File.Copy(replica + "-changes", fresh + "-changes");
+        meta["revert_since_wal_salt"] = new JsonArray((long)salt1, (long)salt2);
+        meta["revert_since_wal_watermark"] = frames;
+        SaveProjectFile(fresh + "-info", JsonSerializer.SerializeToUtf8Bytes(meta, OutputContext.Default.JsonObject), false);
+    }
+
+    // Reconstruct the page image at the last server revision from the main file,
+    // the synchronized prefix of its WAL, and the revert WAL left by a checkpoint.
+    private static (uint Salt1, uint Salt2) RestorePageBaseline(string replica, string baseline, JsonObject meta, long frames = long.MaxValue)
+    {
         File.Copy(replica, baseline);
-        byte[] header = new byte[32];
-        using var input = File.OpenRead(wal);
-        input.ReadExactly(header);
-        uint salt1 = BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(16)), salt2 = BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(20));
-        var salts = meta["revert_since_wal_salt"] as JsonArray;
-        long watermark = salts == null || salts.Count == 2 && (uint)salts[0]! == salt1 && (uint)salts[1]! == salt2 ?
-            (long)meta["revert_since_wal_watermark"]! : 0;
-        Require(watermark >= 0 && watermark <= frames, "Invalid replica checkpoint watermark");
-        if (watermark > 0)
+        uint salt1 = 0, salt2 = 0;
+        string wal = replica + "-wal";
+        if (File.Exists(wal) && new FileInfo(wal).Length >= 32)
         {
-            input.Position = 0;
-            using (var prefix = File.Create(baseline + "-wal"))
+            Span<byte> header = stackalloc byte[32];
+            using var input = File.OpenRead(wal);
+            input.ReadExactly(header);
+            salt1 = BinaryPrimitives.ReadUInt32BigEndian(header[16..]);
+            salt2 = BinaryPrimitives.ReadUInt32BigEndian(header[20..]);
+            var salts = meta["revert_since_wal_salt"] as JsonArray;
+            long watermark = salts == null || salts.Count == 2 && (uint)salts[0]! == salt1 && (uint)salts[1]! == salt2 ?
+                (long)meta["revert_since_wal_watermark"]! : 0;
+            Require(watermark >= 0 && watermark <= Math.Min(frames, (input.Length - 32) / 4120), "Invalid replica checkpoint watermark");
+            if (watermark > 0)
             {
-                long remaining = checked(32 + watermark * 4120);
-                byte[] buffer = new byte[64 * 1024];
-                while (remaining != 0)
+                input.Position = 0;
+                using (var prefix = File.Create(baseline + "-wal"))
                 {
-                    int n = (int)Math.Min(buffer.Length, remaining);
-                    input.ReadExactly(buffer.AsSpan(0, n));
-                    prefix.Write(buffer, 0, n);
-                    remaining -= n;
+                    long remaining = checked(32 + watermark * 4120);
+                    byte[] buffer = new byte[64 * 1024];
+                    while (remaining != 0)
+                    {
+                        int n = (int)Math.Min(buffer.Length, remaining);
+                        input.ReadExactly(buffer.AsSpan(0, n));
+                        prefix.Write(buffer, 0, n);
+                        remaining -= n;
+                    }
                 }
+                Require(ApplyWal(baseline) == watermark, "Incomplete synchronized WAL prefix");
             }
-            Require(ApplyWal(baseline) == watermark, "Incomplete synchronized WAL prefix");
         }
         string revert = replica + "-wal-revert";
         if (File.Exists(revert) && new FileInfo(revert).Length > 32)
@@ -64,12 +87,9 @@ internal static partial class ReviewBundles
             File.Copy(revert, baseline + "-wal", true);
             Require(ApplyWal(baseline) > 0, "Invalid replica revert WAL");
         }
-        WriteRevertWal(baseline, fresh, fresh + "-wal-revert");
-        File.WriteAllBytes(fresh + "-wal", []);
-        if (File.Exists(replica + "-changes")) File.Copy(replica + "-changes", fresh + "-changes");
-        meta["revert_since_wal_salt"] = new JsonArray((long)salt1, (long)salt2);
-        meta["revert_since_wal_watermark"] = frames;
-        SaveProjectFile(fresh + "-info", JsonSerializer.SerializeToUtf8Bytes(meta, OutputContext.Default.JsonObject), false);
+        File.Delete(baseline + "-wal");
+        File.Delete(baseline + "-shm");
+        return (salt1, salt2);
     }
 
     // Work on copies. SQLite validates frame checksums and determines the actual committed

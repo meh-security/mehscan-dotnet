@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -40,18 +41,36 @@ internal static partial class ReviewBundles
         using var session = new TursoSession(remote);
         var (created, upgraded) = initialize ? InitializeUpstream(session, key) : (false, false);
         string? previous = Str(prior?["synced_revision"]?["type"]) == "v1" ? Str(prior?["synced_revision"]?["revision"]) : null;
-        bool changed = exists && (previous == null || session.DownloadSnapshot(null, previous) != previous);
-        if (!exists || changed)
+        bool installed = ReplaceReplicaFiles(root, replica, remote, key, fresh =>
         {
-            ReplaceReplicaFiles(root, replica, remote, key, fresh =>
+            JsonObject? Build(string? from)
             {
-                string revision = session.DownloadSnapshot(fresh);
+                string? revision = session.DownloadSnapshot(fresh, from, path => RestorePageBaseline(replica, path, prior!));
+                if (revision == null) return null;
                 var meta = PreparePageSnapshot(root, replica, fresh, remote, key, revision, prior, out bool ready);
                 Require(!initialize || ready, "Upstream did not confirm the publication schema");
-                SaveProjectFile(fresh + "-info", JsonSerializer.SerializeToUtf8Bytes(meta, OutputContext.Default.JsonObject), false);
-            });
-        }
-        else
+                return meta;
+            }
+
+            JsonObject? metadata;
+            try { metadata = Build(previous); }
+            catch (Exception error) when (previous != null &&
+                (error is InvalidDataException or EndOfStreamException or SqliteException or HttpRequestException
+                {
+                    StatusCode: HttpStatusCode.BadRequest or HttpStatusCode.Conflict or HttpStatusCode.Gone or HttpStatusCode.InternalServerError
+                }))
+            {
+                // A peer may have lost its previous page history, or the local baseline may be unreadable.
+                // Retry from a full page image while keeping the bound replica intact.
+                foreach (string suffix in ReplicaSidecars) File.Delete(fresh + suffix);
+                metadata = Build(null);
+            }
+            if (metadata == null) return false;
+            SaveProjectFile(fresh + "-info", JsonSerializer.SerializeToUtf8Bytes(metadata, OutputContext.Default.JsonObject), false);
+            return true;
+        });
+        bool changed = exists && installed;
+        if (!installed)
         {
             prior!["last_pull_unix_time"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             SaveProjectFile(replica + "-info", JsonSerializer.SerializeToUtf8Bytes(prior, OutputContext.Default.JsonObject), true);
@@ -71,7 +90,7 @@ internal static partial class ReviewBundles
         });
     }
 
-    private static void ReplaceReplicaFiles(string root, string replica, string remote, string key, Action<string> build)
+    private static bool ReplaceReplicaFiles(string root, string replica, string remote, string key, Func<string, bool> build)
     {
         string nonce = Guid.NewGuid().ToString("N");
         string dir = RefreshDirectory(replica, nonce);
@@ -80,7 +99,7 @@ internal static partial class ReviewBundles
         try
         {
             string fresh = Path.Combine(dir, "replica");
-            build(fresh);
+            if (!build(fresh)) return false;
             var manifest = new JsonObject();
             foreach (string suffix in ReplicaSidecars)
             {
@@ -101,6 +120,7 @@ internal static partial class ReviewBundles
             installing = true;
             RecoverReplicaRefresh(root, replica, expected, marker);
             installing = false;
+            return true;
         }
         finally { if (!installing && Directory.Exists(dir)) Directory.Delete(dir, true); }
     }

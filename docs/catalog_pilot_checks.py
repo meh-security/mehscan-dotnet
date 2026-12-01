@@ -1,4 +1,4 @@
-"""Run catalog pilot acceptance checks with Python 3.9+. Pack mode also needs PyYAML."""
+"""Run catalog pilot acceptance checks with Python 3.9+. Pack and explain modes also need PyYAML."""
 import argparse
 import json
 import zipfile
@@ -58,6 +58,39 @@ def invoke(executable, args):
     run = subprocess.run([str(executable.resolve()), *map(str, args)],
                          check=True, stdout=subprocess.PIPE, timeout=120)
     return json.loads(run.stdout)
+
+
+def explanations(baseline, executable):
+    import yaml
+    def load(path):
+        return yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+
+    relation_path = Path("rules/relations/security-paths.yml")
+    relations = load(baseline / relation_path)
+    links = {}
+    for row in relations:
+        result = invoke(executable, ["catalog", "explain", row["id"]])
+        if result != {"source": relation_path.as_posix(), "relation": row}:
+            raise ValueError(f"expanded relationship differs for {row['id']}")
+        for role in ("source", "sink", "protection"):
+            if role not in row:
+                continue
+            spec = row[role]
+            for capability in spec.get("capabilities", [spec.get("capability")]):
+                links.setdefault(capability, []).append({"id": row["id"], "role": role})
+
+    count = 0
+    for path in sorted((baseline / "rules/code").rglob("*.yml")):
+        for row in load(path):
+            result = invoke(executable, ["catalog", "explain", row["id"]])
+            if (result["source"] != path.relative_to(baseline).as_posix() or
+                    {**result["rule"], **result["guidance"]} != row or
+                    result["relations_by_capability"] != links.get(row["capability"], [])):
+                raise ValueError(f"expanded rule or relationship membership differs for {row['id']}")
+            if (result["registered_language_pass"] is None) != (row["language"] in {"kotlin", "php"}):
+                raise ValueError(f"unexpected language pass for {row['id']}")
+            count += 1
+    print(f"PASS: catalog explain reproduced {count} rules and {len(relations)} relationships")
 
 
 def parity(baseline, candidate):
@@ -149,7 +182,7 @@ class Boundaries {
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["contracts", "pack", "cli"])
+    parser.add_argument("mode", choices=["contracts", "pack", "cli", "explain"])
     parser.add_argument("baseline", type=Path, help="baseline checkout or CLI executable")
     parser.add_argument("candidate", type=Path, help="candidate checkout, pack ZIP, or CLI executable")
     args = parser.parse_args()
@@ -157,5 +190,7 @@ if __name__ == "__main__":
         contracts(args.baseline, args.candidate)
     elif args.mode == "pack":
         expanded(args.baseline, args.candidate)
+    elif args.mode == "explain":
+        explanations(args.baseline, args.candidate)
     else:
         parity(args.baseline, args.candidate)

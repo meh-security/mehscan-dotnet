@@ -64,6 +64,113 @@ public sealed class CatalogPackTests
         Assert.Equal("Which boundary?", controls.GetProperty("Write").GetString());
     }
 
+    private const string Relations = """
+        source_sets: { request: [http, rpc] }
+        default_strategy: bounded
+        relations:
+        - id: query-path
+          source: { set: request }
+          sink: { capability: database_query, input_roles: [query] }
+        - id: file-path
+          source: { capability: upload }
+          sink: { capability: write, input_roles: [path] }
+          strategy: stored
+        """;
+
+    [Fact]
+    public void VariantSharesOrderedContextPatternsButKeepsItsOwnIdentityAndGuide()
+    {
+        using var repo = Fixture();
+        var rule = Rule[..Rule.IndexOf("      - calls:", StringComparison.Ordinal)] + """
+                  - patterns: ['$DB.raw($Q)', '$DB.query($Q)']
+                    context: 'wrap({pattern})'
+                    selector: call_expression
+                    captures: { query: Q }
+              variants:
+                - id: typed-sql
+                  language: typescript
+                  title: Typed query
+                  tags: [typed]
+            """;
+        repo.Write("code/sql.yml", rule);
+        Build(repo, "test.zip");
+        using var zip = ZipFile.OpenRead(Path.Combine(repo.Root, "test.zip"));
+        using var js = Read(zip, "rules/javascript.json");
+        using var ts = Read(zip, "rules/typescript.json");
+        using var guidance = Read(zip, "guidance.json");
+        var original = js.RootElement[0];
+        var variant = ts.RootElement[0];
+        Assert.False(original.TryGetProperty("tags", out _));
+        Assert.Equal("typed", variant.GetProperty("tags")[0].GetString());
+        Assert.Equal("typed-sql", variant.GetProperty("id").GetString());
+        Assert.Equal("Query", guidance.RootElement.GetProperty("sample-sql").GetProperty("title").GetString());
+        Assert.Equal("Typed query", guidance.RootElement.GetProperty("typed-sql").GetProperty("title").GetString());
+        Assert.Equal(original.GetProperty("match").GetRawText(), variant.GetProperty("match").GetRawText());
+        var rows = variant.GetProperty("match").GetProperty("any").EnumerateArray().ToArray();
+        Assert.Equal(["wrap($DB.raw($Q))", "wrap($DB.query($Q))"], rows.Select(r => r.GetProperty("context").GetString()));
+        Assert.All(rows, row => Assert.Equal("call_expression", row.GetProperty("selector").GetString()));
+    }
+
+    [Fact]
+    public void NamedSourcesAndDefaultStrategyExpandWithoutChangingOverrides()
+    {
+        using var repo = Fixture();
+        repo.Write("relations/security-paths.yml", Relations);
+        Build(repo, "test.zip");
+        using var zip = ZipFile.OpenRead(Path.Combine(repo.Root, "test.zip"));
+        using var relations = Read(zip, "relations.json");
+        var first = relations.RootElement[0];
+        Assert.Equal(["http", "rpc"], first.GetProperty("source").GetProperty("capabilities").EnumerateArray().Select(v => v.GetString()));
+        Assert.Equal("bounded", first.GetProperty("strategy").GetString());
+        var second = relations.RootElement[1];
+        Assert.Equal("upload", second.GetProperty("source").GetProperty("capability").GetString());
+        Assert.Equal("stored", second.GetProperty("strategy").GetString());
+    }
+
+    [Theory]
+    [InlineData("set: request", "set: unknown", "unknown source set")]
+    [InlineData("set: request", "set: request, capability: http", "expected one source")]
+    [InlineData("default_strategy: bounded", "", "missing strategy")]
+    public void InvalidRelationshipIdentifiesSourceAndRelationship(string oldValue, string newValue, string error)
+    {
+        using var repo = Fixture();
+        repo.Write("relations/security-paths.yml", Relations.Replace(oldValue, newValue));
+        var failure = Assert.Throws<InvalidDataException>(() => Build(repo, "test.zip"));
+        Assert.Contains("security-paths.yml: query-path", failure.Message);
+        Assert.Contains(error, failure.Message);
+    }
+
+    [Theory]
+    [InlineData("  variants: []", "nonempty variants")]
+    [InlineData("  variants: [{id: other, language: javascript}]", "duplicate variant language")]
+    [InlineData("  variants: [{id: other, language: typescript, capability: other}]", "unsupported variant field")]
+    [InlineData("      - patterns: []", "nonempty list")]
+    [InlineData("      - {patterns: [a], selector: call, context: wrap}", "exactly one {pattern}")]
+    [InlineData("      - {patterns: [a], selector: call, context: '{pattern}{pattern}'}", "exactly one {pattern}")]
+    public void InvalidAuthoringFormsIdentifySourceAndRule(string addition, string error)
+    {
+        using var repo = Fixture();
+        repo.Write("code/sql.yml", Rule + "\n" + addition);
+        var failure = Assert.Throws<InvalidDataException>(() => Build(repo, "test.zip"));
+        Assert.Contains("code/sql.yml: sample-sql", failure.Message);
+        Assert.Contains(error, failure.Message);
+    }
+
+    [Fact]
+    public void ExplainResolvesAnExpandedRuleAndItsRoleSpecificRelationships()
+    {
+        var info = RuleCatalog.Explain("javascript-extended-sql-query");
+        Assert.Equal("JavaScriptAnalysis", (string?)info["registered_language_pass"]);
+        Assert.True(info["rule"]!["match"]!["any"]!.AsArray().Count > 1);
+        Assert.NotNull(info["guidance"]!["provenance"]);
+        Assert.Contains(info["relations_by_capability"]!.AsArray(), r =>
+            (string?)r!["id"] == "cwe-89-remote-request-to-database-query" && (string?)r["role"] == "sink");
+        var relation = RuleCatalog.Explain("cwe-89-remote-request-to-database-query")["relation"];
+        Assert.Equal("query", (string?)relation!["protection"]!["relation_role"]);
+        Assert.Null(RuleCatalog.Explain("php-http-request-data")["registered_language_pass"]);
+        Assert.Throws<ArgumentException>(() => RuleCatalog.Explain("missing-rule-or-relationship"));
+    }
+
     [Fact]
     public void SourceMoveChangesProvenanceAndPreservesRevisionAndOrder()
     {

@@ -8,9 +8,10 @@
   cwe: [CWE-94]
   match:
     any:
-      - pattern: CSharpScript.EvaluateAsync($CODE, ScriptOptions.Default.WithReferences(typeof($TYPE).Assembly))
-        captures: { code: CODE, allowlist: TYPE }
-      - pattern: CSharpScript.RunAsync($CODE, ScriptOptions.Default.WithReferences(typeof($TYPE).Assembly))
+      - calls:
+          receiver: CSharpScript
+          methods: [EvaluateAsync, RunAsync]
+          arguments: ['($CODE, ScriptOptions.Default.WithReferences(typeof($TYPE).Assembly))']
         captures: { code: CODE, allowlist: TYPE }
   tags: [code, dynamic-execution, references, restriction, dotnet]
   ai: &restriction_guidance
@@ -35,9 +36,9 @@
   cwe: [CWE-94]
   match:
     any:
-      - pattern: new ScriptEngineManager().getEngineByName("javascript").eval($CODE)
-        captures: { code: CODE }
-      - pattern: new ScriptEngineManager().getEngineByName("JavaScript").eval($CODE)
+      - patterns:
+          - 'new ScriptEngineManager().getEngineByName("javascript").eval($CODE)'
+          - 'new ScriptEngineManager().getEngineByName("JavaScript").eval($CODE)'
         captures: { code: CODE }
   tags: [code, dynamic-execution, language-selection, restriction, java]
   ai: *restriction_guidance
@@ -55,43 +56,26 @@
   capability: dynamic_code_restriction
   confidence: medium
   cwe: [CWE-94]
-  match: &javascript_restriction_match
+  match:
     any:
       - pattern: vm.runInNewContext($CODE, Object.create(null))
         captures: { code: CODE }
   tags: [code, dynamic-execution, context, restriction, javascript]
   ai: *restriction_guidance
-  provenance: &javascript_restriction_provenance
+  provenance:
     note: A null-prototype Node VM context mapped to contextual execution-restriction evidence.
     references:
       - https://cwe.mitre.org/data/definitions/94.html
       - https://nodejs.org/api/vm.html
-
-- id: typescript-dynamic-code-restriction
-  version: 1
-  title: TypeScript empty VM context
-  language: typescript
-  kind: validation
-  capability: dynamic_code_restriction
-  confidence: medium
-  cwe: [CWE-94]
-  match: *javascript_restriction_match
-  tags: [code, dynamic-execution, context, restriction, typescript]
-  ai: *restriction_guidance
-  provenance: *javascript_restriction_provenance
-
-- id: tsx-dynamic-code-restriction
-  version: 1
-  title: TSX empty VM context
-  language: tsx
-  kind: validation
-  capability: dynamic_code_restriction
-  confidence: medium
-  cwe: [CWE-94]
-  match: *javascript_restriction_match
-  tags: [code, dynamic-execution, context, restriction, tsx]
-  ai: *restriction_guidance
-  provenance: *javascript_restriction_provenance
+  variants:
+    - id: typescript-dynamic-code-restriction
+      language: typescript
+      title: TypeScript empty VM context
+      tags: [code, dynamic-execution, context, restriction, typescript]
+    - id: tsx-dynamic-code-restriction
+      language: tsx
+      title: TSX empty VM context
+      tags: [code, dynamic-execution, context, restriction, tsx]
 
 - id: python-dynamic-code-restriction
   version: 1

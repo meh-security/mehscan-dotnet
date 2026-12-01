@@ -1,5 +1,6 @@
 using AstGrep;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Mehscan;
 
@@ -35,6 +36,45 @@ internal static class RuleCatalog
             return new RuleGuidance(Text(guide, "title"), Text(guide.GetProperty("provenance"), "note"),
                 Values(ai, "investigate"), Values(ai, "verify"), Values(ai, "exclude"));
         }, StringComparer.Ordinal));
+
+    internal static JsonObject Explain(string id)
+    {
+        var pack = CatalogPack.Bundled;
+        var relations = pack.Read("relations.json");
+        foreach (var relation in relations.EnumerateArray())
+            if (Text(relation, "id") == id)
+                return new JsonObject
+                {
+                    ["source"] = "rules/relations/security-paths.yml",
+                    ["relation"] = JsonNode.Parse(relation.GetRawText())
+                };
+
+        foreach (var member in pack.Members.EnumerateArray())
+        {
+            if (Text(member, "id") != id) continue;
+            var language = Enum.Parse<Language>(Text(member, "language"), true);
+            var rule = ReadRules(language).Single(row => Text(row, "id") == id);
+            var capability = Text(rule, "capability");
+            var links = new JsonArray();
+            foreach (var relation in relations.EnumerateArray())
+            foreach (string role in new[] { "source", "sink", "protection" })
+            {
+                if (!relation.TryGetProperty(role, out var spec)) continue;
+                if ((spec.TryGetProperty("capability", out var one) && one.GetString() == capability) ||
+                    Values(spec, "capabilities").Contains(capability, StringComparer.Ordinal))
+                    links.Add(new JsonObject { ["id"] = Text(relation, "id"), ["role"] = role });
+            }
+            return new JsonObject
+            {
+                ["source"] = "rules/" + Text(member, "source"),
+                ["registered_language_pass"] = LanguageScan.RegisteredPass(language),
+                ["rule"] = JsonNode.Parse(rule.GetRawText()),
+                ["guidance"] = JsonNode.Parse(Guidance.Value.GetProperty(id).GetRawText()),
+                ["relations_by_capability"] = links
+            };
+        }
+        throw new ArgumentException($"Unknown rule or relationship ID '{id}'");
+    }
 
     internal sealed record Relation(string Sink, string[] Sources, string[] Inputs, string[] Cwes, string? Protection);
     internal static readonly Lazy<ILookup<string, Relation>> Relations = new(() =>

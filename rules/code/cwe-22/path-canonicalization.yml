@@ -55,47 +55,26 @@
   capability: path_canonicalization
   confidence: medium
   cwe: [CWE-22]
-  match: &node_path_canonicalization_match
+  match:
     any:
-      - pattern: path.normalize($VALUE)
-        captures: { value: VALUE }
-      - pattern: path.resolve($VALUE)
+      - patterns:
+          - 'path.normalize($VALUE)'
+          - 'path.resolve($VALUE)'
         captures: { value: VALUE }
       - pattern: path.resolve($BASE, $VALUE)
         captures: { value: VALUE, base: BASE }
   tags: [filesystem, path, canonicalization, nodejs]
   ai: *canonicalization_guidance
-  provenance: &node_path_canonicalization_provenance
+  provenance:
     note: Node.js lexical path normalization mapped to contextual path protection evidence.
     references:
       - https://cwe.mitre.org/data/definitions/22.html
       - https://nodejs.org/api/path.html
-
-- id: typescript-path-canonicalization
-  version: 1
-  title: Node.js path canonicalization
-  language: typescript
-  kind: sanitizer
-  capability: path_canonicalization
-  confidence: medium
-  cwe: [CWE-22]
-  match: *node_path_canonicalization_match
-  tags: [filesystem, path, canonicalization, nodejs]
-  ai: *canonicalization_guidance
-  provenance: *node_path_canonicalization_provenance
-
-- id: tsx-path-canonicalization
-  version: 1
-  title: Node.js path canonicalization
-  language: tsx
-  kind: sanitizer
-  capability: path_canonicalization
-  confidence: medium
-  cwe: [CWE-22]
-  match: *node_path_canonicalization_match
-  tags: [filesystem, path, canonicalization, nodejs]
-  ai: *canonicalization_guidance
-  provenance: *node_path_canonicalization_provenance
+  variants:
+    - id: typescript-path-canonicalization
+      language: typescript
+    - id: tsx-path-canonicalization
+      language: tsx
 
 - id: python-path-canonicalization
   version: 1
@@ -107,13 +86,11 @@
   cwe: [CWE-22]
   match:
     any:
-      - pattern: os.path.realpath($VALUE)
-        captures: { value: VALUE }
-      - pattern: os.path.abspath($VALUE)
-        captures: { value: VALUE }
-      - pattern: Path($VALUE).resolve()
-        captures: { value: VALUE }
-      - pattern: pathlib.Path($VALUE).resolve()
+      - patterns:
+          - 'os.path.realpath($VALUE)'
+          - 'os.path.abspath($VALUE)'
+          - 'Path($VALUE).resolve()'
+          - 'pathlib.Path($VALUE).resolve()'
         captures: { value: VALUE }
   symbols:
     - canonical: os.path.realpath
@@ -175,9 +152,9 @@
   cwe: [CWE-22]
   match:
     any:
-      - pattern: $PATH.canonicalize()
-        captures: { value: PATH }
-      - pattern: std::fs::canonicalize($PATH)
+      - patterns:
+          - '$PATH.canonicalize()'
+          - 'std::fs::canonicalize($PATH)'
         captures: { value: PATH }
   tags: [filesystem, path, canonicalization, rust]
   ai: *canonicalization_guidance
@@ -195,7 +172,7 @@
   capability: path_canonicalization
   confidence: medium
   cwe: [CWE-22]
-  match: &native_canonicalization_match
+  match:
     any:
       - pattern: realpath($VALUE, $OUTPUT)
         context: |
@@ -203,7 +180,7 @@
         selector: call_expression
         captures: { value: VALUE, output: OUTPUT }
   tags: [filesystem, path, canonicalization, native]
-  ai: &native_canonicalization_guidance
+  ai:
     investigate:
       - whether the resolved output rather than the original path reaches the filesystem operation
       - containment enforcement, symlink behavior, and race windows after resolution
@@ -211,21 +188,13 @@
       - confirm realpath succeeds and its result is checked against an allowed root
     exclude:
       - do not treat canonicalization alone as proof of containment or authorization
-  provenance: &native_canonicalization_provenance
+  provenance:
     note: POSIX realpath is contextual canonicalization evidence; containment and time-of-check/time-of-use behavior remain separate review questions.
     references:
       - https://cwe.mitre.org/data/definitions/22.html
       - https://pubs.opengroup.org/onlinepubs/9799919799/functions/realpath.html
-
-- id: cpp-path-canonicalization
-  version: 1
-  title: C++ filesystem path canonicalization
-  language: cpp
-  kind: sanitizer
-  capability: path_canonicalization
-  confidence: medium
-  cwe: [CWE-22]
-  match: *native_canonicalization_match
-  tags: [filesystem, path, canonicalization, native, cpp]
-  ai: *native_canonicalization_guidance
-  provenance: *native_canonicalization_provenance
+  variants:
+    - id: cpp-path-canonicalization
+      language: cpp
+      title: C++ filesystem path canonicalization
+      tags: [filesystem, path, canonicalization, native, cpp]

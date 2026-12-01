@@ -6,7 +6,7 @@
   capability: database_query
   confidence: medium
   cwe: [CWE-89]
-  match: &extended_match_1
+  match:
     any:
       - calls:
           receiver: $DATABASE
@@ -28,6 +28,11 @@
       - https://github.com/TryGhost/node-sqlite3/wiki/API
       - https://github.com/tediousjs/node-mssql#queries
       - https://cwe.mitre.org/data/definitions/89.html
+  variants:
+    - id: typescript-extended-sql-query
+      language: typescript
+    - id: tsx-extended-sql-query
+      language: tsx
 
 - id: javascript-extended-nosql-query
   version: 1
@@ -37,51 +42,12 @@
   capability: database_query
   confidence: medium
   cwe: [CWE-943]
-  match: &extended_match_2
+  match:
     any:
-      - pattern: "$DATABASE.find($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.find($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.findOne($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.findOne($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.countDocuments($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.countDocuments($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.deleteOne($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.deleteOne($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.deleteMany($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.deleteMany($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.updateOne($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.updateOne($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.updateMany($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.updateMany($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.replaceOne($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.replaceOne($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.findOneAndUpdate($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.findOneAndUpdate($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.findOneAndDelete($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.findOneAndDelete($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.aggregate($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.aggregate($QUERY, $$$ARGS)"
+      - calls:
+          receiver: $DATABASE
+          methods: [find, findOne, countDocuments, deleteOne, deleteMany, updateOne, updateMany, replaceOne, findOneAndUpdate, findOneAndDelete, aggregate]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGS)']
         captures: { database: DATABASE, nosql_query: QUERY }
   tags: [database, extended-rules, nosql, query-filter]
   ai: &extended_nosql_guidance
@@ -96,6 +62,11 @@
     references:
       - https://www.mongodb.com/docs/drivers/node/current/crud/query/query-document/
       - https://cwe.mitre.org/data/definitions/943.html
+  variants:
+    - id: typescript-extended-nosql-query
+      language: typescript
+    - id: tsx-extended-nosql-query
+      language: tsx
 
 - id: javascript-extended-nosql-command
   version: 2
@@ -105,7 +76,7 @@
   capability: database_query
   confidence: medium
   cwe: [CWE-943]
-  match: &extended_match_3
+  match:
     any:
       - pattern: "new $TYPE($QUERY)"
         captures: { nosql_query: QUERY }
@@ -116,6 +87,11 @@
     references:
       - https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/javascript_dynamodb_code_examples.html
       - https://cwe.mitre.org/data/definitions/943.html
+  variants:
+    - id: typescript-extended-nosql-command
+      language: typescript
+    - id: tsx-extended-nosql-command
+      language: tsx
 
 - id: javascript-extended-nosql-request
   version: 1
@@ -125,19 +101,12 @@
   capability: database_query
   confidence: medium
   cwe: [CWE-943]
-  match: &extended_match_4
+  match:
     any:
-      - pattern: "$DATABASE.query($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.query($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.scan($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.scan($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.executeStatement($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.executeStatement($QUERY, $$$ARGS)"
+      - calls:
+          receiver: $DATABASE
+          methods: [query, scan, executeStatement]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGS)']
         captures: { database: DATABASE, nosql_query: QUERY }
   tags: [database, extended-rules, nosql, query-filter]
   ai: *extended_nosql_guidance
@@ -146,146 +115,11 @@
     references:
       - https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Expressions.html
       - https://cwe.mitre.org/data/definitions/943.html
-
-- id: typescript-extended-sql-query
-  version: 1
-  title: Extended raw SQL and client query entrypoints
-  language: typescript
-  kind: sink
-  capability: database_query
-  confidence: medium
-  cwe: [CWE-89]
-  match: *extended_match_1
-  tags: [database, extended-rules, sql, raw-query]
-  ai: *extended_sql_guidance
-  provenance:
-    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
-    references:
-      - https://knexjs.org/guide/raw
-      - https://github.com/TryGhost/node-sqlite3/wiki/API
-      - https://github.com/tediousjs/node-mssql#queries
-      - https://cwe.mitre.org/data/definitions/89.html
-
-- id: typescript-extended-nosql-query
-  version: 1
-  title: Extended MongoDB filter and pipeline entrypoints
-  language: typescript
-  kind: sink
-  capability: database_query
-  confidence: medium
-  cwe: [CWE-943]
-  match: *extended_match_2
-  tags: [database, extended-rules, nosql, query-filter]
-  ai: *extended_nosql_guidance
-  provenance:
-    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
-    references:
-      - https://www.mongodb.com/docs/drivers/node/current/crud/query/query-document/
-      - https://cwe.mitre.org/data/definitions/943.html
-
-- id: typescript-extended-nosql-command
-  version: 2
-  title: Extended DynamoDB query command construction
-  language: typescript
-  kind: resource
-  capability: database_query
-  confidence: medium
-  cwe: [CWE-943]
-  match: *extended_match_3
-  tags: [database, extended-rules, nosql, query-filter]
-  ai: *extended_nosql_guidance
-  provenance:
-    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
-    references:
-      - https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/javascript_dynamodb_code_examples.html
-      - https://cwe.mitre.org/data/definitions/943.html
-
-- id: typescript-extended-nosql-request
-  version: 1
-  title: Extended DynamoDB request query entrypoints
-  language: typescript
-  kind: sink
-  capability: database_query
-  confidence: medium
-  cwe: [CWE-943]
-  match: *extended_match_4
-  tags: [database, extended-rules, nosql, query-filter]
-  ai: *extended_nosql_guidance
-  provenance:
-    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
-    references:
-      - https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Expressions.html
-      - https://cwe.mitre.org/data/definitions/943.html
-
-- id: tsx-extended-sql-query
-  version: 1
-  title: Extended raw SQL and client query entrypoints
-  language: tsx
-  kind: sink
-  capability: database_query
-  confidence: medium
-  cwe: [CWE-89]
-  match: *extended_match_1
-  tags: [database, extended-rules, sql, raw-query]
-  ai: *extended_sql_guidance
-  provenance:
-    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
-    references:
-      - https://knexjs.org/guide/raw
-      - https://github.com/TryGhost/node-sqlite3/wiki/API
-      - https://github.com/tediousjs/node-mssql#queries
-      - https://cwe.mitre.org/data/definitions/89.html
-
-- id: tsx-extended-nosql-query
-  version: 1
-  title: Extended MongoDB filter and pipeline entrypoints
-  language: tsx
-  kind: sink
-  capability: database_query
-  confidence: medium
-  cwe: [CWE-943]
-  match: *extended_match_2
-  tags: [database, extended-rules, nosql, query-filter]
-  ai: *extended_nosql_guidance
-  provenance:
-    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
-    references:
-      - https://www.mongodb.com/docs/drivers/node/current/crud/query/query-document/
-      - https://cwe.mitre.org/data/definitions/943.html
-
-- id: tsx-extended-nosql-command
-  version: 2
-  title: Extended DynamoDB query command construction
-  language: tsx
-  kind: resource
-  capability: database_query
-  confidence: medium
-  cwe: [CWE-943]
-  match: *extended_match_3
-  tags: [database, extended-rules, nosql, query-filter]
-  ai: *extended_nosql_guidance
-  provenance:
-    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
-    references:
-      - https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/javascript_dynamodb_code_examples.html
-      - https://cwe.mitre.org/data/definitions/943.html
-
-- id: tsx-extended-nosql-request
-  version: 1
-  title: Extended DynamoDB request query entrypoints
-  language: tsx
-  kind: sink
-  capability: database_query
-  confidence: medium
-  cwe: [CWE-943]
-  match: *extended_match_4
-  tags: [database, extended-rules, nosql, query-filter]
-  ai: *extended_nosql_guidance
-  provenance:
-    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
-    references:
-      - https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Expressions.html
-      - https://cwe.mitre.org/data/definitions/943.html
+  variants:
+    - id: typescript-extended-nosql-request
+      language: typescript
+    - id: tsx-extended-nosql-request
+      language: tsx
 
 - id: python-extended-sql-query
   version: 1
@@ -297,29 +131,10 @@
   cwe: [CWE-89]
   match:
     any:
-      - pattern: "$DATABASE.fetch($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.fetch($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.fetchrow($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.fetchrow($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.fetchval($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.fetchval($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.prepare($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.prepare($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.mogrify($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.mogrify($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.exec_driver_sql($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.exec_driver_sql($QUERY, $$$ARGS)"
+      - calls:
+          receiver: $DATABASE
+          methods: [fetch, fetchrow, fetchval, prepare, mogrify, exec_driver_sql]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGS)']
         captures: { database: DATABASE, query: QUERY }
   tags: [database, extended-rules, sql, raw-query]
   ai: *extended_sql_guidance
@@ -340,9 +155,9 @@
   cwe: [CWE-89]
   match:
     any:
-      - pattern: "$TYPE($QUERY, $$$ARGS)"
-        captures: { query: QUERY }
-      - pattern: "$TYPE($QUERY)"
+      - patterns:
+          - '$TYPE($QUERY, $$$ARGS)'
+          - '$TYPE($QUERY)'
         captures: { query: QUERY }
   tags: [database, extended-rules, sql, raw-query]
   ai: *extended_sql_guidance
@@ -363,9 +178,9 @@
   cwe: [CWE-89]
   match:
     any:
-      - pattern: "$DATABASE.raw($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.raw($QUERY, $$$ARGS)"
+      - patterns:
+          - '$DATABASE.raw($QUERY)'
+          - '$DATABASE.raw($QUERY, $$$ARGS)'
         captures: { database: DATABASE, query: QUERY }
   tags: [database, extended-rules, sql, raw-query]
   ai: *extended_sql_guidance
@@ -385,49 +200,10 @@
   cwe: [CWE-943]
   match:
     any:
-      - pattern: "$DATABASE.find($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.find($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.find_one($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.find_one($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.count_documents($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.count_documents($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.delete_one($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.delete_one($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.delete_many($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.delete_many($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.update_one($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.update_one($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.update_many($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.update_many($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.replace_one($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.replace_one($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.find_one_and_update($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.find_one_and_update($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.find_one_and_delete($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.find_one_and_delete($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.aggregate($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.aggregate($QUERY, $$$ARGS)"
+      - calls:
+          receiver: $DATABASE
+          methods: [find, find_one, count_documents, delete_one, delete_many, update_one, update_many, replace_one, find_one_and_update, find_one_and_delete, aggregate]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGS)']
         captures: { database: DATABASE, nosql_query: QUERY }
   tags: [database, extended-rules, nosql, query-filter]
   ai: *extended_nosql_guidance
@@ -447,53 +223,20 @@
   cwe: [CWE-943]
   match:
     any:
-      - pattern: "$DATABASE.query(KeyConditionExpression=$QUERY)"
+      - calls:
+          receiver: $DATABASE
+          methods: [query]
+          arguments: ['(KeyConditionExpression=$QUERY)', '(KeyConditionExpression=$QUERY, $$$AFTER)', '($$$BEFORE, KeyConditionExpression=$QUERY)', '($$$BEFORE, KeyConditionExpression=$QUERY, $$$AFTER)', '(FilterExpression=$QUERY)', '(FilterExpression=$QUERY, $$$AFTER)', '($$$BEFORE, FilterExpression=$QUERY)', '($$$BEFORE, FilterExpression=$QUERY, $$$AFTER)', '(QueryFilter=$QUERY)', '(QueryFilter=$QUERY, $$$AFTER)', '($$$BEFORE, QueryFilter=$QUERY)', '($$$BEFORE, QueryFilter=$QUERY, $$$AFTER)']
         captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.query(KeyConditionExpression=$QUERY, $$$AFTER)"
+      - calls:
+          receiver: $DATABASE
+          methods: [scan]
+          arguments: ['(FilterExpression=$QUERY)', '(FilterExpression=$QUERY, $$$AFTER)', '($$$BEFORE, FilterExpression=$QUERY)', '($$$BEFORE, FilterExpression=$QUERY, $$$AFTER)', '(ScanFilter=$QUERY)', '(ScanFilter=$QUERY, $$$AFTER)', '($$$BEFORE, ScanFilter=$QUERY)', '($$$BEFORE, ScanFilter=$QUERY, $$$AFTER)']
         captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.query($$$BEFORE, KeyConditionExpression=$QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.query($$$BEFORE, KeyConditionExpression=$QUERY, $$$AFTER)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.query(FilterExpression=$QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.query(FilterExpression=$QUERY, $$$AFTER)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.query($$$BEFORE, FilterExpression=$QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.query($$$BEFORE, FilterExpression=$QUERY, $$$AFTER)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.query(QueryFilter=$QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.query(QueryFilter=$QUERY, $$$AFTER)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.query($$$BEFORE, QueryFilter=$QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.query($$$BEFORE, QueryFilter=$QUERY, $$$AFTER)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.scan(FilterExpression=$QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.scan(FilterExpression=$QUERY, $$$AFTER)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.scan($$$BEFORE, FilterExpression=$QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.scan($$$BEFORE, FilterExpression=$QUERY, $$$AFTER)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.scan(ScanFilter=$QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.scan(ScanFilter=$QUERY, $$$AFTER)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.scan($$$BEFORE, ScanFilter=$QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.scan($$$BEFORE, ScanFilter=$QUERY, $$$AFTER)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.execute_statement(Statement=$QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.execute_statement(Statement=$QUERY, $$$AFTER)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.execute_statement($$$BEFORE, Statement=$QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.execute_statement($$$BEFORE, Statement=$QUERY, $$$AFTER)"
+      - calls:
+          receiver: $DATABASE
+          methods: [execute_statement]
+          arguments: ['(Statement=$QUERY)', '(Statement=$QUERY, $$$AFTER)', '($$$BEFORE, Statement=$QUERY)', '($$$BEFORE, Statement=$QUERY, $$$AFTER)']
         captures: { database: DATABASE, nosql_query: QUERY }
   tags: [database, extended-rules, nosql, query-filter]
   ai: *extended_nosql_guidance
@@ -513,33 +256,10 @@
   cwe: [CWE-89]
   match:
     any:
-      - pattern: "$DATABASE.createQuery($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.createQuery($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.createNativeQuery($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.createNativeQuery($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.createSQLQuery($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.createSQLQuery($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.setFilter($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.setFilter($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.setGrouping($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.setGrouping($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.query($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.query($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.preparedQuery($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.preparedQuery($QUERY, $$$ARGS)"
+      - calls:
+          receiver: $DATABASE
+          methods: [createQuery, createNativeQuery, createSQLQuery, setFilter, setGrouping, query, preparedQuery]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGS)']
         captures: { database: DATABASE, query: QUERY }
   tags: [database, extended-rules, sql, raw-query]
   ai: *extended_sql_guidance
@@ -549,6 +269,9 @@
       - https://docs.jboss.org/hibernate/orm/6.6/javadocs/org/hibernate/Session.html
       - https://vertx.io/docs/apidocs/io/vertx/sqlclient/SqlClient.html
       - https://cwe.mitre.org/data/definitions/89.html
+  variants:
+    - id: kotlin-extended-sql-query
+      language: kotlin
 
 - id: java-extended-nosql-query
   version: 1
@@ -560,45 +283,10 @@
   cwe: [CWE-943]
   match:
     any:
-      - pattern: "$DATABASE.find($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.find($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.countDocuments($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.countDocuments($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.deleteOne($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.deleteOne($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.deleteMany($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.deleteMany($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.updateOne($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.updateOne($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.updateMany($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.updateMany($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.replaceOne($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.replaceOne($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.findOneAndUpdate($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.findOneAndUpdate($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.findOneAndDelete($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.findOneAndDelete($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.aggregate($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.aggregate($QUERY, $$$ARGS)"
+      - calls:
+          receiver: $DATABASE
+          methods: [find, countDocuments, deleteOne, deleteMany, updateOne, updateMany, replaceOne, findOneAndUpdate, findOneAndDelete, aggregate]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGS)']
         captures: { database: DATABASE, nosql_query: QUERY }
   tags: [database, extended-rules, nosql, query-filter]
   ai: *extended_nosql_guidance
@@ -607,6 +295,9 @@
     references:
       - https://www.mongodb.com/docs/drivers/java/sync/current/crud/query-documents/
       - https://cwe.mitre.org/data/definitions/943.html
+  variants:
+    - id: kotlin-extended-nosql-query
+      language: kotlin
 
 - id: java-extended-nosql-json
   version: 2
@@ -618,11 +309,10 @@
   cwe: [CWE-943]
   match:
     any:
-      - pattern: "$TYPE.parse($QUERY)"
-        captures: { nosql_query: QUERY }
-      - pattern: "new $TYPE($QUERY)"
-        captures: { nosql_query: QUERY }
-      - pattern: "new $TYPE(\"$where\", $QUERY)"
+      - patterns:
+          - '$TYPE.parse($QUERY)'
+          - 'new $TYPE($QUERY)'
+          - 'new $TYPE("$where", $QUERY)'
         captures: { nosql_query: QUERY }
   tags: [database, extended-rules, nosql, query-filter]
   ai: *extended_nosql_guidance
@@ -631,111 +321,6 @@
     references:
       - https://mongodb.github.io/mongo-java-driver/5.6/apidocs/bson/org/bson/Document.html
       - https://docs.spring.io/spring-data/mongodb/docs/current/api/org/springframework/data/mongodb/core/query/BasicQuery.html
-      - https://cwe.mitre.org/data/definitions/943.html
-
-- id: kotlin-extended-sql-query
-  version: 1
-  title: Extended JVM raw query and clause entrypoints
-  language: kotlin
-  kind: sink
-  capability: database_query
-  confidence: medium
-  cwe: [CWE-89]
-  match:
-    any:
-      - pattern: "$DATABASE.createQuery($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.createQuery($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.createNativeQuery($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.createNativeQuery($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.createSQLQuery($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.createSQLQuery($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.setFilter($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.setFilter($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.setGrouping($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.setGrouping($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.query($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.query($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.preparedQuery($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.preparedQuery($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-  tags: [database, extended-rules, sql, raw-query]
-  ai: *extended_sql_guidance
-  provenance:
-    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
-    references:
-      - https://docs.jboss.org/hibernate/orm/6.6/javadocs/org/hibernate/Session.html
-      - https://vertx.io/docs/apidocs/io/vertx/sqlclient/SqlClient.html
-      - https://cwe.mitre.org/data/definitions/89.html
-
-- id: kotlin-extended-nosql-query
-  version: 1
-  title: Extended MongoDB typed filter entrypoints
-  language: kotlin
-  kind: sink
-  capability: database_query
-  confidence: medium
-  cwe: [CWE-943]
-  match:
-    any:
-      - pattern: "$DATABASE.find($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.find($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.countDocuments($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.countDocuments($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.deleteOne($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.deleteOne($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.deleteMany($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.deleteMany($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.updateOne($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.updateOne($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.updateMany($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.updateMany($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.replaceOne($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.replaceOne($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.findOneAndUpdate($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.findOneAndUpdate($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.findOneAndDelete($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.findOneAndDelete($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.aggregate($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.aggregate($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-  tags: [database, extended-rules, nosql, query-filter]
-  ai: *extended_nosql_guidance
-  provenance:
-    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
-    references:
-      - https://www.mongodb.com/docs/drivers/java/sync/current/crud/query-documents/
       - https://cwe.mitre.org/data/definitions/943.html
 
 - id: kotlin-extended-nosql-json
@@ -748,11 +333,10 @@
   cwe: [CWE-943]
   match:
     any:
-      - pattern: "$TYPE.parse($QUERY)"
-        captures: { nosql_query: QUERY }
-      - pattern: "$TYPE($QUERY)"
-        captures: { nosql_query: QUERY }
-      - pattern: "$TYPE(\"\\$where\", $QUERY)"
+      - patterns:
+          - '$TYPE.parse($QUERY)'
+          - '$TYPE($QUERY)'
+          - '$TYPE("\$where", $QUERY)'
         captures: { nosql_query: QUERY }
   tags: [database, extended-rules, nosql, query-filter]
   ai: *extended_nosql_guidance
@@ -773,9 +357,9 @@
   cwe: [CWE-943]
   match:
     any:
-      - pattern: "$TYPE.Parse($QUERY)"
-        captures: { nosql_query: QUERY }
-      - pattern: "new $TYPE($QUERY)"
+      - patterns:
+          - '$TYPE.Parse($QUERY)'
+          - 'new $TYPE($QUERY)'
         captures: { nosql_query: QUERY }
   tags: [database, extended-rules, nosql, query-filter]
   ai: *extended_nosql_guidance
@@ -795,49 +379,10 @@
   cwe: [CWE-943]
   match:
     any:
-      - pattern: "$DATABASE.Find($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.Find($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.FindAsync($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.FindAsync($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.CountDocuments($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.CountDocuments($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.CountDocumentsAsync($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.CountDocumentsAsync($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.DeleteOne($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.DeleteOne($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.DeleteMany($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.DeleteMany($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.UpdateOne($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.UpdateOne($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.UpdateMany($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.UpdateMany($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.ReplaceOne($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.ReplaceOne($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.FindOneAndUpdate($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.FindOneAndUpdate($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.Aggregate($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.Aggregate($QUERY, $$$ARGS)"
+      - calls:
+          receiver: $DATABASE
+          methods: [Find, FindAsync, CountDocuments, CountDocumentsAsync, DeleteOne, DeleteMany, UpdateOne, UpdateMany, ReplaceOne, FindOneAndUpdate, Aggregate]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGS)']
         captures: { database: DATABASE, nosql_query: QUERY }
   tags: [database, extended-rules, nosql, query-filter]
   ai: *extended_nosql_guidance
@@ -857,12 +402,10 @@
   cwe: [CWE-943]
   match:
     any:
-      - pattern: "new $TYPE($QUERY)"
-        context: "<?php new $TYPE($QUERY);"
-        selector: object_creation_expression
-        captures: { nosql_query: QUERY }
-      - pattern: "new $TYPE($QUERY, $$$ARGS)"
-        context: "<?php new $TYPE($QUERY, $$$ARGS);"
+      - patterns:
+          - 'new $TYPE($QUERY)'
+          - 'new $TYPE($QUERY, $$$ARGS)'
+        context: '<?php {pattern};'
         selector: object_creation_expression
         captures: { nosql_query: QUERY }
   tags: [database, extended-rules, nosql, query-filter]
@@ -881,12 +424,12 @@
   capability: database_query
   confidence: medium
   cwe: [CWE-943]
-  match: &extended_nosql_dispatch
+  match:
     any:
-      - pattern: "$DATABASE.send($QUERY)"
+      - patterns:
+          - '$DATABASE.send($QUERY)'
+          - '$DATABASE.send($QUERY, $$$ARGS)'
         captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.send($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
   tags: [database, extended-rules, nosql, query-filter]
   ai: *extended_nosql_guidance
   provenance:
@@ -894,40 +437,11 @@
     references:
       - https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/javascript_dynamodb_code_examples.html
       - https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/dynamodb/command/QueryCommand/
-
-- id: typescript-extended-nosql-dispatch
-  version: 1
-  title: DynamoDB query command dispatch
-  language: typescript
-  kind: sink
-  capability: database_query
-  confidence: medium
-  cwe: [CWE-943]
-  match: *extended_nosql_dispatch
-  tags: [database, extended-rules, nosql, query-filter]
-  ai: *extended_nosql_guidance
-  provenance:
-    note: Owned DynamoDB dispatch with an observed query-command producer; standalone construction is supporting context.
-    references:
-      - https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/javascript_dynamodb_code_examples.html
-      - https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/dynamodb/command/QueryCommand/
-
-- id: tsx-extended-nosql-dispatch
-  version: 1
-  title: DynamoDB query command dispatch
-  language: tsx
-  kind: sink
-  capability: database_query
-  confidence: medium
-  cwe: [CWE-943]
-  match: *extended_nosql_dispatch
-  tags: [database, extended-rules, nosql, query-filter]
-  ai: *extended_nosql_guidance
-  provenance:
-    note: Owned DynamoDB dispatch with an observed query-command producer; standalone construction is supporting context.
-    references:
-      - https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/javascript_dynamodb_code_examples.html
-      - https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/dynamodb/command/QueryCommand/
+  variants:
+    - id: typescript-extended-nosql-dispatch
+      language: typescript
+    - id: tsx-extended-nosql-dispatch
+      language: tsx
 
 - id: php-extended-nosql-execution
   version: 1
@@ -939,12 +453,10 @@
   cwe: [CWE-943]
   match:
     any:
-      - pattern: "$DATABASE->executeQuery($NAMESPACE, $QUERY)"
-        context: "<?php $DATABASE->executeQuery($NAMESPACE, $QUERY);"
-        selector: member_call_expression
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE->executeQuery($NAMESPACE, $QUERY, $$$ARGS)"
-        context: "<?php $DATABASE->executeQuery($NAMESPACE, $QUERY, $$$ARGS);"
+      - patterns:
+          - '$DATABASE->executeQuery($NAMESPACE, $QUERY)'
+          - '$DATABASE->executeQuery($NAMESPACE, $QUERY, $$$ARGS)'
+        context: '<?php {pattern};'
         selector: member_call_expression
         captures: { database: DATABASE, nosql_query: QUERY }
   tags: [database, extended-rules, nosql, query-filter]
@@ -965,76 +477,26 @@
   cwe: [CWE-89]
   match:
     any:
-      - pattern: "$TYPE::select($QUERY)"
-        context: "<?php $TYPE::select($QUERY);"
-        selector: scoped_call_expression
-        captures: { query: QUERY }
-      - pattern: "$TYPE::select($QUERY, $$$ARGS)"
-        context: "<?php $TYPE::select($QUERY, $$$ARGS);"
-        selector: scoped_call_expression
-        captures: { query: QUERY }
-      - pattern: "$TYPE::selectOne($QUERY)"
-        context: "<?php $TYPE::selectOne($QUERY);"
-        selector: scoped_call_expression
-        captures: { query: QUERY }
-      - pattern: "$TYPE::selectOne($QUERY, $$$ARGS)"
-        context: "<?php $TYPE::selectOne($QUERY, $$$ARGS);"
-        selector: scoped_call_expression
-        captures: { query: QUERY }
-      - pattern: "$TYPE::statement($QUERY)"
-        context: "<?php $TYPE::statement($QUERY);"
-        selector: scoped_call_expression
-        captures: { query: QUERY }
-      - pattern: "$TYPE::statement($QUERY, $$$ARGS)"
-        context: "<?php $TYPE::statement($QUERY, $$$ARGS);"
-        selector: scoped_call_expression
-        captures: { query: QUERY }
-      - pattern: "$TYPE::unprepared($QUERY)"
-        context: "<?php $TYPE::unprepared($QUERY);"
-        selector: scoped_call_expression
-        captures: { query: QUERY }
-      - pattern: "$TYPE::unprepared($QUERY, $$$ARGS)"
-        context: "<?php $TYPE::unprepared($QUERY, $$$ARGS);"
-        selector: scoped_call_expression
-        captures: { query: QUERY }
-      - pattern: "$TYPE::raw($QUERY)"
-        context: "<?php $TYPE::raw($QUERY);"
-        selector: scoped_call_expression
-        captures: { query: QUERY }
-      - pattern: "$TYPE::raw($QUERY, $$$ARGS)"
-        context: "<?php $TYPE::raw($QUERY, $$$ARGS);"
-        selector: scoped_call_expression
-        captures: { query: QUERY }
-      - pattern: "$TYPE::insert($QUERY)"
-        context: "<?php $TYPE::insert($QUERY);"
-        selector: scoped_call_expression
-        captures: { query: QUERY }
-      - pattern: "$TYPE::insert($QUERY, $$$ARGS)"
-        context: "<?php $TYPE::insert($QUERY, $$$ARGS);"
-        selector: scoped_call_expression
-        captures: { query: QUERY }
-      - pattern: "$TYPE::update($QUERY)"
-        context: "<?php $TYPE::update($QUERY);"
-        selector: scoped_call_expression
-        captures: { query: QUERY }
-      - pattern: "$TYPE::update($QUERY, $$$ARGS)"
-        context: "<?php $TYPE::update($QUERY, $$$ARGS);"
-        selector: scoped_call_expression
-        captures: { query: QUERY }
-      - pattern: "$TYPE::delete($QUERY)"
-        context: "<?php $TYPE::delete($QUERY);"
-        selector: scoped_call_expression
-        captures: { query: QUERY }
-      - pattern: "$TYPE::delete($QUERY, $$$ARGS)"
-        context: "<?php $TYPE::delete($QUERY, $$$ARGS);"
-        selector: scoped_call_expression
-        captures: { query: QUERY }
-      - pattern: "$TYPE::cursor($QUERY)"
-        context: "<?php $TYPE::cursor($QUERY);"
-        selector: scoped_call_expression
-        captures: { query: QUERY }
-      - pattern: "$TYPE::cursor($QUERY, $$$ARGS)"
-        context: "<?php $TYPE::cursor($QUERY, $$$ARGS);"
+      - patterns:
+          - '$TYPE::select($QUERY)'
+          - '$TYPE::select($QUERY, $$$ARGS)'
+          - '$TYPE::selectOne($QUERY)'
+          - '$TYPE::selectOne($QUERY, $$$ARGS)'
+          - '$TYPE::statement($QUERY)'
+          - '$TYPE::statement($QUERY, $$$ARGS)'
+          - '$TYPE::unprepared($QUERY)'
+          - '$TYPE::unprepared($QUERY, $$$ARGS)'
+          - '$TYPE::raw($QUERY)'
+          - '$TYPE::raw($QUERY, $$$ARGS)'
+          - '$TYPE::insert($QUERY)'
+          - '$TYPE::insert($QUERY, $$$ARGS)'
+          - '$TYPE::update($QUERY)'
+          - '$TYPE::update($QUERY, $$$ARGS)'
+          - '$TYPE::delete($QUERY)'
+          - '$TYPE::delete($QUERY, $$$ARGS)'
+          - '$TYPE::cursor($QUERY)'
+          - '$TYPE::cursor($QUERY, $$$ARGS)'
+        context: '<?php {pattern};'
         selector: scoped_call_expression
         captures: { query: QUERY }
   tags: [database, extended-rules, sql, raw-query]
@@ -1055,164 +517,48 @@
   cwe: [CWE-89]
   match:
     any:
-      - pattern: "$DATABASE->executeQuery($QUERY)"
-        context: "<?php $DATABASE->executeQuery($QUERY);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->executeQuery($QUERY, $$$ARGS)"
-        context: "<?php $DATABASE->executeQuery($QUERY, $$$ARGS);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->executeStatement($QUERY)"
-        context: "<?php $DATABASE->executeStatement($QUERY);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->executeStatement($QUERY, $$$ARGS)"
-        context: "<?php $DATABASE->executeStatement($QUERY, $$$ARGS);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->fetchAllAssociative($QUERY)"
-        context: "<?php $DATABASE->fetchAllAssociative($QUERY);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->fetchAllAssociative($QUERY, $$$ARGS)"
-        context: "<?php $DATABASE->fetchAllAssociative($QUERY, $$$ARGS);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->fetchAssociative($QUERY)"
-        context: "<?php $DATABASE->fetchAssociative($QUERY);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->fetchAssociative($QUERY, $$$ARGS)"
-        context: "<?php $DATABASE->fetchAssociative($QUERY, $$$ARGS);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->fetchOne($QUERY)"
-        context: "<?php $DATABASE->fetchOne($QUERY);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->fetchOne($QUERY, $$$ARGS)"
-        context: "<?php $DATABASE->fetchOne($QUERY, $$$ARGS);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->createQuery($QUERY)"
-        context: "<?php $DATABASE->createQuery($QUERY);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->createQuery($QUERY, $$$ARGS)"
-        context: "<?php $DATABASE->createQuery($QUERY, $$$ARGS);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->where($QUERY)"
-        context: "<?php $DATABASE->where($QUERY);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->where($QUERY, $$$ARGS)"
-        context: "<?php $DATABASE->where($QUERY, $$$ARGS);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->andWhere($QUERY)"
-        context: "<?php $DATABASE->andWhere($QUERY);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->andWhere($QUERY, $$$ARGS)"
-        context: "<?php $DATABASE->andWhere($QUERY, $$$ARGS);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->orWhere($QUERY)"
-        context: "<?php $DATABASE->orWhere($QUERY);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->orWhere($QUERY, $$$ARGS)"
-        context: "<?php $DATABASE->orWhere($QUERY, $$$ARGS);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->having($QUERY)"
-        context: "<?php $DATABASE->having($QUERY);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->having($QUERY, $$$ARGS)"
-        context: "<?php $DATABASE->having($QUERY, $$$ARGS);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->andHaving($QUERY)"
-        context: "<?php $DATABASE->andHaving($QUERY);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->andHaving($QUERY, $$$ARGS)"
-        context: "<?php $DATABASE->andHaving($QUERY, $$$ARGS);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->orHaving($QUERY)"
-        context: "<?php $DATABASE->orHaving($QUERY);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->orHaving($QUERY, $$$ARGS)"
-        context: "<?php $DATABASE->orHaving($QUERY, $$$ARGS);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->orderBy($QUERY)"
-        context: "<?php $DATABASE->orderBy($QUERY);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->orderBy($QUERY, $$$ARGS)"
-        context: "<?php $DATABASE->orderBy($QUERY, $$$ARGS);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->groupBy($QUERY)"
-        context: "<?php $DATABASE->groupBy($QUERY);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->groupBy($QUERY, $$$ARGS)"
-        context: "<?php $DATABASE->groupBy($QUERY, $$$ARGS);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->whereRaw($QUERY)"
-        context: "<?php $DATABASE->whereRaw($QUERY);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->whereRaw($QUERY, $$$ARGS)"
-        context: "<?php $DATABASE->whereRaw($QUERY, $$$ARGS);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->orWhereRaw($QUERY)"
-        context: "<?php $DATABASE->orWhereRaw($QUERY);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->orWhereRaw($QUERY, $$$ARGS)"
-        context: "<?php $DATABASE->orWhereRaw($QUERY, $$$ARGS);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->havingRaw($QUERY)"
-        context: "<?php $DATABASE->havingRaw($QUERY);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->havingRaw($QUERY, $$$ARGS)"
-        context: "<?php $DATABASE->havingRaw($QUERY, $$$ARGS);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->selectRaw($QUERY)"
-        context: "<?php $DATABASE->selectRaw($QUERY);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->selectRaw($QUERY, $$$ARGS)"
-        context: "<?php $DATABASE->selectRaw($QUERY, $$$ARGS);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->orderByRaw($QUERY)"
-        context: "<?php $DATABASE->orderByRaw($QUERY);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->orderByRaw($QUERY, $$$ARGS)"
-        context: "<?php $DATABASE->orderByRaw($QUERY, $$$ARGS);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->groupByRaw($QUERY)"
-        context: "<?php $DATABASE->groupByRaw($QUERY);"
-        selector: member_call_expression
-        captures: { query: QUERY }
-      - pattern: "$DATABASE->groupByRaw($QUERY, $$$ARGS)"
-        context: "<?php $DATABASE->groupByRaw($QUERY, $$$ARGS);"
+      - patterns:
+          - '$DATABASE->executeQuery($QUERY)'
+          - '$DATABASE->executeQuery($QUERY, $$$ARGS)'
+          - '$DATABASE->executeStatement($QUERY)'
+          - '$DATABASE->executeStatement($QUERY, $$$ARGS)'
+          - '$DATABASE->fetchAllAssociative($QUERY)'
+          - '$DATABASE->fetchAllAssociative($QUERY, $$$ARGS)'
+          - '$DATABASE->fetchAssociative($QUERY)'
+          - '$DATABASE->fetchAssociative($QUERY, $$$ARGS)'
+          - '$DATABASE->fetchOne($QUERY)'
+          - '$DATABASE->fetchOne($QUERY, $$$ARGS)'
+          - '$DATABASE->createQuery($QUERY)'
+          - '$DATABASE->createQuery($QUERY, $$$ARGS)'
+          - '$DATABASE->where($QUERY)'
+          - '$DATABASE->where($QUERY, $$$ARGS)'
+          - '$DATABASE->andWhere($QUERY)'
+          - '$DATABASE->andWhere($QUERY, $$$ARGS)'
+          - '$DATABASE->orWhere($QUERY)'
+          - '$DATABASE->orWhere($QUERY, $$$ARGS)'
+          - '$DATABASE->having($QUERY)'
+          - '$DATABASE->having($QUERY, $$$ARGS)'
+          - '$DATABASE->andHaving($QUERY)'
+          - '$DATABASE->andHaving($QUERY, $$$ARGS)'
+          - '$DATABASE->orHaving($QUERY)'
+          - '$DATABASE->orHaving($QUERY, $$$ARGS)'
+          - '$DATABASE->orderBy($QUERY)'
+          - '$DATABASE->orderBy($QUERY, $$$ARGS)'
+          - '$DATABASE->groupBy($QUERY)'
+          - '$DATABASE->groupBy($QUERY, $$$ARGS)'
+          - '$DATABASE->whereRaw($QUERY)'
+          - '$DATABASE->whereRaw($QUERY, $$$ARGS)'
+          - '$DATABASE->orWhereRaw($QUERY)'
+          - '$DATABASE->orWhereRaw($QUERY, $$$ARGS)'
+          - '$DATABASE->havingRaw($QUERY)'
+          - '$DATABASE->havingRaw($QUERY, $$$ARGS)'
+          - '$DATABASE->selectRaw($QUERY)'
+          - '$DATABASE->selectRaw($QUERY, $$$ARGS)'
+          - '$DATABASE->orderByRaw($QUERY)'
+          - '$DATABASE->orderByRaw($QUERY, $$$ARGS)'
+          - '$DATABASE->groupByRaw($QUERY)'
+          - '$DATABASE->groupByRaw($QUERY, $$$ARGS)'
+        context: '<?php {pattern};'
         selector: member_call_expression
         captures: { query: QUERY }
   tags: [database, extended-rules, sql, raw-query]
@@ -1234,52 +580,20 @@
   cwe: [CWE-89]
   match:
     any:
-      - pattern: "pg_query($QUERY)"
-        context: "<?php pg_query($QUERY);"
-        selector: function_call_expression
-        captures: { query: QUERY }
-      - pattern: "pg_query($CONNECTION, $QUERY)"
-        context: "<?php pg_query($CONNECTION, $QUERY);"
-        selector: function_call_expression
-        captures: { query: QUERY }
-      - pattern: "pg_send_query($QUERY)"
-        context: "<?php pg_send_query($QUERY);"
-        selector: function_call_expression
-        captures: { query: QUERY }
-      - pattern: "pg_send_query($CONNECTION, $QUERY)"
-        context: "<?php pg_send_query($CONNECTION, $QUERY);"
-        selector: function_call_expression
-        captures: { query: QUERY }
-      - pattern: "pg_query_params($QUERY, $PARAMETERS)"
-        context: "<?php pg_query_params($QUERY, $PARAMETERS);"
-        selector: function_call_expression
-        captures: { query: QUERY }
-      - pattern: "pg_query_params($CONNECTION, $QUERY, $PARAMETERS)"
-        context: "<?php pg_query_params($CONNECTION, $QUERY, $PARAMETERS);"
-        selector: function_call_expression
-        captures: { query: QUERY }
-      - pattern: "pg_send_query_params($QUERY, $PARAMETERS)"
-        context: "<?php pg_send_query_params($QUERY, $PARAMETERS);"
-        selector: function_call_expression
-        captures: { query: QUERY }
-      - pattern: "pg_send_query_params($CONNECTION, $QUERY, $PARAMETERS)"
-        context: "<?php pg_send_query_params($CONNECTION, $QUERY, $PARAMETERS);"
-        selector: function_call_expression
-        captures: { query: QUERY }
-      - pattern: "pg_prepare($NAME, $QUERY)"
-        context: "<?php pg_prepare($NAME, $QUERY);"
-        selector: function_call_expression
-        captures: { query: QUERY }
-      - pattern: "pg_prepare($CONNECTION, $NAME, $QUERY)"
-        context: "<?php pg_prepare($CONNECTION, $NAME, $QUERY);"
-        selector: function_call_expression
-        captures: { query: QUERY }
-      - pattern: "pg_send_prepare($NAME, $QUERY)"
-        context: "<?php pg_send_prepare($NAME, $QUERY);"
-        selector: function_call_expression
-        captures: { query: QUERY }
-      - pattern: "pg_send_prepare($CONNECTION, $NAME, $QUERY)"
-        context: "<?php pg_send_prepare($CONNECTION, $NAME, $QUERY);"
+      - patterns:
+          - 'pg_query($QUERY)'
+          - 'pg_query($CONNECTION, $QUERY)'
+          - 'pg_send_query($QUERY)'
+          - 'pg_send_query($CONNECTION, $QUERY)'
+          - 'pg_query_params($QUERY, $PARAMETERS)'
+          - 'pg_query_params($CONNECTION, $QUERY, $PARAMETERS)'
+          - 'pg_send_query_params($QUERY, $PARAMETERS)'
+          - 'pg_send_query_params($CONNECTION, $QUERY, $PARAMETERS)'
+          - 'pg_prepare($NAME, $QUERY)'
+          - 'pg_prepare($CONNECTION, $NAME, $QUERY)'
+          - 'pg_send_prepare($NAME, $QUERY)'
+          - 'pg_send_prepare($CONNECTION, $NAME, $QUERY)'
+        context: '<?php {pattern};'
         selector: function_call_expression
         captures: { query: QUERY }
   tags: [database, extended-rules, sql, raw-query]
@@ -1300,32 +614,15 @@
   cwe: [CWE-943]
   match:
     any:
-      - pattern: "mongoc_collection_find_with_opts($DATABASE, $QUERY, $OPTIONS, $PREFS)"
-        context: "void pattern_context() { mongoc_collection_find_with_opts($DATABASE, $QUERY, $OPTIONS, $PREFS); }"
-        selector: call_expression
-        captures: { nosql_query: QUERY }
-      - pattern: "mongoc_collection_count_documents($DATABASE, $QUERY, $$$ARGS)"
-        context: "void pattern_context() { mongoc_collection_count_documents($DATABASE, $QUERY, $$$ARGS); }"
-        selector: call_expression
-        captures: { nosql_query: QUERY }
-      - pattern: "mongoc_collection_delete_one($DATABASE, $QUERY, $$$ARGS)"
-        context: "void pattern_context() { mongoc_collection_delete_one($DATABASE, $QUERY, $$$ARGS); }"
-        selector: call_expression
-        captures: { nosql_query: QUERY }
-      - pattern: "mongoc_collection_delete_many($DATABASE, $QUERY, $$$ARGS)"
-        context: "void pattern_context() { mongoc_collection_delete_many($DATABASE, $QUERY, $$$ARGS); }"
-        selector: call_expression
-        captures: { nosql_query: QUERY }
-      - pattern: "mongoc_collection_update_one($DATABASE, $QUERY, $$$ARGS)"
-        context: "void pattern_context() { mongoc_collection_update_one($DATABASE, $QUERY, $$$ARGS); }"
-        selector: call_expression
-        captures: { nosql_query: QUERY }
-      - pattern: "mongoc_collection_update_many($DATABASE, $QUERY, $$$ARGS)"
-        context: "void pattern_context() { mongoc_collection_update_many($DATABASE, $QUERY, $$$ARGS); }"
-        selector: call_expression
-        captures: { nosql_query: QUERY }
-      - pattern: "mongoc_collection_aggregate($DATABASE, $FLAGS, $QUERY, $$$ARGS)"
-        context: "void pattern_context() { mongoc_collection_aggregate($DATABASE, $FLAGS, $QUERY, $$$ARGS); }"
+      - patterns:
+          - 'mongoc_collection_find_with_opts($DATABASE, $QUERY, $OPTIONS, $PREFS)'
+          - 'mongoc_collection_count_documents($DATABASE, $QUERY, $$$ARGS)'
+          - 'mongoc_collection_delete_one($DATABASE, $QUERY, $$$ARGS)'
+          - 'mongoc_collection_delete_many($DATABASE, $QUERY, $$$ARGS)'
+          - 'mongoc_collection_update_one($DATABASE, $QUERY, $$$ARGS)'
+          - 'mongoc_collection_update_many($DATABASE, $QUERY, $$$ARGS)'
+          - 'mongoc_collection_aggregate($DATABASE, $FLAGS, $QUERY, $$$ARGS)'
+        context: 'void pattern_context() { {pattern}; }'
         selector: call_expression
         captures: { nosql_query: QUERY }
   tags: [database, extended-rules, nosql, query-filter]
@@ -1335,52 +632,9 @@
     references:
       - https://mongoc.org/libmongoc/current/mongoc_collection_find_with_opts.html
       - https://cwe.mitre.org/data/definitions/943.html
-
-- id: cpp-extended-nosql-native
-  version: 1
-  title: Extended MongoDB C client filter entrypoints
-  language: cpp
-  kind: sink
-  capability: database_query
-  confidence: medium
-  cwe: [CWE-943]
-  match:
-    any:
-      - pattern: "mongoc_collection_find_with_opts($DATABASE, $QUERY, $OPTIONS, $PREFS)"
-        context: "void pattern_context() { mongoc_collection_find_with_opts($DATABASE, $QUERY, $OPTIONS, $PREFS); }"
-        selector: call_expression
-        captures: { nosql_query: QUERY }
-      - pattern: "mongoc_collection_count_documents($DATABASE, $QUERY, $$$ARGS)"
-        context: "void pattern_context() { mongoc_collection_count_documents($DATABASE, $QUERY, $$$ARGS); }"
-        selector: call_expression
-        captures: { nosql_query: QUERY }
-      - pattern: "mongoc_collection_delete_one($DATABASE, $QUERY, $$$ARGS)"
-        context: "void pattern_context() { mongoc_collection_delete_one($DATABASE, $QUERY, $$$ARGS); }"
-        selector: call_expression
-        captures: { nosql_query: QUERY }
-      - pattern: "mongoc_collection_delete_many($DATABASE, $QUERY, $$$ARGS)"
-        context: "void pattern_context() { mongoc_collection_delete_many($DATABASE, $QUERY, $$$ARGS); }"
-        selector: call_expression
-        captures: { nosql_query: QUERY }
-      - pattern: "mongoc_collection_update_one($DATABASE, $QUERY, $$$ARGS)"
-        context: "void pattern_context() { mongoc_collection_update_one($DATABASE, $QUERY, $$$ARGS); }"
-        selector: call_expression
-        captures: { nosql_query: QUERY }
-      - pattern: "mongoc_collection_update_many($DATABASE, $QUERY, $$$ARGS)"
-        context: "void pattern_context() { mongoc_collection_update_many($DATABASE, $QUERY, $$$ARGS); }"
-        selector: call_expression
-        captures: { nosql_query: QUERY }
-      - pattern: "mongoc_collection_aggregate($DATABASE, $FLAGS, $QUERY, $$$ARGS)"
-        context: "void pattern_context() { mongoc_collection_aggregate($DATABASE, $FLAGS, $QUERY, $$$ARGS); }"
-        selector: call_expression
-        captures: { nosql_query: QUERY }
-  tags: [database, extended-rules, nosql, query-filter]
-  ai: *extended_nosql_guidance
-  provenance:
-    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
-    references:
-      - https://mongoc.org/libmongoc/current/mongoc_collection_find_with_opts.html
-      - https://cwe.mitre.org/data/definitions/943.html
+  variants:
+    - id: cpp-extended-nosql-native
+      language: cpp
 
 - id: cpp-extended-nosql-query
   version: 1
@@ -1392,41 +646,10 @@
   cwe: [CWE-943]
   match:
     any:
-      - pattern: "$DATABASE.find($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.find($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.find_one($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.find_one($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.count_documents($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.count_documents($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.delete_one($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.delete_one($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.delete_many($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.delete_many($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.update_one($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.update_one($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.update_many($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.update_many($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.replace_one($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.replace_one($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.aggregate($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.aggregate($QUERY, $$$ARGS)"
+      - calls:
+          receiver: $DATABASE
+          methods: [find, find_one, count_documents, delete_one, delete_many, update_one, update_many, replace_one, aggregate]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGS)']
         captures: { database: DATABASE, nosql_query: QUERY }
   tags: [database, extended-rules, nosql, query-filter]
   ai: *extended_nosql_guidance
@@ -1446,41 +669,10 @@
   cwe: [CWE-943]
   match:
     any:
-      - pattern: "$DATABASE.find($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.find($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.find_one($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.find_one($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.count_documents($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.count_documents($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.delete_one($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.delete_one($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.delete_many($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.delete_many($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.update_one($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.update_one($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.update_many($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.update_many($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.replace_one($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.replace_one($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.aggregate($QUERY)"
-        captures: { database: DATABASE, nosql_query: QUERY }
-      - pattern: "$DATABASE.aggregate($QUERY, $$$ARGS)"
+      - calls:
+          receiver: $DATABASE
+          methods: [find, find_one, count_documents, delete_one, delete_many, update_one, update_many, replace_one, aggregate]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGS)']
         captures: { database: DATABASE, nosql_query: QUERY }
   tags: [database, extended-rules, nosql, query-filter]
   ai: *extended_nosql_guidance
@@ -1500,57 +692,10 @@
   cwe: [CWE-89]
   match:
     any:
-      - pattern: "$DATABASE.prepare($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.prepare($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.prepare_cached($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.prepare_cached($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.execute_batch($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.execute_batch($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.query_row($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.query_row($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.query($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.query($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.query_one($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.query_one($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.query_opt($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.query_opt($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.execute($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.execute($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.simple_query($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.simple_query($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.batch_execute($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.batch_execute($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.query_drop($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.query_drop($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.exec($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.exec($QUERY, $$$ARGS)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.exec_drop($QUERY)"
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: "$DATABASE.exec_drop($QUERY, $$$ARGS)"
+      - calls:
+          receiver: $DATABASE
+          methods: [prepare, prepare_cached, execute_batch, query_row, query, query_one, query_opt, execute, simple_query, batch_execute, query_drop, exec, exec_drop]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGS)']
         captures: { database: DATABASE, query: QUERY }
   tags: [database, extended-rules, sql, raw-query]
   ai: *extended_sql_guidance

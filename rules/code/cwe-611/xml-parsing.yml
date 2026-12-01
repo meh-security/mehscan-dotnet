@@ -6,53 +6,34 @@
   capability: xml_parsing
   confidence: medium
   cwe: [CWE-611]
-  match: &javascript_libxml2_match
+  match:
     any:
-      - pattern: '$LIBXML.XmlDocument.fromString($PAYLOAD, { option: $OPTIONS })'
+      - patterns:
+          - '$LIBXML.XmlDocument.fromString($PAYLOAD, { option: $OPTIONS })'
+          - '$LIBXML.XmlDocument.fromString($PAYLOAD, { option: $OPTIONS, $$$REST })'
         captures: { payload: PAYLOAD, options: OPTIONS }
-      - pattern: '$LIBXML.XmlDocument.fromString($PAYLOAD, { option: $OPTIONS, $$$REST })'
-        captures: { payload: PAYLOAD, options: OPTIONS }
-      - pattern: '$LIBXML.parseXmlString($PAYLOAD, { noent: true })'
-        captures: { payload: PAYLOAD }
-      - pattern: '$LIBXML.parseXmlString($PAYLOAD, { noent: true, $$$REST })'
+      - patterns:
+          - '$LIBXML.parseXmlString($PAYLOAD, { noent: true })'
+          - '$LIBXML.parseXmlString($PAYLOAD, { noent: true, $$$REST })'
         captures: { payload: PAYLOAD }
   tags: [xml, xxe, libxml2, external-entity]
-  ai: &xxe_guidance
+  ai:
     investigate:
       - whether the XML payload originates from an upload, request, message, or external service
       - whether entity substitution, DTD loading, filesystem, or network input providers are enabled
       - whether the same parser invocation disables external entities and network access
-  provenance: &libxml2_provenance
+  provenance:
     note: Explicit libxml2 XmlDocument parsing is mapped to CWE-611 review; option semantics and input provenance decide exploitability.
     references:
       - https://cwe.mitre.org/data/definitions/611.html
       - https://cheatsheetseries.owasp.org/cheatsheets/XML_External_Entity_Prevention_Cheat_Sheet.html
-
-- id: typescript-libxml2-xxe-parser
-  version: 1
-  title: TypeScript libxml2 XML parsing with explicit options
-  language: typescript
-  kind: sink
-  capability: xml_parsing
-  confidence: medium
-  cwe: [CWE-611]
-  match: *javascript_libxml2_match
-  tags: [xml, xxe, libxml2, external-entity]
-  ai: *xxe_guidance
-  provenance: *libxml2_provenance
-
-- id: tsx-libxml2-xxe-parser
-  version: 1
-  title: TSX libxml2 XML parsing with explicit options
-  language: tsx
-  kind: sink
-  capability: xml_parsing
-  confidence: medium
-  cwe: [CWE-611]
-  match: *javascript_libxml2_match
-  tags: [xml, xxe, libxml2, external-entity]
-  ai: *xxe_guidance
-  provenance: *libxml2_provenance
+  variants:
+    - id: typescript-libxml2-xxe-parser
+      language: typescript
+      title: TypeScript libxml2 XML parsing with explicit options
+    - id: tsx-libxml2-xxe-parser
+      language: tsx
+      title: TSX libxml2 XML parsing with explicit options
 
 - id: python-sax-external-entity-parser
   version: 1
@@ -64,11 +45,10 @@
   cwe: [CWE-611]
   match:
     any:
-      - pattern: parseString($PAYLOAD, parser=$PARSER)
-        captures: { payload: PAYLOAD, parser: PARSER }
-      - pattern: pulldom.parseString($PAYLOAD, parser=$PARSER)
-        captures: { payload: PAYLOAD, parser: PARSER }
-      - pattern: xml.dom.pulldom.parseString($PAYLOAD, parser=$PARSER)
+      - patterns:
+          - 'parseString($PAYLOAD, parser=$PARSER)'
+          - 'pulldom.parseString($PAYLOAD, parser=$PARSER)'
+          - 'xml.dom.pulldom.parseString($PAYLOAD, parser=$PARSER)'
         captures: { payload: PAYLOAD, parser: PARSER }
   tags: [xml, xxe, sax, pulldom, external-entity, python]
   ai:

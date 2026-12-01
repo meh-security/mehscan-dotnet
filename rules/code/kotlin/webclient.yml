@@ -7,9 +7,9 @@
   cwe: [CWE-918]
   match:
     any:
-      - pattern: $SPEC.uri($TARGET)
-        captures: { url: TARGET }
-      - pattern: $SPEC.uri($TARGET, $$$ARGS)
+      - patterns:
+          - '$SPEC.uri($TARGET)'
+          - '$SPEC.uri($TARGET, $$$ARGS)'
         captures: { url: TARGET }
       - pattern: $SPEC.uri { $$$BODY }
         captures: { url: BODY }

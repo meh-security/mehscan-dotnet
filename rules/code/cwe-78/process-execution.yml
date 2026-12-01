@@ -22,7 +22,7 @@
       - origin of the executable and arguments
       - shell interpretation and command construction
       - validation, allowlists, and authorization context
-  provenance: &prototype_provenance
+  provenance:
     note: Runtime process-launch API mapped to the CWE-78 investigation surface.
     references:
       - https://cwe.mitre.org/data/definitions/78.html
@@ -64,11 +64,10 @@
   cwe: [CWE-78]
   match:
     any:
-      - pattern: child_process.exec($COMMAND)
-        captures: { command: COMMAND }
-      - pattern: child_process.execSync($COMMAND)
-        captures: { command: COMMAND }
-      - pattern: child_process.execFile($COMMAND)
+      - calls:
+          receiver: child_process
+          methods: [exec, execSync, execFile]
+          arguments: ['($COMMAND)']
         captures: { command: COMMAND }
       - pattern: child_process.execFile($COMMAND, $$$ARGUMENTS)
         captures: { command: COMMAND, arguments: ARGUMENTS }
@@ -88,7 +87,7 @@
         captures: { command: COMMAND }
       - pattern: child_process.fork($COMMAND, $$$ARGUMENTS)
         captures: { command: COMMAND, arguments: ARGUMENTS }
-  symbols: &node_process_symbols
+  symbols:
     - canonical: child_process.exec
       captures: { command: 0 }
     - canonical: child_process.execSync
@@ -105,87 +104,16 @@
       captures: { command: 0, arguments: 1 }
   tags: [command, process, nodejs]
   ai: *process_guidance
-  provenance: &node_process_provenance
+  provenance:
     note: Node.js child-process APIs mapped to the CWE-78 investigation surface.
     references:
       - https://cwe.mitre.org/data/definitions/78.html
       - https://nodejs.org/api/child_process.html
-
-- id: typescript-child-process
-  version: 1
-  title: Node.js child process execution
-  language: typescript
-  kind: sink
-  capability: process_execution
-  cwe: [CWE-78]
-  match:
-    any:
-      - pattern: child_process.exec($COMMAND)
-        captures: { command: COMMAND }
-      - pattern: child_process.execSync($COMMAND)
-        captures: { command: COMMAND }
-      - pattern: child_process.execFile($COMMAND)
-        captures: { command: COMMAND }
-      - pattern: child_process.execFile($COMMAND, $$$ARGUMENTS)
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: child_process.execFileSync($COMMAND)
-        captures: { command: COMMAND }
-      - pattern: child_process.execFileSync($COMMAND, $$$ARGUMENTS)
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: child_process.spawn($COMMAND)
-        captures: { command: COMMAND }
-      - pattern: child_process.spawn($COMMAND, $$$ARGUMENTS)
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: child_process.spawnSync($COMMAND)
-        captures: { command: COMMAND }
-      - pattern: child_process.spawnSync($COMMAND, $$$ARGUMENTS)
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: child_process.fork($COMMAND)
-        captures: { command: COMMAND }
-      - pattern: child_process.fork($COMMAND, $$$ARGUMENTS)
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-  symbols: *node_process_symbols
-  tags: [command, process, nodejs]
-  ai: *process_guidance
-  provenance: *node_process_provenance
-
-- id: tsx-child-process
-  version: 1
-  title: Node.js child process execution
-  language: tsx
-  kind: sink
-  capability: process_execution
-  cwe: [CWE-78]
-  match:
-    any:
-      - pattern: child_process.exec($COMMAND)
-        captures: { command: COMMAND }
-      - pattern: child_process.execSync($COMMAND)
-        captures: { command: COMMAND }
-      - pattern: child_process.execFile($COMMAND)
-        captures: { command: COMMAND }
-      - pattern: child_process.execFile($COMMAND, $$$ARGUMENTS)
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: child_process.execFileSync($COMMAND)
-        captures: { command: COMMAND }
-      - pattern: child_process.execFileSync($COMMAND, $$$ARGUMENTS)
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: child_process.spawn($COMMAND)
-        captures: { command: COMMAND }
-      - pattern: child_process.spawn($COMMAND, $$$ARGUMENTS)
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: child_process.spawnSync($COMMAND)
-        captures: { command: COMMAND }
-      - pattern: child_process.spawnSync($COMMAND, $$$ARGUMENTS)
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: child_process.fork($COMMAND)
-        captures: { command: COMMAND }
-      - pattern: child_process.fork($COMMAND, $$$ARGUMENTS)
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-  symbols: *node_process_symbols
-  tags: [command, process, nodejs]
-  ai: *process_guidance
-  provenance: *node_process_provenance
+  variants:
+    - id: typescript-child-process
+      language: typescript
+    - id: tsx-child-process
+      language: tsx
 
 - id: python-process-execution
   version: 1
@@ -196,37 +124,20 @@
   cwe: [CWE-78]
   match:
     any:
-      - pattern: os.system($COMMAND)
+      - patterns:
+          - 'os.system($COMMAND)'
+          - 'os.popen($COMMAND)'
         captures: { command: COMMAND }
-      - pattern: os.popen($COMMAND)
+      - calls:
+          receiver: subprocess
+          methods: [Popen, run, call, check_call, check_output]
+          arguments: ['($COMMAND)', '($COMMAND, $$$ARGUMENTS)']
         captures: { command: COMMAND }
-      - pattern: subprocess.Popen($COMMAND)
-        captures: { command: COMMAND }
-      - pattern: subprocess.Popen($COMMAND, $$$ARGUMENTS)
-        captures: { command: COMMAND }
-      - pattern: subprocess.run($COMMAND)
-        captures: { command: COMMAND }
-      - pattern: subprocess.run($COMMAND, $$$ARGUMENTS)
-        captures: { command: COMMAND }
-      - pattern: subprocess.call($COMMAND)
-        captures: { command: COMMAND }
-      - pattern: subprocess.call($COMMAND, $$$ARGUMENTS)
-        captures: { command: COMMAND }
-      - pattern: subprocess.check_call($COMMAND)
-        captures: { command: COMMAND }
-      - pattern: subprocess.check_call($COMMAND, $$$ARGUMENTS)
-        captures: { command: COMMAND }
-      - pattern: subprocess.check_output($COMMAND)
-        captures: { command: COMMAND }
-      - pattern: subprocess.check_output($COMMAND, $$$ARGUMENTS)
-        captures: { command: COMMAND }
-      - pattern: subprocess.getoutput($COMMAND)
-        captures: { command: COMMAND }
-      - pattern: subprocess.getstatusoutput($COMMAND)
-        captures: { command: COMMAND }
-      - pattern: asyncio.create_subprocess_shell($COMMAND)
-        captures: { command: COMMAND }
-      - pattern: asyncio.create_subprocess_shell($COMMAND, $$$ARGUMENTS)
+      - patterns:
+          - 'subprocess.getoutput($COMMAND)'
+          - 'subprocess.getstatusoutput($COMMAND)'
+          - 'asyncio.create_subprocess_shell($COMMAND)'
+          - 'asyncio.create_subprocess_shell($COMMAND, $$$ARGUMENTS)'
         captures: { command: COMMAND }
       - pattern: asyncio.create_subprocess_exec($COMMAND, $$$ARGUMENTS)
         captures: { command: COMMAND, arguments: ARGUMENTS }
@@ -240,23 +151,20 @@
         captures: { command: COMMAND, arguments: ARGUMENTS }
       - pattern: os.execvpe($COMMAND, $ARGUMENTS, $ENVIRONMENT)
         captures: { command: COMMAND, arguments: ARGUMENTS, environment: ENVIRONMENT }
-      - pattern: os.execl($COMMAND, $$$ARGUMENTS)
+      - calls:
+          receiver: os
+          methods: [execl, execlp, execlpe]
+          arguments: ['($COMMAND, $$$ARGUMENTS)']
         captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: os.execlp($COMMAND, $$$ARGUMENTS)
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: os.execlpe($COMMAND, $$$ARGUMENTS)
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: os.posix_spawn($COMMAND, $ARGUMENTS, $ENVIRONMENT)
+      - calls:
+          receiver: os
+          methods: [posix_spawn, posix_spawnp]
+          arguments: ['($COMMAND, $ARGUMENTS, $ENVIRONMENT)']
         captures: { command: COMMAND, arguments: ARGUMENTS, environment: ENVIRONMENT }
-      - pattern: os.posix_spawnp($COMMAND, $ARGUMENTS, $ENVIRONMENT)
-        captures: { command: COMMAND, arguments: ARGUMENTS, environment: ENVIRONMENT }
-      - pattern: os.spawnl($MODE, $COMMAND, $$$ARGUMENTS)
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: os.spawnle($MODE, $COMMAND, $$$ARGUMENTS)
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: os.spawnlp($MODE, $COMMAND, $$$ARGUMENTS)
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: os.spawnlpe($MODE, $COMMAND, $$$ARGUMENTS)
+      - calls:
+          receiver: os
+          methods: [spawnl, spawnle, spawnlp, spawnlpe]
+          arguments: ['($MODE, $COMMAND, $$$ARGUMENTS)']
         captures: { command: COMMAND, arguments: ARGUMENTS }
       - pattern: os.spawnv($MODE, $COMMAND, $ARGUMENTS)
         captures: { command: COMMAND, arguments: ARGUMENTS }
@@ -380,11 +288,10 @@
   cwe: [CWE-78]
   match:
     any:
-      - pattern: Command::new($COMMAND)
-        captures: { command: COMMAND, executable: COMMAND }
-      - pattern: std::process::Command::new($COMMAND)
-        captures: { command: COMMAND, executable: COMMAND }
-      - pattern: $BUILDER::new($COMMAND)
+      - patterns:
+          - 'Command::new($COMMAND)'
+          - 'std::process::Command::new($COMMAND)'
+          - '$BUILDER::new($COMMAND)'
         captures: { command: COMMAND, executable: COMMAND }
       - pattern: $COMMAND.arg($ARGUMENT)
         captures: { arguments: ARGUMENT }
@@ -405,26 +312,19 @@
   kind: sink
   capability: process_execution
   cwe: [CWE-78]
-  match: &native_process_match
+  match:
     any:
       - pattern: system($COMMAND)
         context: |
           void pattern_context() { system($COMMAND); }
         selector: call_expression
         captures: { command: COMMAND }
-      - pattern: popen($COMMAND, $MODE)
+      - patterns:
+          - 'popen($COMMAND, $MODE)'
+          - '_popen($COMMAND, $MODE)'
+          - '_wpopen($COMMAND, $MODE)'
         context: |
-          void pattern_context() { popen($COMMAND, $MODE); }
-        selector: call_expression
-        captures: { command: COMMAND, mode: MODE }
-      - pattern: _popen($COMMAND, $MODE)
-        context: |
-          void pattern_context() { _popen($COMMAND, $MODE); }
-        selector: call_expression
-        captures: { command: COMMAND, mode: MODE }
-      - pattern: _wpopen($COMMAND, $MODE)
-        context: |
-          void pattern_context() { _wpopen($COMMAND, $MODE); }
+          void pattern_context() { {pattern}; }
         selector: call_expression
         captures: { command: COMMAND, mode: MODE }
       - pattern: _wsystem($COMMAND)
@@ -442,79 +342,39 @@
           void pattern_context() { execve($COMMAND, $ARGUMENTS, $ENVIRONMENT); }
         selector: call_expression
         captures: { command: COMMAND, arguments: ARGUMENTS, environment: ENVIRONMENT }
-      - pattern: execl($COMMAND, $ARGUMENT_ZERO, $$$ARGUMENTS)
+      - patterns:
+          - 'execl($COMMAND, $ARGUMENT_ZERO, $$$ARGUMENTS)'
+          - 'execlp($COMMAND, $ARGUMENT_ZERO, $$$ARGUMENTS)'
+          - 'execlpe($COMMAND, $ARGUMENT_ZERO, $$$ARGUMENTS)'
+          - 'execvp($COMMAND, $ARGUMENTS)'
         context: |
-          void pattern_context() { execl($COMMAND, $ARGUMENT_ZERO, $$$ARGUMENTS); }
+          void pattern_context() { {pattern}; }
         selector: call_expression
         captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: execlp($COMMAND, $ARGUMENT_ZERO, $$$ARGUMENTS)
+      - patterns:
+          - 'execvpe($COMMAND, $ARGUMENTS, $ENVIRONMENT)'
+          - 'posix_spawn($PID, $COMMAND, $FILE_ACTIONS, $ATTRIBUTES, $ARGUMENTS, $ENVIRONMENT)'
+          - 'posix_spawnp($PID, $COMMAND, $FILE_ACTIONS, $ATTRIBUTES, $ARGUMENTS, $ENVIRONMENT)'
         context: |
-          void pattern_context() { execlp($COMMAND, $ARGUMENT_ZERO, $$$ARGUMENTS); }
-        selector: call_expression
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: execlpe($COMMAND, $ARGUMENT_ZERO, $$$ARGUMENTS)
-        context: |
-          void pattern_context() { execlpe($COMMAND, $ARGUMENT_ZERO, $$$ARGUMENTS); }
-        selector: call_expression
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: execvp($COMMAND, $ARGUMENTS)
-        context: |
-          void pattern_context() { execvp($COMMAND, $ARGUMENTS); }
-        selector: call_expression
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: execvpe($COMMAND, $ARGUMENTS, $ENVIRONMENT)
-        context: |
-          void pattern_context() { execvpe($COMMAND, $ARGUMENTS, $ENVIRONMENT); }
+          void pattern_context() { {pattern}; }
         selector: call_expression
         captures: { command: COMMAND, arguments: ARGUMENTS, environment: ENVIRONMENT }
-      - pattern: posix_spawn($PID, $COMMAND, $FILE_ACTIONS, $ATTRIBUTES, $ARGUMENTS, $ENVIRONMENT)
+      - patterns:
+          - 'CreateProcessA($APPLICATION, $COMMAND_LINE, $$$ARGUMENTS)'
+          - 'CreateProcessW($APPLICATION, $COMMAND_LINE, $$$ARGUMENTS)'
+          - 'CreateProcessAsUserA($TOKEN, $APPLICATION, $COMMAND_LINE, $$$ARGUMENTS)'
+          - 'CreateProcessAsUserW($TOKEN, $APPLICATION, $COMMAND_LINE, $$$ARGUMENTS)'
+          - 'CreateProcessWithTokenW($TOKEN, $LOGON_FLAGS, $APPLICATION, $COMMAND_LINE, $$$ARGUMENTS)'
+          - 'CreateProcessWithLogonW($USERNAME, $DOMAIN, $PASSWORD, $LOGON_FLAGS, $APPLICATION, $COMMAND_LINE, $$$ARGUMENTS)'
         context: |
-          void pattern_context() { posix_spawn($PID, $COMMAND, $FILE_ACTIONS, $ATTRIBUTES, $ARGUMENTS, $ENVIRONMENT); }
-        selector: call_expression
-        captures: { command: COMMAND, arguments: ARGUMENTS, environment: ENVIRONMENT }
-      - pattern: posix_spawnp($PID, $COMMAND, $FILE_ACTIONS, $ATTRIBUTES, $ARGUMENTS, $ENVIRONMENT)
-        context: |
-          void pattern_context() { posix_spawnp($PID, $COMMAND, $FILE_ACTIONS, $ATTRIBUTES, $ARGUMENTS, $ENVIRONMENT); }
-        selector: call_expression
-        captures: { command: COMMAND, arguments: ARGUMENTS, environment: ENVIRONMENT }
-      - pattern: CreateProcessA($APPLICATION, $COMMAND_LINE, $$$ARGUMENTS)
-        context: |
-          void pattern_context() { CreateProcessA($APPLICATION, $COMMAND_LINE, $$$ARGUMENTS); }
+          void pattern_context() { {pattern}; }
         selector: call_expression
         captures: { command: APPLICATION, arguments: COMMAND_LINE }
-      - pattern: CreateProcessW($APPLICATION, $COMMAND_LINE, $$$ARGUMENTS)
+      - patterns:
+          - 'ShellExecuteA($WINDOW, $OPERATION, $COMMAND, $ARGUMENTS, $DIRECTORY, $SHOW)'
+          - 'ShellExecuteW($WINDOW, $OPERATION, $COMMAND, $ARGUMENTS, $DIRECTORY, $SHOW)'
         context: |
-          void pattern_context() { CreateProcessW($APPLICATION, $COMMAND_LINE, $$$ARGUMENTS); }
-        selector: call_expression
-        captures: { command: APPLICATION, arguments: COMMAND_LINE }
-      - pattern: CreateProcessAsUserA($TOKEN, $APPLICATION, $COMMAND_LINE, $$$ARGUMENTS)
-        context: |
-          void pattern_context() { CreateProcessAsUserA($TOKEN, $APPLICATION, $COMMAND_LINE, $$$ARGUMENTS); }
-        selector: call_expression
-        captures: { command: APPLICATION, arguments: COMMAND_LINE }
-      - pattern: CreateProcessAsUserW($TOKEN, $APPLICATION, $COMMAND_LINE, $$$ARGUMENTS)
-        context: |
-          void pattern_context() { CreateProcessAsUserW($TOKEN, $APPLICATION, $COMMAND_LINE, $$$ARGUMENTS); }
-        selector: call_expression
-        captures: { command: APPLICATION, arguments: COMMAND_LINE }
-      - pattern: CreateProcessWithTokenW($TOKEN, $LOGON_FLAGS, $APPLICATION, $COMMAND_LINE, $$$ARGUMENTS)
-        context: |
-          void pattern_context() { CreateProcessWithTokenW($TOKEN, $LOGON_FLAGS, $APPLICATION, $COMMAND_LINE, $$$ARGUMENTS); }
-        selector: call_expression
-        captures: { command: APPLICATION, arguments: COMMAND_LINE }
-      - pattern: CreateProcessWithLogonW($USERNAME, $DOMAIN, $PASSWORD, $LOGON_FLAGS, $APPLICATION, $COMMAND_LINE, $$$ARGUMENTS)
-        context: |
-          void pattern_context() { CreateProcessWithLogonW($USERNAME, $DOMAIN, $PASSWORD, $LOGON_FLAGS, $APPLICATION, $COMMAND_LINE, $$$ARGUMENTS); }
-        selector: call_expression
-        captures: { command: APPLICATION, arguments: COMMAND_LINE }
-      - pattern: ShellExecuteA($WINDOW, $OPERATION, $COMMAND, $ARGUMENTS, $DIRECTORY, $SHOW)
-        context: |
-          void pattern_context() { ShellExecuteA($WINDOW, $OPERATION, $COMMAND, $ARGUMENTS, $DIRECTORY, $SHOW); }
-        selector: call_expression
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: ShellExecuteW($WINDOW, $OPERATION, $COMMAND, $ARGUMENTS, $DIRECTORY, $SHOW)
-        context: |
-          void pattern_context() { ShellExecuteW($WINDOW, $OPERATION, $COMMAND, $ARGUMENTS, $DIRECTORY, $SHOW); }
+          void pattern_context() { {pattern}; }
         selector: call_expression
         captures: { command: COMMAND, arguments: ARGUMENTS }
       - pattern: WinExec($COMMAND, $SHOW)
@@ -523,7 +383,7 @@
         selector: call_expression
         captures: { command: COMMAND }
   tags: [command, process, native]
-  ai: &native_process_guidance
+  ai:
     investigate:
       - whether external input controls the executable, shell program, or arguments
       - shell interpretation, PATH lookup, environment inheritance, and current working directory
@@ -533,20 +393,13 @@
       - confirm attacker influence over the captured command or argument value
     exclude:
       - do not report an execution API alone without a controllable security-sensitive value
-  provenance: &native_process_provenance
+  provenance:
     note: Native shell and direct process-launch APIs are mapped to the shared CWE-78 evidence and bounded-relationship surface.
     references:
       - https://cwe.mitre.org/data/definitions/78.html
       - https://pubs.opengroup.org/onlinepubs/9799919799/functions/exec.html
-
-- id: cpp-process-execution
-  version: 1
-  title: C++ process or shell execution
-  language: cpp
-  kind: sink
-  capability: process_execution
-  cwe: [CWE-78]
-  match: *native_process_match
-  tags: [command, process, native, cpp]
-  ai: *native_process_guidance
-  provenance: *native_process_provenance
+  variants:
+    - id: cpp-process-execution
+      language: cpp
+      title: C++ process or shell execution
+      tags: [command, process, native, cpp]

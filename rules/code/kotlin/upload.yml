@@ -62,9 +62,9 @@
   cwe: [CWE-94]
   match:
     any:
-      - pattern: $ENGINE.eval($CODE)
-        captures: { code: CODE }
-      - pattern: $ENGINE.eval($CODE, $CONTEXT)
+      - patterns:
+          - '$ENGINE.eval($CODE)'
+          - '$ENGINE.eval($CODE, $CONTEXT)'
         captures: { code: CODE }
   tags: [kotlin, jvm, code]
   ai:

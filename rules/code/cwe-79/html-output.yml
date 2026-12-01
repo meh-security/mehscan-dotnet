@@ -7,9 +7,9 @@
   cwe: [CWE-79]
   match:
     any:
-      - pattern: $RESPONSE.WriteAsync($HTML)
-        captures: { content: HTML }
-      - pattern: Results.Content($HTML, "text/html")
+      - patterns:
+          - '$RESPONSE.WriteAsync($HTML)'
+          - 'Results.Content($HTML, "text/html")'
         captures: { content: HTML }
   tags: [http, response, html, xss]
   ai: &html_guidance
@@ -33,21 +33,15 @@
   cwe: [CWE-79]
   match:
     any:
-      - pattern: Html.Raw($HTML)
-        captures: { content: HTML }
-      - pattern: Content($HTML, "text/html")
-        captures: { content: HTML }
-      - pattern: Content($HTML, "text/html; charset=utf-8")
-        captures: { content: HTML }
-      - pattern: new HtmlString($HTML)
-        captures: { content: HTML }
-      - pattern: new MarkupString($HTML)
-        captures: { content: HTML }
-      - pattern: MvcHtmlString.Create($HTML)
-        captures: { content: HTML }
-      - pattern: HtmlString.Create($HTML)
-        captures: { content: HTML }
-      - pattern: $BUILDER.AppendHtml($HTML)
+      - patterns:
+          - 'Html.Raw($HTML)'
+          - 'Content($HTML, "text/html")'
+          - 'Content($HTML, "text/html; charset=utf-8")'
+          - 'new HtmlString($HTML)'
+          - 'new MarkupString($HTML)'
+          - 'MvcHtmlString.Create($HTML)'
+          - 'HtmlString.Create($HTML)'
+          - '$BUILDER.AppendHtml($HTML)'
         captures: { content: HTML }
   tags: [http, response, html, xss, aspnet-core, razor, blazor, trusted-markup]
   ai: *html_guidance
@@ -82,47 +76,29 @@
   kind: sink
   capability: html_output
   cwe: [CWE-79]
-  match: &javascript_html_match
+  match:
     any:
-      - pattern: res.send($HTML)
-        captures: { content: HTML }
-      - pattern: res.write($HTML)
-        captures: { content: HTML }
-      - pattern: res.end($HTML)
+      - patterns:
+          - 'res.send($HTML)'
+          - 'res.write($HTML)'
+          - 'res.end($HTML)'
         captures: { content: HTML }
       - pattern: res.render($TEMPLATE, $$$DATA)
         captures: { template: TEMPLATE, content: DATA }
   tags: [http, response, html, xss, express]
   ai: *html_guidance
-  provenance: &javascript_html_provenance
+  provenance:
     note: Express rendering and Node response-body writes mapped to CWE-79 review.
     references:
       - https://cwe.mitre.org/data/definitions/79.html
       - https://expressjs.com/en/4x/api.html#res.send
-
-- id: typescript-html-output
-  version: 1
-  title: TypeScript Express response output
-  language: typescript
-  kind: sink
-  capability: html_output
-  cwe: [CWE-79]
-  match: *javascript_html_match
-  tags: [http, response, html, xss, express]
-  ai: *html_guidance
-  provenance: *javascript_html_provenance
-
-- id: tsx-html-output
-  version: 1
-  title: TSX Express response output
-  language: tsx
-  kind: sink
-  capability: html_output
-  cwe: [CWE-79]
-  match: *javascript_html_match
-  tags: [http, response, html, xss, express]
-  ai: *html_guidance
-  provenance: *javascript_html_provenance
+  variants:
+    - id: typescript-html-output
+      language: typescript
+      title: TypeScript Express response output
+    - id: tsx-html-output
+      language: tsx
+      title: TSX Express response output
 
 - id: javascript-angular-html-trust-bypass
   version: 1
@@ -132,53 +108,28 @@
   capability: html_output
   confidence: high
   cwe: [CWE-79]
-  match: &angular_html_bypass_match
+  match:
     any:
-      - pattern: $SANITIZER.bypassSecurityTrustHtml($HTML)
-        captures: { content: HTML }
-      - pattern: $SANITIZER.bypassSecurityTrustScript($HTML)
-        captures: { content: HTML }
-      - pattern: $SANITIZER.bypassSecurityTrustUrl($HTML)
-        captures: { content: HTML }
-      - pattern: $SANITIZER.bypassSecurityTrustResourceUrl($HTML)
-        captures: { content: HTML }
-      - pattern: document.write($HTML)
-        captures: { content: HTML }
-      - pattern: $WINDOW.document.write($HTML)
+      - patterns:
+          - '$SANITIZER.bypassSecurityTrustHtml($HTML)'
+          - '$SANITIZER.bypassSecurityTrustScript($HTML)'
+          - '$SANITIZER.bypassSecurityTrustUrl($HTML)'
+          - '$SANITIZER.bypassSecurityTrustResourceUrl($HTML)'
+          - 'document.write($HTML)'
+          - '$WINDOW.document.write($HTML)'
         captures: { content: HTML }
   tags: [browser, angular, trusted-content-bypass, xss]
   ai: *html_guidance
-  provenance: &angular_html_bypass_provenance
+  provenance:
     note: Angular sanitizer bypass APIs and browser document writes explicitly cross the browser content trust boundary.
     references:
       - https://cwe.mitre.org/data/definitions/79.html
       - https://angular.dev/best-practices/security
-
-- id: typescript-angular-html-trust-bypass
-  version: 1
-  title: Angular trusted browser content bypass
-  language: typescript
-  kind: sink
-  capability: html_output
-  confidence: high
-  cwe: [CWE-79]
-  match: *angular_html_bypass_match
-  tags: [browser, angular, trusted-content-bypass, xss]
-  ai: *html_guidance
-  provenance: *angular_html_bypass_provenance
-
-- id: tsx-angular-html-trust-bypass
-  version: 1
-  title: Angular trusted browser content bypass
-  language: tsx
-  kind: sink
-  capability: html_output
-  confidence: high
-  cwe: [CWE-79]
-  match: *angular_html_bypass_match
-  tags: [browser, angular, trusted-content-bypass, xss]
-  ai: *html_guidance
-  provenance: *angular_html_bypass_provenance
+  variants:
+    - id: typescript-angular-html-trust-bypass
+      language: typescript
+    - id: tsx-angular-html-trust-bypass
+      language: tsx
 
 - id: python-html-output
   version: 1
@@ -213,13 +164,11 @@
   cwe: [CWE-79]
   match:
     any:
-      - pattern: mark_safe($HTML)
-        captures: { content: HTML }
-      - pattern: django.utils.safestring.mark_safe($HTML)
-        captures: { content: HTML }
-      - pattern: Markup($HTML)
-        captures: { content: HTML }
-      - pattern: markupsafe.Markup($HTML)
+      - patterns:
+          - 'mark_safe($HTML)'
+          - 'django.utils.safestring.mark_safe($HTML)'
+          - 'Markup($HTML)'
+          - 'markupsafe.Markup($HTML)'
         captures: { content: HTML }
   symbols:
     - canonical: django.utils.safestring.mark_safe
@@ -313,9 +262,9 @@
   cwe: [CWE-79]
   match:
     any:
-      - pattern: Html($CONTENT)
-        captures: { content: CONTENT }
-      - pattern: axum::response::Html($CONTENT)
+      - patterns:
+          - 'Html($CONTENT)'
+          - 'axum::response::Html($CONTENT)'
         captures: { content: CONTENT }
   tags: [http, response, html, xss, rust, axum]
   ai: *html_guidance
@@ -335,9 +284,9 @@
   cwe: [CWE-79]
   match:
     any:
-      - pattern: Response::with(($STATUS, $CONTENT))
-        captures: { status: STATUS, content: CONTENT }
-      - pattern: iron::Response::with(($STATUS, $CONTENT))
+      - patterns:
+          - 'Response::with(($STATUS, $CONTENT))'
+          - 'iron::Response::with(($STATUS, $CONTENT))'
         captures: { status: STATUS, content: CONTENT }
   tags: [http, response, html, xss, rust, iron]
   ai: *html_guidance

@@ -45,9 +45,9 @@
   cwe: [CWE-20]
   match:
     any:
-      - pattern: $REQUEST.bodyToMono(String::class.java)
-        captures: { value: REQUEST }
-      - pattern: $REQUEST.bodyToMono(kotlin.String::class.java)
+      - patterns:
+          - '$REQUEST.bodyToMono(String::class.java)'
+          - '$REQUEST.bodyToMono(kotlin.String::class.java)'
         captures: { value: REQUEST }
   tags: [kotlin, spring, webflux]
   ai: *webflux-guidance

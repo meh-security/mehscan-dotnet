@@ -13,11 +13,10 @@
         captures: { algorithm: TYPE }
       - pattern: $TYPE.Create($ALGORITHM)
         captures: { algorithm: ALGORITHM }
-      - pattern: $TYPE.HashData($DATA, $$$ARGUMENTS)
-        captures: { algorithm: TYPE, data: DATA }
-      - pattern: $TYPE.HashDataAsync($DATA, $$$ARGUMENTS)
-        captures: { algorithm: TYPE, data: DATA }
-      - pattern: $TYPE.TryHashData($DATA, $$$ARGUMENTS)
+      - calls:
+          receiver: $TYPE
+          methods: [HashData, HashDataAsync, TryHashData]
+          arguments: ['($DATA, $$$ARGUMENTS)']
         captures: { algorithm: TYPE, data: DATA }
       - pattern: new $TYPE($$$ARGUMENTS)
         captures: { algorithm: TYPE }
@@ -141,48 +140,29 @@
   kind: security_configuration
   capability: cryptographic_hash
   cwe: [CWE-327]
-  match: &javascript_hash_match
+  match:
     any:
-      - pattern: crypto.createHash($ALGORITHM)
+      - patterns:
+          - 'crypto.createHash($ALGORITHM)'
+          - 'crypto.createHash($ALGORITHM, $$$OPTIONS)'
         captures: { algorithm: ALGORITHM }
-      - pattern: crypto.createHash($ALGORITHM, $$$OPTIONS)
-        captures: { algorithm: ALGORITHM }
-  symbols: &javascript_hash_symbols
+  symbols:
     - canonical: crypto.createHash
       captures: { algorithm: 0 }
   tags: [cryptography, hash, algorithm-selection]
   ai: *hash_guidance
-  provenance: &javascript_hash_provenance
+  provenance:
     note: Node.js createHash algorithm selection mapped to CWE-327 review.
     references:
       - https://cwe.mitre.org/data/definitions/327.html
       - https://nodejs.org/api/crypto.html#cryptocreatehashalgorithm-options
-
-- id: typescript-hash-algorithm-selection
-  version: 1
-  title: TypeScript hash algorithm selection
-  language: typescript
-  kind: security_configuration
-  capability: cryptographic_hash
-  cwe: [CWE-327]
-  match: *javascript_hash_match
-  symbols: *javascript_hash_symbols
-  tags: [cryptography, hash, algorithm-selection]
-  ai: *hash_guidance
-  provenance: *javascript_hash_provenance
-
-- id: tsx-hash-algorithm-selection
-  version: 1
-  title: TSX hash algorithm selection
-  language: tsx
-  kind: security_configuration
-  capability: cryptographic_hash
-  cwe: [CWE-327]
-  match: *javascript_hash_match
-  symbols: *javascript_hash_symbols
-  tags: [cryptography, hash, algorithm-selection]
-  ai: *hash_guidance
-  provenance: *javascript_hash_provenance
+  variants:
+    - id: typescript-hash-algorithm-selection
+      language: typescript
+      title: TypeScript hash algorithm selection
+    - id: tsx-hash-algorithm-selection
+      language: tsx
+      title: TSX hash algorithm selection
 
 - id: python-hash-algorithm-selection
   version: 1
@@ -193,9 +173,9 @@
   cwe: [CWE-327]
   match:
     any:
-      - pattern: hashlib.new($ALGORITHM)
-        captures: { algorithm: ALGORITHM }
-      - pattern: hashlib.new($ALGORITHM, $$$ARGUMENTS)
+      - patterns:
+          - 'hashlib.new($ALGORITHM)'
+          - 'hashlib.new($ALGORITHM, $$$ARGUMENTS)'
         captures: { algorithm: ALGORITHM }
   symbols:
     - canonical: hashlib.new
@@ -241,7 +221,7 @@
   kind: security_configuration
   capability: cryptographic_hash
   cwe: [CWE-327]
-  match: &openssl_hash_match
+  match:
     any:
       - pattern: EVP_get_digestbyname($ALGORITHM)
         context: |
@@ -254,7 +234,7 @@
         selector: call_expression
         captures: { context: CONTEXT, algorithm: ALGORITHM }
   tags: [cryptography, hash, openssl, native]
-  ai: &openssl_hash_guidance
+  ai:
     investigate:
       - the effective digest and its security purpose
       - whether collision resistance, password cost, signatures, authentication, or integrity are required
@@ -264,20 +244,13 @@
     exclude:
       - do not report a weak digest used only as a non-security checksum or compatibility identifier
       - do not classify dynamic selection without resolving a weak effective digest and sensitive purpose
-  provenance: &openssl_hash_provenance
+  provenance:
     note: OpenSSL EVP digest selection is mapped to contextual CWE-327 review rather than treating every digest operation as insecure.
     references:
       - https://cwe.mitre.org/data/definitions/327.html
       - https://docs.openssl.org/3.0/man3/EVP_DigestInit/
-
-- id: cpp-openssl-hash-selection
-  version: 1
-  title: C++ OpenSSL hash algorithm selection
-  language: cpp
-  kind: security_configuration
-  capability: cryptographic_hash
-  cwe: [CWE-327]
-  match: *openssl_hash_match
-  tags: [cryptography, hash, openssl, native, cpp]
-  ai: *openssl_hash_guidance
-  provenance: *openssl_hash_provenance
+  variants:
+    - id: cpp-openssl-hash-selection
+      language: cpp
+      title: C++ OpenSSL hash algorithm selection
+      tags: [cryptography, hash, openssl, native, cpp]

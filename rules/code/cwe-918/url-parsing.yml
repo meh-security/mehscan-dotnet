@@ -8,9 +8,9 @@
   cwe: [CWE-918]
   match:
     any:
-      - pattern: new Uri($VALUE)
-        captures: { value: VALUE }
-      - pattern: new Uri($VALUE, UriKind.Absolute)
+      - patterns:
+          - 'new Uri($VALUE)'
+          - 'new Uri($VALUE, UriKind.Absolute)'
         captures: { value: VALUE }
   tags: [http, network, ssrf, url, parsing, dotnet]
   ai: &url_parsing_guidance
@@ -35,9 +35,9 @@
   cwe: [CWE-918]
   match:
     any:
-      - pattern: URI.create($VALUE)
-        captures: { value: VALUE }
-      - pattern: new URI($VALUE)
+      - patterns:
+          - 'URI.create($VALUE)'
+          - 'new URI($VALUE)'
         captures: { value: VALUE }
   tags: [http, network, ssrf, url, parsing, java]
   ai: *url_parsing_guidance
@@ -55,7 +55,7 @@
   capability: url_parsing
   confidence: medium
   cwe: [CWE-918]
-  match: &javascript_url_parsing_match
+  match:
     any:
       - pattern: new URL($VALUE)
         captures: { value: VALUE }
@@ -63,37 +63,20 @@
         captures: { value: VALUE, base: BASE }
   tags: [http, network, ssrf, url, parsing, javascript]
   ai: *url_parsing_guidance
-  provenance: &javascript_url_parsing_provenance
+  provenance:
     note: WHATWG URL construction mapped to contextual URL parsing evidence.
     references:
       - https://cwe.mitre.org/data/definitions/918.html
       - https://developer.mozilla.org/en-US/docs/Web/API/URL/URL
-
-- id: typescript-url-parsing
-  version: 1
-  title: TypeScript URL parsing
-  language: typescript
-  kind: sanitizer
-  capability: url_parsing
-  confidence: medium
-  cwe: [CWE-918]
-  match: *javascript_url_parsing_match
-  tags: [http, network, ssrf, url, parsing, typescript]
-  ai: *url_parsing_guidance
-  provenance: *javascript_url_parsing_provenance
-
-- id: tsx-url-parsing
-  version: 1
-  title: TSX URL parsing
-  language: tsx
-  kind: sanitizer
-  capability: url_parsing
-  confidence: medium
-  cwe: [CWE-918]
-  match: *javascript_url_parsing_match
-  tags: [http, network, ssrf, url, parsing, tsx]
-  ai: *url_parsing_guidance
-  provenance: *javascript_url_parsing_provenance
+  variants:
+    - id: typescript-url-parsing
+      language: typescript
+      title: TypeScript URL parsing
+      tags: [http, network, ssrf, url, parsing, typescript]
+    - id: tsx-url-parsing
+      language: tsx
+      title: TSX URL parsing
+      tags: [http, network, ssrf, url, parsing, tsx]
 
 - id: python-url-parsing
   version: 1
@@ -105,9 +88,9 @@
   cwe: [CWE-918]
   match:
     any:
-      - pattern: urllib.parse.urlparse($VALUE)
-        captures: { value: VALUE }
-      - pattern: urllib.parse.urlsplit($VALUE)
+      - patterns:
+          - 'urllib.parse.urlparse($VALUE)'
+          - 'urllib.parse.urlsplit($VALUE)'
         captures: { value: VALUE }
   symbols:
     - canonical: urllib.parse.urlparse
@@ -162,9 +145,9 @@
   cwe: [CWE-918]
   match:
     any:
-      - pattern: Url::parse($VALUE)
-        captures: { value: VALUE }
-      - pattern: url::Url::parse($VALUE)
+      - patterns:
+          - 'Url::parse($VALUE)'
+          - 'url::Url::parse($VALUE)'
         captures: { value: VALUE }
   tags: [http, network, ssrf, url, parsing, rust]
   ai: *url_parsing_guidance

@@ -7,9 +7,9 @@
   cwe: [CWE-347]
   match:
     any:
-      - pattern: $JWT.decode($TOKEN)
-        captures: { token: TOKEN }
-      - pattern: $JWT.decodeJwt($TOKEN)
+      - patterns:
+          - '$JWT.decode($TOKEN)'
+          - '$JWT.decodeJwt($TOKEN)'
         captures: { token: TOKEN }
   tags: [kotlin, jvm, jwt]
   ai:

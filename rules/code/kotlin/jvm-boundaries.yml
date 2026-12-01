@@ -46,13 +46,11 @@
   cwe: [CWE-22]
   match:
     any:
-      - pattern: java.nio.file.Files.readAllBytes($PATH)
-        captures: { path: PATH }
-      - pattern: java.nio.file.Files.readString($PATH)
-        captures: { path: PATH }
-      - pattern: $FILES.readAllBytes($PATH)
-        captures: { path: PATH }
-      - pattern: $FILES.readString($PATH)
+      - patterns:
+          - 'java.nio.file.Files.readAllBytes($PATH)'
+          - 'java.nio.file.Files.readString($PATH)'
+          - '$FILES.readAllBytes($PATH)'
+          - '$FILES.readString($PATH)'
         captures: { path: PATH }
       - pattern: $FILES.copy($PATH, $DESTINATION)
         captures: { path: PATH, destination: DESTINATION }
@@ -73,21 +71,19 @@
   cwe: [CWE-22]
   match:
     any:
-      - pattern: java.nio.file.Files.write($PATH, $CONTENT)
-        captures: { path: PATH, content: CONTENT }
-      - pattern: java.nio.file.Files.writeString($PATH, $CONTENT)
-        captures: { path: PATH, content: CONTENT }
-      - pattern: $FILES.write($PATH, $CONTENT)
-        captures: { path: PATH, content: CONTENT }
-      - pattern: $FILES.writeString($PATH, $CONTENT)
+      - patterns:
+          - 'java.nio.file.Files.write($PATH, $CONTENT)'
+          - 'java.nio.file.Files.writeString($PATH, $CONTENT)'
+          - '$FILES.write($PATH, $CONTENT)'
+          - '$FILES.writeString($PATH, $CONTENT)'
         captures: { path: PATH, content: CONTENT }
       - pattern: $FILES.copy($SOURCE, $PATH)
         captures: { source: SOURCE, path: PATH }
       - pattern: $FILES.move($SOURCE, $PATH)
         captures: { source: SOURCE, filesystem_source: SOURCE, path: PATH }
-      - pattern: $FILES.delete($PATH)
-        captures: { path: PATH }
-      - pattern: $FILES.deleteIfExists($PATH)
+      - patterns:
+          - '$FILES.delete($PATH)'
+          - '$FILES.deleteIfExists($PATH)'
         captures: { path: PATH }
   tags: [kotlin, jvm, filesystem]
   ai:
@@ -109,9 +105,9 @@
   cwe: [CWE-327]
   match:
     any:
-      - pattern: java.security.MessageDigest.getInstance($ALGORITHM)
-        captures: { algorithm: ALGORITHM }
-      - pattern: $DIGEST.getInstance($ALGORITHM)
+      - patterns:
+          - 'java.security.MessageDigest.getInstance($ALGORITHM)'
+          - '$DIGEST.getInstance($ALGORITHM)'
         captures: { algorithm: ALGORITHM }
   tags: [kotlin, jvm, crypto]
   ai: *guidance
@@ -130,9 +126,9 @@
   cwe: [CWE-918]
   match:
     any:
-      - pattern: java.net.URI.create($URL)
-        captures: { url: URL }
-      - pattern: $URI.create($URL)
+      - patterns:
+          - 'java.net.URI.create($URL)'
+          - '$URI.create($URL)'
         captures: { url: URL }
   tags: [kotlin, jvm, url]
   ai: *guidance
@@ -151,9 +147,9 @@
   cwe: [CWE-918]
   match:
     any:
-      - pattern: $ENDPOINT.openStream()
-        captures: { endpoint: ENDPOINT }
-      - pattern: $ENDPOINT.getContent()
+      - patterns:
+          - '$ENDPOINT.openStream()'
+          - '$ENDPOINT.getContent()'
         captures: { endpoint: ENDPOINT }
   tags: [kotlin, jvm, url, network]
   ai: &network_guidance
@@ -200,13 +196,10 @@
   cwe: [CWE-89]
   match:
     any:
-      - pattern: $MANAGER.createQuery($QUERY)
-        captures: { query: QUERY }
-      - pattern: $MANAGER.createQuery($QUERY, $TYPE)
-        captures: { query: QUERY }
-      - pattern: $MANAGER.createNativeQuery($QUERY)
-        captures: { query: QUERY }
-      - pattern: $MANAGER.createNativeQuery($QUERY, $TYPE)
+      - calls:
+          receiver: $MANAGER
+          methods: [createQuery, createNativeQuery]
+          arguments: ['($QUERY)', '($QUERY, $TYPE)']
         captures: { query: QUERY }
   tags: [kotlin, jvm, sql, persistence]
   ai: *guidance
@@ -225,15 +218,10 @@
   cwe: [CWE-89]
   match:
     any:
-      - pattern: $STATEMENT.executeQuery($QUERY)
-        captures: { query: QUERY }
-      - pattern: $STATEMENT.execute($QUERY)
-        captures: { query: QUERY }
-      - pattern: $STATEMENT.executeUpdate($QUERY)
-        captures: { query: QUERY }
-      - pattern: $STATEMENT.executeLargeUpdate($QUERY)
-        captures: { query: QUERY }
-      - pattern: $STATEMENT.addBatch($QUERY)
+      - calls:
+          receiver: $STATEMENT
+          methods: [executeQuery, execute, executeUpdate, executeLargeUpdate, addBatch]
+          arguments: ['($QUERY)']
         captures: { query: QUERY }
   tags: [kotlin, jvm, sql, jdbc]
   ai: *guidance
@@ -252,19 +240,15 @@
   cwe: [CWE-89]
   match:
     any:
-      - pattern: $CONNECTION.prepareStatement($QUERY)
+      - calls:
+          receiver: $CONNECTION
+          methods: [prepareStatement]
+          arguments: ['($QUERY)', '($QUERY, $OPTION)', '($QUERY, $TYPE, $CONCURRENCY)', '($QUERY, $TYPE, $CONCURRENCY, $HOLDABILITY)']
         captures: { query: QUERY }
-      - pattern: $CONNECTION.prepareStatement($QUERY, $OPTION)
-        captures: { query: QUERY }
-      - pattern: $CONNECTION.prepareStatement($QUERY, $TYPE, $CONCURRENCY)
-        captures: { query: QUERY }
-      - pattern: $CONNECTION.prepareStatement($QUERY, $TYPE, $CONCURRENCY, $HOLDABILITY)
-        captures: { query: QUERY }
-      - pattern: $CONNECTION.prepareCall($QUERY)
-        captures: { query: QUERY }
-      - pattern: $CONNECTION.prepareCall($QUERY, $TYPE, $CONCURRENCY)
-        captures: { query: QUERY }
-      - pattern: $CONNECTION.prepareCall($QUERY, $TYPE, $CONCURRENCY, $HOLDABILITY)
+      - calls:
+          receiver: $CONNECTION
+          methods: [prepareCall]
+          arguments: ['($QUERY)', '($QUERY, $TYPE, $CONCURRENCY)', '($QUERY, $TYPE, $CONCURRENCY, $HOLDABILITY)']
         captures: { query: QUERY }
   tags: [kotlin, jvm, sql, jdbc, preparation]
   ai:
@@ -292,31 +276,19 @@
     any:
       - pattern: $TEMPLATE.queryForList($QUERY)
         captures: { query: QUERY }
-      - pattern: $TEMPLATE.queryForList($QUERY, $ARGUMENT)
+      - calls:
+          receiver: $TEMPLATE
+          methods: [queryForList, queryForObject, query]
+          arguments: ['($QUERY, $ARGUMENT)', '($QUERY, $ARGUMENT, $OPTIONS)']
         captures: { query: QUERY }
-      - pattern: $TEMPLATE.queryForList($QUERY, $ARGUMENT, $OPTIONS)
-        captures: { query: QUERY }
-      - pattern: $TEMPLATE.queryForObject($QUERY, $ARGUMENT)
-        captures: { query: QUERY }
-      - pattern: $TEMPLATE.queryForObject($QUERY, $ARGUMENT, $OPTIONS)
-        captures: { query: QUERY }
-      - pattern: $TEMPLATE.query($QUERY, $ARGUMENT)
-        captures: { query: QUERY }
-      - pattern: $TEMPLATE.query($QUERY, $ARGUMENT, $OPTIONS)
-        captures: { query: QUERY }
-      - pattern: $TEMPLATE.update($QUERY)
-        captures: { query: QUERY }
-      - pattern: $TEMPLATE.update($QUERY, $ARGUMENT)
-        captures: { query: QUERY }
-      - pattern: $TEMPLATE.execute($QUERY)
-        captures: { query: QUERY }
-      - pattern: $TEMPLATE.execute($QUERY, $CALLBACK)
-        captures: { query: QUERY }
-      - pattern: $TEMPLATE.execute($QUERY, $PARAMETERS, $CALLBACK)
-        captures: { query: QUERY }
-      - pattern: $TEMPLATE.execute($QUERY) { $$$BODY }
-        captures: { query: QUERY }
-      - pattern: $TEMPLATE.execute($QUERY, $PARAMETERS) { $$$BODY }
+      - patterns:
+          - '$TEMPLATE.update($QUERY)'
+          - '$TEMPLATE.update($QUERY, $ARGUMENT)'
+          - '$TEMPLATE.execute($QUERY)'
+          - '$TEMPLATE.execute($QUERY, $CALLBACK)'
+          - '$TEMPLATE.execute($QUERY, $PARAMETERS, $CALLBACK)'
+          - '$TEMPLATE.execute($QUERY) { $$$BODY }'
+          - '$TEMPLATE.execute($QUERY, $PARAMETERS) { $$$BODY }'
         captures: { query: QUERY }
   tags: [kotlin, spring, sql, jdbc]
   ai: *guidance
@@ -335,10 +307,10 @@
   cwe: [CWE-78]
   match:
     any:
-      - pattern: "ProcessBuilder($COMMAND).start()"
-        captures: {"command": "COMMAND"}
-      - pattern: "$BUILDER($COMMAND).start()"
-        captures: {"command": "COMMAND"}
+      - patterns:
+          - 'ProcessBuilder($COMMAND).start()'
+          - '$BUILDER($COMMAND).start()'
+        captures: { command: COMMAND }
       - pattern: "$BUILDER($COMMAND, $$$ARGS).start()"
         captures: {"command": "COMMAND", "arguments": "ARGS"}
       - pattern: "$BUILDER.start()"
@@ -365,16 +337,13 @@
   cwe: [CWE-22]
   match:
     any:
-      - pattern: "$FILE.readText()"
-        captures: {"path": "FILE"}
-      - pattern: "$FILE.readText($CHARSET)"
+      - patterns:
+          - '$FILE.readText()'
+          - '$FILE.readText($CHARSET)'
+          - '$FILE.readText(charset = $CHARSET)'
+          - '$FILE.readBytes()'
+          - '$FILE.inputStream()'
         captures: { path: FILE }
-      - pattern: "$FILE.readText(charset = $CHARSET)"
-        captures: { path: FILE }
-      - pattern: "$FILE.readBytes()"
-        captures: {"path": "FILE"}
-      - pattern: "$FILE.inputStream()"
-        captures: {"path": "FILE"}
   tags: [kotlin, jvm]
   ai:
     investigate:
@@ -397,26 +366,15 @@
   cwe: [CWE-22]
   match:
     any:
-      - pattern: "$FILE.writeText($CONTENT)"
-        captures: {"path": "FILE", "content": "CONTENT"}
-      - pattern: "$FILE.writeText($CONTENT, $CHARSET)"
+      - calls:
+          receiver: $FILE
+          methods: [writeText, appendText]
+          arguments: ['($CONTENT)', '($CONTENT, $CHARSET)', '(text = $CONTENT, charset = $CHARSET)', '(charset = $CHARSET, text = $CONTENT)']
         captures: { path: FILE, content: CONTENT }
-      - pattern: "$FILE.writeText(text = $CONTENT, charset = $CHARSET)"
+      - patterns:
+          - '$FILE.appendBytes($CONTENT)'
+          - '$FILE.writeBytes($CONTENT)'
         captures: { path: FILE, content: CONTENT }
-      - pattern: "$FILE.writeText(charset = $CHARSET, text = $CONTENT)"
-        captures: { path: FILE, content: CONTENT }
-      - pattern: "$FILE.appendText($CONTENT)"
-        captures: { path: FILE, content: CONTENT }
-      - pattern: "$FILE.appendText($CONTENT, $CHARSET)"
-        captures: { path: FILE, content: CONTENT }
-      - pattern: "$FILE.appendText(text = $CONTENT, charset = $CHARSET)"
-        captures: { path: FILE, content: CONTENT }
-      - pattern: "$FILE.appendText(charset = $CHARSET, text = $CONTENT)"
-        captures: { path: FILE, content: CONTENT }
-      - pattern: "$FILE.appendBytes($CONTENT)"
-        captures: { path: FILE, content: CONTENT }
-      - pattern: "$FILE.writeBytes($CONTENT)"
-        captures: {"path": "FILE", "content": "CONTENT"}
       - pattern: "$FILE.outputStream()"
         captures: {"path": "FILE"}
   tags: [kotlin, jvm]
@@ -441,10 +399,10 @@
   cwe: [CWE-502]
   match:
     any:
-      - pattern: "$STREAM.readObject()"
-        captures: {"payload": "STREAM"}
-      - pattern: "$STREAM.readUnshared()"
-        captures: {"payload": "STREAM"}
+      - patterns:
+          - '$STREAM.readObject()'
+          - '$STREAM.readUnshared()'
+        captures: { payload: STREAM }
   tags: [kotlin, jvm]
   ai:
     investigate:
@@ -517,10 +475,10 @@
   cwe: [CWE-611]
   match:
     any:
-      - pattern: "$FACTORY.setFeature($FEATURE, $VALUE)"
-        captures: {"feature": "FEATURE", "value": "VALUE"}
-      - pattern: "$FACTORY.setAttribute($FEATURE, $VALUE)"
-        captures: {"feature": "FEATURE", "value": "VALUE"}
+      - patterns:
+          - '$FACTORY.setFeature($FEATURE, $VALUE)'
+          - '$FACTORY.setAttribute($FEATURE, $VALUE)'
+        captures: { feature: FEATURE, value: VALUE }
       - pattern: "$FACTORY.setExpandEntityReferences($VALUE)"
         captures: {"value": "VALUE"}
   tags: [kotlin, jvm]
@@ -547,9 +505,9 @@
     any:
       - pattern: "$CONNECTION.setHostnameVerifier($VERIFIER)"
         captures: {"callback": "VERIFIER"}
-      - pattern: "$CONNECTION.setHostnameVerifier { $HOST, $SESSION -> $$$BODY }"
-        captures: { callback: BODY }
-      - pattern: "$CONNECTION.setHostnameVerifier() { $HOST, $SESSION -> $$$BODY }"
+      - patterns:
+          - '$CONNECTION.setHostnameVerifier { $HOST, $SESSION -> $$$BODY }'
+          - '$CONNECTION.setHostnameVerifier() { $HOST, $SESSION -> $$$BODY }'
         captures: { callback: BODY }
   tags: [kotlin, jvm]
   ai:
@@ -597,36 +555,26 @@
   cwe: [CWE-918]
   match:
     any:
-      - pattern: "$CONNECTION.connect()"
-        captures: {"endpoint": "CONNECTION"}
-      - pattern: "$CONNECTION.getInputStream()"
-        captures: {"endpoint": "CONNECTION"}
-      - pattern: "$CONNECTION.getContent()"
-        captures: {"endpoint": "CONNECTION"}
+      - calls:
+          receiver: $CONNECTION
+          methods: [connect, getInputStream, getContent]
+          arguments: ['()']
+        captures: { endpoint: CONNECTION }
       - pattern: "$CONNECTION.getContent($TYPES)"
         captures: {endpoint: CONNECTION, content_types: TYPES}
-      - pattern: "$CONNECTION.getOutputStream()"
-        captures: {"endpoint": "CONNECTION"}
-      - pattern: "$CONNECTION.getResponseCode()"
-        captures: {"endpoint": "CONNECTION"}
-      - pattern: "$CONNECTION.getResponseMessage()"
-        captures: {"endpoint": "CONNECTION"}
-      - pattern: "$CONNECTION.getHeaderField($NAME)"
-        captures: {"endpoint": "CONNECTION"}
-      - pattern: "$CONNECTION.getHeaderFields()"
-        captures: {"endpoint": "CONNECTION"}
-      - pattern: $CONNECTION.inputStream
-        captures: {endpoint: CONNECTION}
-      - pattern: $CONNECTION.outputStream
-        captures: {endpoint: CONNECTION}
-      - pattern: $CONNECTION.content
-        captures: {endpoint: CONNECTION}
-      - pattern: $CONNECTION.headerFields
-        captures: {endpoint: CONNECTION}
-      - pattern: $CONNECTION.responseCode
-        captures: {endpoint: CONNECTION}
-      - pattern: $CONNECTION.responseMessage
-        captures: {endpoint: CONNECTION}
+      - patterns:
+          - '$CONNECTION.getOutputStream()'
+          - '$CONNECTION.getResponseCode()'
+          - '$CONNECTION.getResponseMessage()'
+          - '$CONNECTION.getHeaderField($NAME)'
+          - '$CONNECTION.getHeaderFields()'
+          - '$CONNECTION.inputStream'
+          - '$CONNECTION.outputStream'
+          - '$CONNECTION.content'
+          - '$CONNECTION.headerFields'
+          - '$CONNECTION.responseCode'
+          - '$CONNECTION.responseMessage'
+        captures: { endpoint: CONNECTION }
   tags: [kotlin, jvm]
   ai:
     investigate:
@@ -728,18 +676,11 @@
   cwe: [CWE-601]
   match:
     any:
-      - pattern: "$CALL.respondRedirect(url = $LOCATION)"
+      - calls:
+          receiver: $CALL
+          methods: [respondRedirect]
+          arguments: ['(url = $LOCATION)', '(url = $LOCATION, permanent = $PERMANENT)', '(permanent = $PERMANENT, url = $LOCATION)', '($LOCATION, permanent = $PERMANENT)', '($LOCATION)', '($LOCATION, $PERMANENT)']
         captures: { location: LOCATION }
-      - pattern: "$CALL.respondRedirect(url = $LOCATION, permanent = $PERMANENT)"
-        captures: { location: LOCATION }
-      - pattern: "$CALL.respondRedirect(permanent = $PERMANENT, url = $LOCATION)"
-        captures: { location: LOCATION }
-      - pattern: "$CALL.respondRedirect($LOCATION, permanent = $PERMANENT)"
-        captures: { location: LOCATION }
-      - pattern: "$CALL.respondRedirect($LOCATION)"
-        captures: {"location": "LOCATION"}
-      - pattern: "$CALL.respondRedirect($LOCATION, $PERMANENT)"
-        captures: {"location": "LOCATION"}
   tags: [kotlin, ktor]
   ai:
     investigate:
@@ -764,22 +705,16 @@
   cwe: [CWE-79]
   match:
     any:
-      - pattern: "$CALL.respondBytes($CONTENT, $TYPE)"
+      - calls:
+          receiver: $CALL
+          methods: [respondBytes]
+          arguments: ['($CONTENT, $TYPE)', '($CONTENT, contentType = $TYPE)', '(bytes = $CONTENT, contentType = $TYPE)', '(contentType = $TYPE, bytes = $CONTENT)']
         captures: { content: CONTENT, type: TYPE }
-      - pattern: "$CALL.respondBytes($CONTENT, contentType = $TYPE)"
+      - calls:
+          receiver: $CALL
+          methods: [respondText]
+          arguments: ['(text = $CONTENT, contentType = $TYPE)', '(contentType = $TYPE, text = $CONTENT)', '($CONTENT, contentType = $TYPE)', '($CONTENT, $TYPE)']
         captures: { content: CONTENT, type: TYPE }
-      - pattern: "$CALL.respondBytes(bytes = $CONTENT, contentType = $TYPE)"
-        captures: { content: CONTENT, type: TYPE }
-      - pattern: "$CALL.respondBytes(contentType = $TYPE, bytes = $CONTENT)"
-        captures: { content: CONTENT, type: TYPE }
-      - pattern: "$CALL.respondText(text = $CONTENT, contentType = $TYPE)"
-        captures: { content: CONTENT, type: TYPE }
-      - pattern: "$CALL.respondText(contentType = $TYPE, text = $CONTENT)"
-        captures: { content: CONTENT, type: TYPE }
-      - pattern: "$CALL.respondText($CONTENT, contentType = $TYPE)"
-        captures: { content: CONTENT, type: TYPE }
-      - pattern: "$CALL.respondText($CONTENT, $TYPE)"
-        captures: {"content": "CONTENT", "type": "TYPE"}
   tags: [kotlin, ktor]
   ai:
     investigate:
@@ -838,30 +773,11 @@
         captures: { endpoint: URL, builder: BODY }
       - pattern: "$CLIENT.options($URL)"
         captures: { endpoint: URL }
-      - pattern: "$CLIENT.get(urlString = $URL)"
+      - calls:
+          receiver: $CLIENT
+          methods: [get, post, put, delete, patch, head]
+          arguments: ['(urlString = $URL)', '($URL)']
         captures: { endpoint: URL }
-      - pattern: "$CLIENT.get($URL)"
-        captures: {"endpoint": "URL"}
-      - pattern: "$CLIENT.post(urlString = $URL)"
-        captures: { endpoint: URL }
-      - pattern: "$CLIENT.post($URL)"
-        captures: {"endpoint": "URL"}
-      - pattern: "$CLIENT.put(urlString = $URL)"
-        captures: { endpoint: URL }
-      - pattern: "$CLIENT.put($URL)"
-        captures: {"endpoint": "URL"}
-      - pattern: "$CLIENT.delete(urlString = $URL)"
-        captures: { endpoint: URL }
-      - pattern: "$CLIENT.delete($URL)"
-        captures: {"endpoint": "URL"}
-      - pattern: "$CLIENT.patch(urlString = $URL)"
-        captures: { endpoint: URL }
-      - pattern: "$CLIENT.patch($URL)"
-        captures: {"endpoint": "URL"}
-      - pattern: "$CLIENT.head(urlString = $URL)"
-        captures: { endpoint: URL }
-      - pattern: "$CLIENT.head($URL)"
-        captures: {"endpoint": "URL"}
   tags: [kotlin, ktor]
   ai:
     investigate:
@@ -888,9 +804,9 @@
   cwe: [CWE-918]
   match:
     any:
-      - pattern: $CLIENT.send($REQUEST, $HANDLER)
-        captures: { endpoint: REQUEST }
-      - pattern: $CLIENT.sendAsync($REQUEST, $HANDLER)
+      - patterns:
+          - '$CLIENT.send($REQUEST, $HANDLER)'
+          - '$CLIENT.sendAsync($REQUEST, $HANDLER)'
         captures: { endpoint: REQUEST }
   tags: [kotlin, jvm, network]
   ai:
@@ -969,9 +885,9 @@
   cwe: [CWE-79]
   match:
     any:
-      - pattern: $ENCODER.forHtml($VALUE)
-        captures: { value: VALUE }
-      - pattern: $ENCODER.forHtmlContent($VALUE)
+      - patterns:
+          - '$ENCODER.forHtml($VALUE)'
+          - '$ENCODER.forHtmlContent($VALUE)'
         captures: { value: VALUE }
   tags: [kotlin, jvm, html, encoding]
   ai:

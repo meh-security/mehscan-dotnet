@@ -34,9 +34,9 @@
   cwe: [CWE-601]
   match:
     any:
-      - pattern: '!URI.create($LOCATION).isAbsolute()'
-        captures: { location: LOCATION }
-      - pattern: '!new URI($LOCATION).isAbsolute()'
+      - patterns:
+          - '!URI.create($LOCATION).isAbsolute()'
+          - '!new URI($LOCATION).isAbsolute()'
         captures: { location: LOCATION }
   tags: [http, redirect, open-redirect, validation, java]
   ai: *redirect_validation_guidance
@@ -54,50 +54,31 @@
   capability: redirect_destination_validation
   confidence: medium
   cwe: [CWE-601]
-  match: &javascript_redirect_validation_match
+  match:
     any:
-      - pattern: new URL($LOCATION, $BASE).origin === $BASE.origin
-        captures: { location: LOCATION, base: BASE }
-      - pattern: $BASE.origin === new URL($LOCATION, $BASE).origin
-        captures: { location: LOCATION, base: BASE }
-      - pattern: new URL($LOCATION, $BASE).host === $BASE.host
-        captures: { location: LOCATION, base: BASE }
-      - pattern: $BASE.host === new URL($LOCATION, $BASE).host
+      - patterns:
+          - 'new URL($LOCATION, $BASE).origin === $BASE.origin'
+          - '$BASE.origin === new URL($LOCATION, $BASE).origin'
+          - 'new URL($LOCATION, $BASE).host === $BASE.host'
+          - '$BASE.host === new URL($LOCATION, $BASE).host'
         captures: { location: LOCATION, base: BASE }
   tags: [http, redirect, open-redirect, validation, same-origin, javascript]
   ai: *redirect_validation_guidance
-  provenance: &javascript_redirect_validation_provenance
+  provenance:
     note: WHATWG URL same-origin and same-host comparisons mapped to contextual redirect validation evidence.
     references:
       - https://cwe.mitre.org/data/definitions/601.html
       - https://developer.mozilla.org/en-US/docs/Web/API/URL/origin
       - https://expressjs.com/en/advanced/best-practice-security.html#prevent-open-redirects
-
-- id: typescript-redirect-destination-validation
-  version: 1
-  title: TypeScript same-origin redirect validation
-  language: typescript
-  kind: validation
-  capability: redirect_destination_validation
-  confidence: medium
-  cwe: [CWE-601]
-  match: *javascript_redirect_validation_match
-  tags: [http, redirect, open-redirect, validation, same-origin, typescript]
-  ai: *redirect_validation_guidance
-  provenance: *javascript_redirect_validation_provenance
-
-- id: tsx-redirect-destination-validation
-  version: 1
-  title: TSX same-origin redirect validation
-  language: tsx
-  kind: validation
-  capability: redirect_destination_validation
-  confidence: medium
-  cwe: [CWE-601]
-  match: *javascript_redirect_validation_match
-  tags: [http, redirect, open-redirect, validation, same-origin, tsx]
-  ai: *redirect_validation_guidance
-  provenance: *javascript_redirect_validation_provenance
+  variants:
+    - id: typescript-redirect-destination-validation
+      language: typescript
+      title: TypeScript same-origin redirect validation
+      tags: [http, redirect, open-redirect, validation, same-origin, typescript]
+    - id: tsx-redirect-destination-validation
+      language: tsx
+      title: TSX same-origin redirect validation
+      tags: [http, redirect, open-redirect, validation, same-origin, tsx]
 
 - id: python-redirect-destination-validation
   version: 1

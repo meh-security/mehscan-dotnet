@@ -72,45 +72,27 @@
   kind: security_configuration
   capability: tls_configuration
   cwe: [CWE-295]
-  match: &javascript_tls_match
+  match:
     any:
-      - pattern: 'tls.connect({ rejectUnauthorized: $VALUE })'
-        captures: { verification: VALUE }
-      - pattern: 'https.request({ rejectUnauthorized: $VALUE })'
-        captures: { verification: VALUE }
-      - pattern: 'new https.Agent({ rejectUnauthorized: $VALUE })'
+      - patterns:
+          - 'tls.connect({ rejectUnauthorized: $VALUE })'
+          - 'https.request({ rejectUnauthorized: $VALUE })'
+          - 'new https.Agent({ rejectUnauthorized: $VALUE })'
         captures: { verification: VALUE }
   tags: [tls, certificate-validation, configuration]
   ai: *tls_guidance
-  provenance: &javascript_tls_provenance
+  provenance:
     note: Node.js rejectUnauthorized options mapped to CWE-295 review.
     references:
       - https://cwe.mitre.org/data/definitions/295.html
       - https://nodejs.org/api/tls.html
-
-- id: typescript-tls-reject-unauthorized
-  version: 1
-  title: TypeScript TLS peer verification option
-  language: typescript
-  kind: security_configuration
-  capability: tls_configuration
-  cwe: [CWE-295]
-  match: *javascript_tls_match
-  tags: [tls, certificate-validation, configuration]
-  ai: *tls_guidance
-  provenance: *javascript_tls_provenance
-
-- id: tsx-tls-reject-unauthorized
-  version: 1
-  title: TSX TLS peer verification option
-  language: tsx
-  kind: security_configuration
-  capability: tls_configuration
-  cwe: [CWE-295]
-  match: *javascript_tls_match
-  tags: [tls, certificate-validation, configuration]
-  ai: *tls_guidance
-  provenance: *javascript_tls_provenance
+  variants:
+    - id: typescript-tls-reject-unauthorized
+      language: typescript
+      title: TypeScript TLS peer verification option
+    - id: tsx-tls-reject-unauthorized
+      language: tsx
+      title: TSX TLS peer verification option
 
 - id: python-tls-verification
   version: 1
@@ -121,9 +103,9 @@
   cwe: [CWE-295]
   match:
     any:
-      - pattern: $CONTEXT.check_hostname = $VALUE
-        captures: { verification: VALUE }
-      - pattern: $SESSION.verify = $VALUE
+      - patterns:
+          - '$CONTEXT.check_hostname = $VALUE'
+          - '$SESSION.verify = $VALUE'
         captures: { verification: VALUE }
   tags: [tls, certificate-validation, configuration]
   ai: *tls_guidance
@@ -165,9 +147,9 @@
   cwe: [CWE-295]
   match:
     any:
-      - pattern: $CLIENT.danger_accept_invalid_certs($VALUE)
-        captures: { client: CLIENT, verification: VALUE }
-      - pattern: $CLIENT.danger_accept_invalid_hostnames($VALUE)
+      - patterns:
+          - '$CLIENT.danger_accept_invalid_certs($VALUE)'
+          - '$CLIENT.danger_accept_invalid_hostnames($VALUE)'
         captures: { client: CLIENT, verification: VALUE }
   tags: [tls, certificate-validation, hostname-validation, configuration, rust, reqwest]
   ai: *tls_guidance

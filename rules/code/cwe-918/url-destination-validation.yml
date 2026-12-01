@@ -8,9 +8,9 @@
   cwe: [CWE-918]
   match:
     any:
-      - pattern: $URI.Scheme == Uri.UriSchemeHttps
-        captures: { endpoint: URI }
-      - pattern: Uri.UriSchemeHttps == $URI.Scheme
+      - patterns:
+          - '$URI.Scheme == Uri.UriSchemeHttps'
+          - 'Uri.UriSchemeHttps == $URI.Scheme'
         captures: { endpoint: URI }
       - pattern: $ALLOWED.Contains($URI.Host)
         captures: { endpoint: URI, allowlist: ALLOWED }
@@ -55,48 +55,31 @@
   capability: url_destination_validation
   confidence: medium
   cwe: [CWE-918]
-  match: &javascript_url_validation_match
+  match:
     any:
-      - pattern: '$URL.protocol === "https:"'
-        captures: { endpoint: URL }
-      - pattern: '"https:" === $URL.protocol'
+      - patterns:
+          - '$URL.protocol === "https:"'
+          - '"https:" === $URL.protocol'
         captures: { endpoint: URL }
       - pattern: $ALLOWED.includes($URL.hostname)
         captures: { endpoint: URL, allowlist: ALLOWED }
   tags: [http, network, ssrf, url, validation, javascript]
   ai: *url_validation_guidance
-  provenance: &javascript_url_validation_provenance
+  provenance:
     note: WHATWG URL protocol and hostname-allowlist checks mapped to contextual destination validation evidence.
     references:
       - https://cwe.mitre.org/data/definitions/918.html
       - https://developer.mozilla.org/en-US/docs/Web/API/URL/protocol
       - https://developer.mozilla.org/en-US/docs/Web/API/URL/hostname
-
-- id: typescript-url-destination-validation
-  version: 1
-  title: TypeScript URL destination validation
-  language: typescript
-  kind: validation
-  capability: url_destination_validation
-  confidence: medium
-  cwe: [CWE-918]
-  match: *javascript_url_validation_match
-  tags: [http, network, ssrf, url, validation, typescript]
-  ai: *url_validation_guidance
-  provenance: *javascript_url_validation_provenance
-
-- id: tsx-url-destination-validation
-  version: 1
-  title: TSX URL destination validation
-  language: tsx
-  kind: validation
-  capability: url_destination_validation
-  confidence: medium
-  cwe: [CWE-918]
-  match: *javascript_url_validation_match
-  tags: [http, network, ssrf, url, validation, tsx]
-  ai: *url_validation_guidance
-  provenance: *javascript_url_validation_provenance
+  variants:
+    - id: typescript-url-destination-validation
+      language: typescript
+      title: TypeScript URL destination validation
+      tags: [http, network, ssrf, url, validation, typescript]
+    - id: tsx-url-destination-validation
+      language: tsx
+      title: TSX URL destination validation
+      tags: [http, network, ssrf, url, validation, tsx]
 
 - id: python-url-destination-validation
   version: 1
@@ -108,9 +91,9 @@
   cwe: [CWE-918]
   match:
     any:
-      - pattern: $URL.scheme == "https"
-        captures: { endpoint: URL }
-      - pattern: '"https" == $URL.scheme'
+      - patterns:
+          - '$URL.scheme == "https"'
+          - '"https" == $URL.scheme'
         captures: { endpoint: URL }
       - pattern: $URL.hostname in $ALLOWED
         captures: { endpoint: URL, allowlist: ALLOWED }
@@ -162,9 +145,9 @@
   cwe: [CWE-918]
   match:
     any:
-      - pattern: $URL.scheme() == "https"
-        captures: { endpoint: URL }
-      - pattern: '"https" == $URL.scheme()'
+      - patterns:
+          - '$URL.scheme() == "https"'
+          - '"https" == $URL.scheme()'
         captures: { endpoint: URL }
       - pattern: $ALLOWED.contains(&$URL.host_str())
         captures: { endpoint: URL, allowlist: ALLOWED }

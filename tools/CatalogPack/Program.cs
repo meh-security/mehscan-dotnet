@@ -56,8 +56,15 @@ internal static class CatalogCompiler
         foreach (string file in Directory.GetFiles(Path.Combine(rules, "code"), "*.yml", SearchOption.AllDirectories))
         {
             string source = Path.GetRelativePath(rules, file).Replace('\\', '/');
-            foreach (JsonObject rule in Rows(file).Cast<JsonObject>())
-                definitions.Add((source, Required(rule, "id"), rule));
+            foreach (JsonObject rule in ReadYaml(file).AsArray().Cast<JsonObject>())
+            {
+                try
+                {
+                    foreach (var row in ExpandVariants(rule))
+                        definitions.Add((source, Required(row, "id"), row));
+                }
+                catch (Exception error) { throw new InvalidDataException($"{source}: {rule["id"]}: {error.Message}", error); }
+            }
         }
         foreach (var (source, id, rule) in definitions.OrderBy(row => legacyOrder.GetValueOrDefault(row.Id, int.MaxValue))
             .ThenBy(row => row.Id, StringComparer.Ordinal))
@@ -88,23 +95,45 @@ internal static class CatalogCompiler
         foreach (var (language, rows) in languages) Write($"rules/{language}.json", rows);
         Write("guidance.json", guides);
         Write("questions.json", Questions(questionFile));
-        var relations = Rows(Path.Combine(rules, "relations", "security-paths.yml"));
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        foreach (JsonObject relation in relations.Cast<JsonObject>())
-            if (!ids.Add(Required(relation, "id"))) throw new InvalidDataException($"duplicate relation {relation["id"]}");
-        Write("relations.json", relations);
+        Write("relations.json", Relations(Path.Combine(rules, "relations", "security-paths.yml")));
         string revision = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(hashes.ToJsonString())));
         Write("manifest.json", new JsonObject { ["version"] = 1, ["revision"] = revision, ["rules"] = membership, ["sha256"] = hashes });
     }
 
-    private static JsonArray Rows(string file)
+    private static IEnumerable<JsonObject> ExpandVariants(JsonObject rule)
+    {
+        if (!rule.Remove("variants", out var variants)) { yield return rule; yield break; }
+        if (variants is not JsonArray { Count: > 0 } list)
+            throw new InvalidDataException("expected nonempty variants list");
+        var languages = new HashSet<string>(StringComparer.Ordinal) { Required(rule, "language") };
+        yield return rule;
+        foreach (var node in list)
+        {
+            var variant = node!.AsObject();
+            var id = Required(variant, "id");
+            if (!languages.Add(Required(variant, "language")))
+                throw new InvalidDataException($"{id}: duplicate variant language");
+            var expanded = rule.DeepClone().AsObject();
+            foreach (var (field, value) in variant)
+            {
+                if (field is not ("id" or "language" or "title" or "tags"))
+                    throw new InvalidDataException($"{id}: unsupported variant field {field}");
+                if (field == "title") Required(variant, field);
+                if (field == "tags") Strings(variant, field);
+                expanded[field] = value!.DeepClone();
+            }
+            yield return expanded;
+        }
+    }
+
+    private static JsonNode ReadYaml(string file)
     {
         try
         {
             using var reader = File.OpenText(file);
             var yaml = new YamlStream();
             yaml.Load(reader);
-            return ConvertNode(yaml.Documents.Single().RootNode).AsArray();
+            return ConvertNode(yaml.Documents.Single().RootNode);
         }
         catch (Exception error) { throw new InvalidDataException($"{file}: {error.Message}", error); }
     }
@@ -137,24 +166,102 @@ internal static class CatalogCompiler
         foreach (var node in alternatives)
         {
             var spec = node!.AsObject();
-            if (!spec.ContainsKey("calls")) { Add(spec.DeepClone().AsObject()); continue; }
-            var calls = spec["calls"]!.AsObject();
-            if (spec.Any(p => p.Key is not ("calls" or "captures")) ||
-                calls.Any(p => p.Key is not ("receiver" or "methods" or "arguments")))
-                throw new InvalidDataException("ambiguous calls specification");
-            string receiver = Required(calls, "receiver");
-            var methods = calls["methods"]!.AsArray();
-            var arguments = calls["arguments"]!.AsArray();
-            if (methods.Count == 0 || arguments.Count == 0) throw new InvalidDataException("empty calls specification");
-            foreach (var method in methods)
-            foreach (var args in arguments)
+            bool calls = spec.ContainsKey("calls");
+            if (!calls && !spec.ContainsKey("patterns")) { Add(spec.DeepClone().AsObject()); continue; }
+            string field = calls ? "calls" : "patterns";
+            if (spec.Any(p => p.Key != field && p.Key is not ("captures" or "selector" or "context")))
+                throw new InvalidDataException($"ambiguous {field} specification");
+            string? wrapper = spec.ContainsKey("context") ? Required(spec, "context") : null;
+            if (spec.ContainsKey("selector") != (wrapper != null) || wrapper != null &&
+                (wrapper.IndexOf("{pattern}", StringComparison.Ordinal) < 0 ||
+                 wrapper.IndexOf("{pattern}", StringComparison.Ordinal) != wrapper.LastIndexOf("{pattern}", StringComparison.Ordinal)))
+                throw new InvalidDataException("grouped selector requires a context with exactly one {pattern} slot");
+            foreach (var pattern in calls ? CallPatterns(spec["calls"]!.AsObject()) : Strings(spec, "patterns"))
             {
-                var expanded = new JsonObject { ["pattern"] = $"{receiver}.{method}{args}" };
+                var expanded = new JsonObject { ["pattern"] = pattern };
+                if (wrapper != null)
+                {
+                    expanded["context"] = wrapper.Replace("{pattern}", pattern, StringComparison.Ordinal);
+                    expanded["selector"] = Required(spec, "selector");
+                }
                 if (spec["captures"] is {} captures) expanded.Add("captures", captures.DeepClone());
                 Add(expanded);
             }
         }
         return result;
+    }
+
+    private static string[] Strings(JsonObject row, string field)
+    {
+        if (row[field] is not JsonArray { Count: > 0 } values)
+            throw new InvalidDataException($"expected nonempty list for {field}");
+        return values.Select(v => v is JsonValue item && item.TryGetValue<string>(out var text) && text.Length > 0
+            ? text : throw new InvalidDataException($"empty or invalid entry in {field}")).ToArray();
+    }
+
+    private static IEnumerable<string> CallPatterns(JsonObject calls)
+    {
+        if (calls.Any(p => p.Key is not ("receiver" or "methods" or "arguments")))
+            throw new InvalidDataException("ambiguous calls specification");
+        string receiver = Required(calls, "receiver");
+        var methods = Strings(calls, "methods");
+        var arguments = Strings(calls, "arguments");
+        foreach (string method in methods)
+        foreach (string args in arguments)
+            yield return $"{receiver}.{method}{args}";
+    }
+
+    private static JsonArray Relations(string file)
+    {
+        var document = ReadYaml(file);
+        var groups = new JsonObject();
+        string? defaultStrategy = null;
+        JsonArray rows;
+        if (document is JsonObject catalog)
+        {
+            if (catalog.Any(p => p.Key is not ("source_sets" or "default_strategy" or "relations")))
+                throw new InvalidDataException($"{file}: unknown relationship catalog field");
+            if (catalog.ContainsKey("source_sets")) groups = catalog["source_sets"]!.AsObject();
+            foreach (var (name, _) in groups) Strings(groups, name);
+            if (catalog.ContainsKey("default_strategy")) defaultStrategy = Required(catalog, "default_strategy");
+            rows = catalog["relations"] as JsonArray ?? throw new InvalidDataException($"{file}: expected relations list");
+        }
+        else rows = document.AsArray();
+
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (JsonObject relation in rows.Cast<JsonObject>())
+        {
+            string id = Required(relation, "id");
+            try
+            {
+                if (!ids.Add(id)) throw new InvalidDataException("duplicate relation ID");
+                var source = relation["source"]!.AsObject();
+                if (source.Count != 1) throw new InvalidDataException("expected one source capability, capabilities list or set");
+                if (source.ContainsKey("set"))
+                {
+                    string name = Required(source, "set");
+                    if (!groups.ContainsKey(name)) throw new InvalidDataException($"unknown source set {name}");
+                    relation["source"] = new JsonObject { ["capabilities"] = groups[name]!.DeepClone() };
+                }
+                else if (source.ContainsKey("capability")) Required(source, "capability");
+                else Strings(source, "capabilities");
+                var sink = relation["sink"]!.AsObject();
+                Required(sink, "capability");
+                Strings(sink, "input_roles");
+                if (relation.ContainsKey("protection"))
+                {
+                    var guard = relation["protection"]!.AsObject();
+                    Required(guard, "capability");
+                    Required(guard, "application");
+                    Required(guard, "relation_role");
+                    Strings(guard, "value_roles");
+                }
+                if (!relation.ContainsKey("strategy") && defaultStrategy != null) relation["strategy"] = defaultStrategy;
+                Required(relation, "strategy");
+            }
+            catch (Exception error) { throw new InvalidDataException($"{file}: {id}: {error.Message}", error); }
+        }
+        return rows;
     }
 
     private static JsonObject Questions(string file)

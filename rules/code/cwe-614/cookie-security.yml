@@ -24,7 +24,7 @@
     exclude:
       - do not report from cookie-option syntax alone when the effective value enables Secure
       - do not assume proxy TLS termination removes the need for Secure; decide from the final browser-visible cookie and reachable external transport
-  provenance: &csharp_cookie_provenance
+  provenance:
     note: .NET cookie transport-security configuration mapped to CWE-614 review.
     references:
       - https://cwe.mitre.org/data/definitions/614.html
@@ -73,7 +73,7 @@
     native_captures: [secure]
   tags: [cookie, secure, configuration]
   ai: *cookie_secure_guidance
-  provenance: &java_cookie_secure_provenance
+  provenance:
     note: Java cookie transport-security configuration mapped to CWE-614 review.
     references:
       - https://cwe.mitre.org/data/definitions/614.html
@@ -103,17 +103,24 @@
   kind: security_configuration
   capability: cookie_configuration
   cwe: [CWE-614]
-  match: &javascript_cookie_secure_match
+  match:
     any:
       - pattern: '$RESPONSE.cookie($NAME, $PAYLOAD, { secure: $VALUE })'
         captures: { secure: VALUE }
   tags: [cookie, secure, configuration]
   ai: *cookie_secure_guidance
-  provenance: &javascript_cookie_secure_provenance
+  provenance:
     note: Express cookie transport-security configuration mapped to CWE-614 review.
     references:
       - https://cwe.mitre.org/data/definitions/614.html
       - https://expressjs.com/en/4x/api.html#res.cookie
+  variants:
+    - id: typescript-cookie-secure-flag
+      language: typescript
+      title: TypeScript cookie Secure flag configuration
+    - id: tsx-cookie-secure-flag
+      language: tsx
+      title: TSX cookie Secure flag configuration
 
 - id: javascript-cookie-httponly-flag
   version: 1
@@ -122,65 +129,24 @@
   kind: security_configuration
   capability: cookie_configuration
   cwe: [CWE-1004]
-  match: &javascript_cookie_httponly_match
+  match:
     any:
       - pattern: '$RESPONSE.cookie($NAME, $PAYLOAD, { httpOnly: $VALUE })'
         captures: { http_only: VALUE }
   tags: [cookie, http-only, configuration]
   ai: *cookie_httponly_guidance
-  provenance: &javascript_cookie_httponly_provenance
+  provenance:
     note: Express cookie script-access configuration mapped to CWE-1004 review.
     references:
       - https://cwe.mitre.org/data/definitions/1004.html
       - https://expressjs.com/en/4x/api.html#res.cookie
-
-- id: typescript-cookie-secure-flag
-  version: 1
-  title: TypeScript cookie Secure flag configuration
-  language: typescript
-  kind: security_configuration
-  capability: cookie_configuration
-  cwe: [CWE-614]
-  match: *javascript_cookie_secure_match
-  tags: [cookie, secure, configuration]
-  ai: *cookie_secure_guidance
-  provenance: *javascript_cookie_secure_provenance
-
-- id: typescript-cookie-httponly-flag
-  version: 1
-  title: TypeScript cookie HttpOnly flag configuration
-  language: typescript
-  kind: security_configuration
-  capability: cookie_configuration
-  cwe: [CWE-1004]
-  match: *javascript_cookie_httponly_match
-  tags: [cookie, http-only, configuration]
-  ai: *cookie_httponly_guidance
-  provenance: *javascript_cookie_httponly_provenance
-
-- id: tsx-cookie-secure-flag
-  version: 1
-  title: TSX cookie Secure flag configuration
-  language: tsx
-  kind: security_configuration
-  capability: cookie_configuration
-  cwe: [CWE-614]
-  match: *javascript_cookie_secure_match
-  tags: [cookie, secure, configuration]
-  ai: *cookie_secure_guidance
-  provenance: *javascript_cookie_secure_provenance
-
-- id: tsx-cookie-httponly-flag
-  version: 1
-  title: TSX cookie HttpOnly flag configuration
-  language: tsx
-  kind: security_configuration
-  capability: cookie_configuration
-  cwe: [CWE-1004]
-  match: *javascript_cookie_httponly_match
-  tags: [cookie, http-only, configuration]
-  ai: *cookie_httponly_guidance
-  provenance: *javascript_cookie_httponly_provenance
+  variants:
+    - id: typescript-cookie-httponly-flag
+      language: typescript
+      title: TypeScript cookie HttpOnly flag configuration
+    - id: tsx-cookie-httponly-flag
+      language: tsx
+      title: TSX cookie HttpOnly flag configuration
 
 - id: python-cookie-secure-flag
   version: 1
@@ -195,7 +161,7 @@
         captures: { secure: VALUE }
   tags: [cookie, secure, configuration]
   ai: *cookie_secure_guidance
-  provenance: &python_cookie_secure_provenance
+  provenance:
     note: Python response-cookie transport-security configuration mapped to CWE-614 review.
     references:
       - https://cwe.mitre.org/data/definitions/614.html
@@ -237,7 +203,7 @@
         captures: { secure: VALUE }
   tags: [cookie, secure, configuration]
   ai: *cookie_secure_guidance
-  provenance: &go_cookie_secure_provenance
+  provenance:
     note: Go cookie transport-security configuration mapped to CWE-614 review.
     references:
       - https://cwe.mitre.org/data/definitions/614.html

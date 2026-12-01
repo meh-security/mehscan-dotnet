@@ -36,11 +36,10 @@
   cwe: [CWE-295]
   match:
     any:
-      - pattern: $CLASS.setDefault($POLICY)
-        captures: { policy: POLICY }
-      - pattern: $CLASS.setDefaultSSLSocketFactory($POLICY)
-        captures: { policy: POLICY }
-      - pattern: $CLASS.setDefaultHostnameVerifier($POLICY)
+      - calls:
+          receiver: $CLASS
+          methods: [setDefault, setDefaultSSLSocketFactory, setDefaultHostnameVerifier]
+          arguments: ['($POLICY)']
         captures: { policy: POLICY }
       - pattern: $CLASS.setDefaultHostnameVerifier { $HOST, $SESSION -> $$$BODY }
         captures: { policy: BODY }

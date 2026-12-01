@@ -7,63 +7,35 @@
   cwe: [CWE-89]
   match:
     any:
-      - pattern: new SqlCommand($QUERY)
+      - patterns:
+          - 'new SqlCommand($QUERY)'
+          - 'new SqlCommand($QUERY, $$$ARGUMENTS)'
+          - 'new NpgsqlCommand($QUERY, $$$ARGUMENTS)'
+          - 'new MySqlCommand($QUERY, $$$ARGUMENTS)'
+          - 'new SQLiteCommand($QUERY, $$$ARGUMENTS)'
+          - 'new NpgsqlCommand($QUERY)'
+          - 'new MySqlCommand($QUERY)'
+          - 'new SqliteCommand($QUERY)'
+          - 'new SqliteCommand($QUERY, $$$ARGUMENTS)'
+          - 'new SQLiteCommand($QUERY)'
+          - 'new OracleCommand($QUERY, $$$ARGUMENTS)'
+          - 'new OdbcCommand($QUERY, $$$ARGUMENTS)'
+          - 'new OleDbCommand($QUERY, $$$ARGUMENTS)'
+          - 'new SqlBatchCommand($QUERY)'
+          - 'new NpgsqlBatchCommand($QUERY)'
+          - 'new MySqlBatchCommand($QUERY)'
+          - 'new SqlDataAdapter($QUERY, $$$ARGUMENTS)'
+          - 'new NpgsqlDataAdapter($QUERY, $$$ARGUMENTS)'
+          - 'new MySqlDataAdapter($QUERY, $$$ARGUMENTS)'
+          - 'new SQLiteDataAdapter($QUERY, $$$ARGUMENTS)'
+          - 'new OracleDataAdapter($QUERY, $$$ARGUMENTS)'
+          - 'new OdbcDataAdapter($QUERY, $$$ARGUMENTS)'
+          - 'new OleDbDataAdapter($QUERY, $$$ARGUMENTS)'
         captures: { query: QUERY }
-      - pattern: new SqlCommand($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: new NpgsqlCommand($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: new MySqlCommand($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: new SQLiteCommand($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: new NpgsqlCommand($QUERY)
-        captures: { query: QUERY }
-      - pattern: new MySqlCommand($QUERY)
-        captures: { query: QUERY }
-      - pattern: new SqliteCommand($QUERY)
-        captures: { query: QUERY }
-      - pattern: new SqliteCommand($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: new SQLiteCommand($QUERY)
-        captures: { query: QUERY }
-      - pattern: new OracleCommand($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: new OdbcCommand($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: new OleDbCommand($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: new SqlBatchCommand($QUERY)
-        captures: { query: QUERY }
-      - pattern: new NpgsqlBatchCommand($QUERY)
-        captures: { query: QUERY }
-      - pattern: new MySqlBatchCommand($QUERY)
-        captures: { query: QUERY }
-      - pattern: new SqlDataAdapter($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: new NpgsqlDataAdapter($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: new MySqlDataAdapter($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: new SQLiteDataAdapter($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: new OracleDataAdapter($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: new OdbcDataAdapter($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: new OleDbDataAdapter($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: $DATABASE.ExecuteSqlRawAsync($QUERY)
-        captures: { query: QUERY }
-      - pattern: $DATABASE.ExecuteSqlRawAsync($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: $DATABASE.ExecuteSqlRaw($QUERY)
-        captures: { query: QUERY }
-      - pattern: $DATABASE.ExecuteSqlRaw($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: $DATABASE.FromSqlRaw($QUERY)
-        captures: { query: QUERY }
-      - pattern: $DATABASE.FromSqlRaw($QUERY, $$$ARGUMENTS)
+      - calls:
+          receiver: $DATABASE
+          methods: [ExecuteSqlRawAsync, ExecuteSqlRaw, FromSqlRaw]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGUMENTS)']
         captures: { query: QUERY }
   tags: [database, sql]
   ai: &database_guidance
@@ -86,31 +58,20 @@
   cwe: [CWE-89]
   match:
     any:
-      - pattern: $STATEMENT.execute($QUERY)
-        captures: { query: QUERY }
-      - pattern: $STATEMENT.execute($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: $STATEMENT.executeUpdate($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: $STATEMENT.executeLargeUpdate($QUERY)
-        captures: { query: QUERY }
-      - pattern: $STATEMENT.executeLargeUpdate($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: $STATEMENT.addBatch($QUERY)
-        captures: { query: QUERY }
-      - pattern: $CONNECTION.prepareCall($QUERY)
-        captures: { query: QUERY }
-      - pattern: $CONNECTION.prepareStatement($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: $CONNECTION.prepareCall($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: $STATEMENT.executeQuery($QUERY)
-        captures: { query: QUERY }
-      - pattern: $STATEMENT.executeUpdate($QUERY)
-        captures: { query: QUERY }
-      - pattern: $CONNECTION.prepareStatement($QUERY)
-        captures: { query: QUERY }
-      - pattern: $ENTITY_MANAGER.createNativeQuery($QUERY)
+      - patterns:
+          - '$STATEMENT.execute($QUERY)'
+          - '$STATEMENT.execute($QUERY, $$$ARGUMENTS)'
+          - '$STATEMENT.executeUpdate($QUERY, $$$ARGUMENTS)'
+          - '$STATEMENT.executeLargeUpdate($QUERY)'
+          - '$STATEMENT.executeLargeUpdate($QUERY, $$$ARGUMENTS)'
+          - '$STATEMENT.addBatch($QUERY)'
+          - '$CONNECTION.prepareCall($QUERY)'
+          - '$CONNECTION.prepareStatement($QUERY, $$$ARGUMENTS)'
+          - '$CONNECTION.prepareCall($QUERY, $$$ARGUMENTS)'
+          - '$STATEMENT.executeQuery($QUERY)'
+          - '$STATEMENT.executeUpdate($QUERY)'
+          - '$CONNECTION.prepareStatement($QUERY)'
+          - '$ENTITY_MANAGER.createNativeQuery($QUERY)'
         captures: { query: QUERY }
   tags: [database, sql]
   ai: *database_guidance
@@ -127,55 +88,27 @@
   kind: sink
   capability: database_query
   cwe: [CWE-89]
-  match: &node_database_match
+  match:
     any:
-      - pattern: $DATABASE.query($QUERY)
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: $DATABASE.query($QUERY, $$$ARGUMENTS)
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: $DATABASE.execute($QUERY)
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: $DATABASE.execute($QUERY, $$$ARGUMENTS)
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: $DATABASE.$queryRawUnsafe($QUERY)
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: $DATABASE.$queryRawUnsafe($QUERY, $$$ARGUMENTS)
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: $DATABASE.$executeRawUnsafe($QUERY)
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: $DATABASE.$executeRawUnsafe($QUERY, $$$ARGUMENTS)
+      - calls:
+          receiver: $DATABASE
+          methods: [query, execute, $queryRawUnsafe, $executeRawUnsafe]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGUMENTS)']
         captures: { database: DATABASE, query: QUERY }
   tags: [database, sql, nodejs]
   ai: *database_guidance
-  provenance: &node_database_provenance
+  provenance:
     note: Common Node.js database query APIs mapped to the CWE-89 investigation surface.
     references:
       - https://cwe.mitre.org/data/definitions/89.html
       - https://node-postgres.com/features/queries
-
-- id: typescript-database-query
-  version: 1
-  title: TypeScript database query execution
-  language: typescript
-  kind: sink
-  capability: database_query
-  cwe: [CWE-89]
-  match: *node_database_match
-  tags: [database, sql, nodejs]
-  ai: *database_guidance
-  provenance: *node_database_provenance
-
-- id: tsx-database-query
-  version: 1
-  title: TSX database query execution
-  language: tsx
-  kind: sink
-  capability: database_query
-  cwe: [CWE-89]
-  match: *node_database_match
-  tags: [database, sql, nodejs]
-  ai: *database_guidance
-  provenance: *node_database_provenance
+  variants:
+    - id: typescript-database-query
+      language: typescript
+      title: TypeScript database query execution
+    - id: tsx-database-query
+      language: tsx
+      title: TSX database query execution
 
 - id: python-database-query
   version: 1
@@ -186,13 +119,11 @@
   cwe: [CWE-89]
   match:
     any:
-      - pattern: $DATABASE.execute($QUERY)
-        captures: { query: QUERY }
-      - pattern: $DATABASE.execute($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: $DATABASE.executemany($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: $DATABASE.executescript($QUERY)
+      - patterns:
+          - '$DATABASE.execute($QUERY)'
+          - '$DATABASE.execute($QUERY, $$$ARGUMENTS)'
+          - '$DATABASE.executemany($QUERY, $$$ARGUMENTS)'
+          - '$DATABASE.executescript($QUERY)'
         captures: { query: QUERY }
   tags: [database, sql]
   ai: *database_guidance
@@ -211,9 +142,9 @@
   cwe: [CWE-89]
   match:
     any:
-      - pattern: $DATABASE.callproc($QUERY)
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: $DATABASE.callproc($QUERY, $$$ARGUMENTS)
+      - patterns:
+          - '$DATABASE.callproc($QUERY)'
+          - '$DATABASE.callproc($QUERY, $$$ARGUMENTS)'
         captures: { database: DATABASE, query: QUERY }
   tags: [database, sql, stored-procedure, query-role:stored-procedure-name]
   ai: *database_guidance
@@ -238,9 +169,9 @@
           func patternContext() { $DB.Query($QUERY) }
         selector: call_expression
         captures: { query: QUERY }
-      - pattern: $DB.Query($QUERY, $$$ARGUMENTS)
-        captures: { query: QUERY }
-      - pattern: $DB.QueryRow($QUERY, $$$ARGUMENTS)
+      - patterns:
+          - '$DB.Query($QUERY, $$$ARGUMENTS)'
+          - '$DB.QueryRow($QUERY, $$$ARGUMENTS)'
         captures: { query: QUERY }
       - pattern: $DB.QueryRowContext($CONTEXT, $QUERY, $$$ARGUMENTS)
         captures: { query: QUERY, context: CONTEXT }
@@ -250,9 +181,9 @@
           func patternContext() { $DB.Prepare($QUERY) }
         selector: call_expression
         captures: { query: QUERY }
-      - pattern: $DB.PrepareContext($CONTEXT, $QUERY)
-        captures: { query: QUERY, context: CONTEXT }
-      - pattern: $DB.QueryContext($CONTEXT, $QUERY, $$$ARGUMENTS)
+      - patterns:
+          - '$DB.PrepareContext($CONTEXT, $QUERY)'
+          - '$DB.QueryContext($CONTEXT, $QUERY, $$$ARGUMENTS)'
         captures: { query: QUERY, context: CONTEXT }
       - pattern: $DB.Exec($QUERY)
         context: |
@@ -287,15 +218,14 @@
         captures: { query: QUERY, parameters: PARAMETERS }
       - pattern: $DATABASE.query($QUERY, $PARAMETERS)
         captures: { database: DATABASE, query: QUERY, parameters: PARAMETERS }
-      - pattern: $DATABASE.simple_query($QUERY)
+      - patterns:
+          - '$DATABASE.simple_query($QUERY)'
+          - '$DATABASE.batch_execute($QUERY)'
         captures: { database: DATABASE, query: QUERY }
-      - pattern: $DATABASE.batch_execute($QUERY)
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: $DATABASE.query_one($QUERY, $PARAMETERS)
-        captures: { database: DATABASE, query: QUERY, parameters: PARAMETERS }
-      - pattern: $DATABASE.query_opt($QUERY, $PARAMETERS)
-        captures: { database: DATABASE, query: QUERY, parameters: PARAMETERS }
-      - pattern: $DATABASE.execute($QUERY, $PARAMETERS)
+      - calls:
+          receiver: $DATABASE
+          methods: [query_one, query_opt, execute]
+          arguments: ['($QUERY, $PARAMETERS)']
         captures: { database: DATABASE, query: QUERY, parameters: PARAMETERS }
   tags: [database, sql, rust]
   ai: *database_guidance
@@ -312,45 +242,22 @@
   kind: sink
   capability: database_query
   cwe: [CWE-89]
-  match: &native_sqlite_match
+  match:
     any:
-      - pattern: sqlite3_exec($DATABASE, $QUERY, $CALLBACK, $CONTEXT, $ERROR)
+      - patterns:
+          - 'sqlite3_exec($DATABASE, $QUERY, $CALLBACK, $CONTEXT, $ERROR)'
+          - 'sqlite3_prepare($DATABASE, $QUERY, $LENGTH, $STATEMENT, $TAIL)'
+          - 'sqlite3_prepare_v2($DATABASE, $QUERY, $LENGTH, $STATEMENT, $TAIL)'
+          - 'sqlite3_prepare_v3($DATABASE, $QUERY, $LENGTH, $FLAGS, $STATEMENT, $TAIL)'
+          - 'sqlite3_prepare16($DATABASE, $QUERY, $LENGTH, $STATEMENT, $TAIL)'
+          - 'sqlite3_prepare16_v2($DATABASE, $QUERY, $LENGTH, $STATEMENT, $TAIL)'
+          - 'sqlite3_prepare16_v3($DATABASE, $QUERY, $LENGTH, $FLAGS, $STATEMENT, $TAIL)'
         context: |
-          void pattern_context() { sqlite3_exec($DATABASE, $QUERY, $CALLBACK, $CONTEXT, $ERROR); }
-        selector: call_expression
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: sqlite3_prepare($DATABASE, $QUERY, $LENGTH, $STATEMENT, $TAIL)
-        context: |
-          void pattern_context() { sqlite3_prepare($DATABASE, $QUERY, $LENGTH, $STATEMENT, $TAIL); }
-        selector: call_expression
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: sqlite3_prepare_v2($DATABASE, $QUERY, $LENGTH, $STATEMENT, $TAIL)
-        context: |
-          void pattern_context() { sqlite3_prepare_v2($DATABASE, $QUERY, $LENGTH, $STATEMENT, $TAIL); }
-        selector: call_expression
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: sqlite3_prepare_v3($DATABASE, $QUERY, $LENGTH, $FLAGS, $STATEMENT, $TAIL)
-        context: |
-          void pattern_context() { sqlite3_prepare_v3($DATABASE, $QUERY, $LENGTH, $FLAGS, $STATEMENT, $TAIL); }
-        selector: call_expression
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: sqlite3_prepare16($DATABASE, $QUERY, $LENGTH, $STATEMENT, $TAIL)
-        context: |
-          void pattern_context() { sqlite3_prepare16($DATABASE, $QUERY, $LENGTH, $STATEMENT, $TAIL); }
-        selector: call_expression
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: sqlite3_prepare16_v2($DATABASE, $QUERY, $LENGTH, $STATEMENT, $TAIL)
-        context: |
-          void pattern_context() { sqlite3_prepare16_v2($DATABASE, $QUERY, $LENGTH, $STATEMENT, $TAIL); }
-        selector: call_expression
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: sqlite3_prepare16_v3($DATABASE, $QUERY, $LENGTH, $FLAGS, $STATEMENT, $TAIL)
-        context: |
-          void pattern_context() { sqlite3_prepare16_v3($DATABASE, $QUERY, $LENGTH, $FLAGS, $STATEMENT, $TAIL); }
+          void pattern_context() { {pattern}; }
         selector: call_expression
         captures: { database: DATABASE, query: QUERY }
   tags: [database, sql, sqlite, native]
-  ai: &native_sqlite_guidance
+  ai:
     investigate:
       - origin and construction of the SQL text
       - whether values are embedded in SQL or bound to the prepared statement
@@ -360,23 +267,16 @@
       - confirm external data influences SQL syntax rather than only a bound value
     exclude:
       - do not report a constant query or a prepared statement merely because the API is observed
-  provenance: &native_sqlite_provenance
+  provenance:
     note: SQLite query text entrypoints are mapped to the shared CWE-89 evidence surface while binding remains statement-oriented review context.
     references:
       - https://cwe.mitre.org/data/definitions/89.html
       - https://sqlite.org/c3ref/exec.html
-
-- id: cpp-sqlite-query
-  version: 1
-  title: C++ SQLite query execution or preparation
-  language: cpp
-  kind: sink
-  capability: database_query
-  cwe: [CWE-89]
-  match: *native_sqlite_match
-  tags: [database, sql, sqlite, native, cpp]
-  ai: *native_sqlite_guidance
-  provenance: *native_sqlite_provenance
+  variants:
+    - id: cpp-sqlite-query
+      language: cpp
+      title: C++ SQLite query execution or preparation
+      tags: [database, sql, sqlite, native, cpp]
 
 - id: c-client-database-query
   version: 1
@@ -385,74 +285,34 @@
   kind: sink
   capability: database_query
   cwe: [CWE-89]
-  match: &native_client_database_match
+  match:
     any:
-      - pattern: PQexec($DATABASE, $QUERY)
-        context: void pattern_context() { PQexec($DATABASE, $QUERY); }
+      - patterns:
+          - 'PQexec($DATABASE, $QUERY)'
+          - 'PQexecParams($DATABASE, $QUERY, $$$ARGUMENTS)'
+          - 'PQprepare($DATABASE, $NAME, $QUERY, $$$ARGUMENTS)'
+          - 'PQsendQuery($DATABASE, $QUERY)'
+          - 'PQsendQueryParams($DATABASE, $QUERY, $$$ARGUMENTS)'
+          - 'PQsendPrepare($DATABASE, $NAME, $QUERY, $$$ARGUMENTS)'
+          - 'mysql_query($DATABASE, $QUERY)'
+          - 'mysql_real_query($DATABASE, $QUERY, $LENGTH)'
+          - 'mysql_send_query($DATABASE, $QUERY, $LENGTH)'
+        context: 'void pattern_context() { {pattern}; }'
         selector: call_expression
         captures: { database: DATABASE, query: QUERY }
-      - pattern: PQexecParams($DATABASE, $QUERY, $$$ARGUMENTS)
-        context: void pattern_context() { PQexecParams($DATABASE, $QUERY, $$$ARGUMENTS); }
-        selector: call_expression
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: PQprepare($DATABASE, $NAME, $QUERY, $$$ARGUMENTS)
-        context: void pattern_context() { PQprepare($DATABASE, $NAME, $QUERY, $$$ARGUMENTS); }
-        selector: call_expression
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: PQsendQuery($DATABASE, $QUERY)
-        context: void pattern_context() { PQsendQuery($DATABASE, $QUERY); }
-        selector: call_expression
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: PQsendQueryParams($DATABASE, $QUERY, $$$ARGUMENTS)
-        context: void pattern_context() { PQsendQueryParams($DATABASE, $QUERY, $$$ARGUMENTS); }
-        selector: call_expression
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: PQsendPrepare($DATABASE, $NAME, $QUERY, $$$ARGUMENTS)
-        context: void pattern_context() { PQsendPrepare($DATABASE, $NAME, $QUERY, $$$ARGUMENTS); }
-        selector: call_expression
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: mysql_query($DATABASE, $QUERY)
-        context: void pattern_context() { mysql_query($DATABASE, $QUERY); }
-        selector: call_expression
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: mysql_real_query($DATABASE, $QUERY, $LENGTH)
-        context: void pattern_context() { mysql_real_query($DATABASE, $QUERY, $LENGTH); }
-        selector: call_expression
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: mysql_send_query($DATABASE, $QUERY, $LENGTH)
-        context: void pattern_context() { mysql_send_query($DATABASE, $QUERY, $LENGTH); }
-        selector: call_expression
-        captures: { database: DATABASE, query: QUERY }
-      - pattern: mysql_stmt_prepare($STATEMENT, $QUERY, $LENGTH)
-        context: void pattern_context() { mysql_stmt_prepare($STATEMENT, $QUERY, $LENGTH); }
-        selector: call_expression
-        captures: { query: QUERY }
-      - pattern: SQLExecDirect($STATEMENT, $QUERY, $LENGTH)
-        context: void pattern_context() { SQLExecDirect($STATEMENT, $QUERY, $LENGTH); }
-        selector: call_expression
-        captures: { query: QUERY }
-      - pattern: SQLExecDirectA($STATEMENT, $QUERY, $LENGTH)
-        context: void pattern_context() { SQLExecDirectA($STATEMENT, $QUERY, $LENGTH); }
-        selector: call_expression
-        captures: { query: QUERY }
-      - pattern: SQLExecDirectW($STATEMENT, $QUERY, $LENGTH)
-        context: void pattern_context() { SQLExecDirectW($STATEMENT, $QUERY, $LENGTH); }
-        selector: call_expression
-        captures: { query: QUERY }
-      - pattern: SQLPrepare($STATEMENT, $QUERY, $LENGTH)
-        context: void pattern_context() { SQLPrepare($STATEMENT, $QUERY, $LENGTH); }
-        selector: call_expression
-        captures: { query: QUERY }
-      - pattern: SQLPrepareA($STATEMENT, $QUERY, $LENGTH)
-        context: void pattern_context() { SQLPrepareA($STATEMENT, $QUERY, $LENGTH); }
-        selector: call_expression
-        captures: { query: QUERY }
-      - pattern: SQLPrepareW($STATEMENT, $QUERY, $LENGTH)
-        context: void pattern_context() { SQLPrepareW($STATEMENT, $QUERY, $LENGTH); }
+      - patterns:
+          - 'mysql_stmt_prepare($STATEMENT, $QUERY, $LENGTH)'
+          - 'SQLExecDirect($STATEMENT, $QUERY, $LENGTH)'
+          - 'SQLExecDirectA($STATEMENT, $QUERY, $LENGTH)'
+          - 'SQLExecDirectW($STATEMENT, $QUERY, $LENGTH)'
+          - 'SQLPrepare($STATEMENT, $QUERY, $LENGTH)'
+          - 'SQLPrepareA($STATEMENT, $QUERY, $LENGTH)'
+          - 'SQLPrepareW($STATEMENT, $QUERY, $LENGTH)'
+        context: 'void pattern_context() { {pattern}; }'
         selector: call_expression
         captures: { query: QUERY }
   tags: [database, sql, native]
-  ai: &native_client_database_guidance
+  ai:
     investigate:
       - origin and construction of the SQL text, including dynamic identifiers and clauses
       - separately bound values versus data concatenated into the SQL argument
@@ -461,21 +321,14 @@
       - confirm external data influences SQL syntax rather than only a bound value
     exclude:
       - a constant query, prepared handle, or separately bound values alone are not vulnerability proof
-  provenance: &native_client_database_provenance
+  provenance:
     note: Query-text positions in PostgreSQL libpq, MySQL C client and ODBC APIs; prepared handles and bound values alone are not query text.
     references:
       - https://www.postgresql.org/docs/current/libpq-exec.html
       - https://dev.mysql.com/doc/c-api/8.4/en/mysql-real-query.html
       - https://learn.microsoft.com/en-us/sql/odbc/reference/syntax/sqlexecdirect-function
-
-- id: cpp-client-database-query
-  version: 1
-  title: C++ PostgreSQL, MySQL and ODBC query text entrypoints
-  language: cpp
-  kind: sink
-  capability: database_query
-  cwe: [CWE-89]
-  match: *native_client_database_match
-  tags: [database, sql, native, cpp]
-  ai: *native_client_database_guidance
-  provenance: *native_client_database_provenance
+  variants:
+    - id: cpp-client-database-query
+      language: cpp
+      title: C++ PostgreSQL, MySQL and ODBC query text entrypoints
+      tags: [database, sql, native, cpp]

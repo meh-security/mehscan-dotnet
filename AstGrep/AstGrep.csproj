@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Mehscan.Core" />
+    <InternalsVisibleTo Include="AstGrep.Tests" />
     <EmbeddedResource Include="Grammars/Generated/*.tables.gz" LogicalName="grammar/%(Filename)%(Extension)" />
     <PackageReference Include="YamlDotNet" Version="18.1.0" />
     <EmbeddedResource Include="Outlines/*.yml" LogicalName="outline/%(Filename).yml" />

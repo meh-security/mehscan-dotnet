@@ -129,7 +129,9 @@ public sealed partial class Pattern
         public bool Matches(int index)
         {
             Rollback(0);
-            return (pattern.RootKind == null || pattern.RootKind == tree[index].Kind) && Match(pattern.root, index);
+            bool matches = (pattern.RootKind == null || pattern.RootKind == tree[index].Kind) && Match(pattern.root, index);
+            if (!matches) Rollback(0);
+            return matches;
         }
 
         public CaptureRange? Capture(string variable) => CaptureRangeFor(variable, firstOnly: false);

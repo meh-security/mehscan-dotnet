@@ -16,6 +16,7 @@ internal sealed partial class PythonDocument
     }
 
     private sealed record DjangoCallback(Callable Target, string Framework, string[] Methods, string Access, string[] Guards, OperandFact[] Facts);
+    private readonly HashSet<int> boundDjangoViewClasses = [];
 
     private DjangoCallback[] DjangoCallbacks(int handler, PythonProject project)
     {
@@ -41,7 +42,9 @@ internal sealed partial class PythonDocument
                     result.Add(document.DjangoCallbackFor(new(document, action), project.LocalModules, method.ToUpperInvariant(), owned.Class, "drf-class"));
             return [.. result];
         }
-        if (arguments.PositionalCount != 0 || document.DjangoClassKind(owned.Class, project, 8) is not {} framework) return [];
+        if (arguments.PositionalCount != 0 || document.DjangoClassKind(owned.Class, project, 8) is not {} framework ||
+            !document.AllowsDjangoDispatch(owned.Class, project, [], 8)) return [];
+        document.boundDjangoViewClasses.Add(owned.Class);
         string[]? methodNames = document.ClassHttpMethods(owned.Class);
         return [.. document.classMethods.Where(row => row.Key.Class == owned.Class && row.Value >= 0 && HttpMethods.Contains(row.Key.Name) &&
                 (methodNames == null || methodNames.Contains(row.Key.Name.ToUpperInvariant())) &&
@@ -51,29 +54,71 @@ internal sealed partial class PythonDocument
 
     private string? DjangoClassKind(int owner, PythonProject project, int depth)
     {
-        if (depth == 0 || Kind(tree[owner].Parent) == "decorated_definition" || names.ContainsKey((owner, "as_view")) ||
-            names.ContainsKey((owner, "dispatch")) || names.ContainsKey((owner, "initialize_request"))) return null;
+        if (depth == 0) return null;
         foreach (int basis in Children(Field(owner, "superclasses")))
         {
-            string? framework = Resolve(basis, project.LocalModules)?.Canonical switch
-            {
-                "django.views.View" or "django.views.generic.View" or "django.views.generic.base.View" or
-                "django.views.generic.TemplateView" or "django.views.generic.base.TemplateView" or
-                "django.views.generic.RedirectView" or "django.views.generic.base.RedirectView" or
-                "django.views.generic.DetailView" or "django.views.generic.detail.DetailView" or
-                "django.views.generic.ListView" or "django.views.generic.list.ListView" or
-                "django.views.generic.FormView" or "django.views.generic.edit.FormView" or
-                "django.views.generic.CreateView" or "django.views.generic.edit.CreateView" or
-                "django.views.generic.UpdateView" or "django.views.generic.edit.UpdateView" or
-                "django.views.generic.DeleteView" or "django.views.generic.edit.DeleteView" => "django-class",
-                "rest_framework.views.APIView" or "rest_framework.generics.GenericAPIView" => "drf-class",
-                _ => null
-            };
+            string? framework = DjangoFramework(Resolve(basis, project.LocalModules)?.Canonical);
             if (framework != null) return framework;
             if (OwnedClass(basis, project) is {} parent && parent.Document.DjangoClassKind(parent.Class, project, depth - 1) is {} inherited)
                 return inherited;
         }
         return null;
+    }
+
+    private static string? DjangoFramework(string? canonical) => canonical switch
+    {
+        "django.views.View" or "django.views.generic.View" or "django.views.generic.base.View" or
+        "django.views.generic.TemplateView" or "django.views.generic.base.TemplateView" or
+        "django.views.generic.RedirectView" or "django.views.generic.base.RedirectView" or
+        "django.views.generic.DetailView" or "django.views.generic.detail.DetailView" or
+        "django.views.generic.ListView" or "django.views.generic.list.ListView" or
+        "django.views.generic.FormView" or "django.views.generic.edit.FormView" or
+        "django.views.generic.CreateView" or "django.views.generic.edit.CreateView" or
+        "django.views.generic.UpdateView" or "django.views.generic.edit.UpdateView" or
+        "django.views.generic.DeleteView" or "django.views.generic.edit.DeleteView" => "django-class",
+        "rest_framework.views.APIView" or "rest_framework.generics.GenericAPIView" => "drf-class",
+        _ => null
+    };
+
+    private bool AllowsDjangoDispatch(int owner, PythonProject project, HashSet<Callable> checkedClasses, int depth)
+    {
+        if (depth == 0 || checkedClasses.Count >= 24 || HasDynamicInstanceAccess(owner) || names.ContainsKey((owner, "as_view")) ||
+            names.ContainsKey((owner, "initialize_request"))) return false;
+        if (!checkedClasses.Add(new(this, owner))) return true;
+        if (names.ContainsKey((owner, "dispatch")) &&
+            (!classMethods.TryGetValue((owner, "dispatch"), out int method) || !DelegatesDjangoDispatch(method))) return false;
+        foreach (int basis in Children(Field(owner, "superclasses")))
+        {
+            string? canonical = Resolve(basis, project.LocalModules)?.Canonical;
+            if (DjangoFramework(canonical) != null || canonical is "django.contrib.auth.mixins.AccessMixin" or
+                "django.contrib.auth.mixins.LoginRequiredMixin" or "django.contrib.auth.mixins.PermissionRequiredMixin" or
+                "django.contrib.auth.mixins.UserPassesTestMixin") continue;
+            if (OwnedClass(basis, project) is not {} parent ||
+                !parent.Document.AllowsDjangoDispatch(parent.Class, project, checkedClasses, depth - 1)) return false;
+        }
+        return true;
+    }
+
+    private bool DelegatesDjangoDispatch(int method)
+    {
+        if (method < 0 || !OwnedMethod(method) || Children(Field(method, "parameters")).ToArray() is not
+            [_, var request, var args, var kwargs] || Kind(request) != "identifier" ||
+            Kind(args) != "list_splat_pattern" || Kind(kwargs) != "dictionary_splat_pattern" ||
+            flowParameters.GetValueOrDefault((method, Text(request)), -1) != request) return false;
+        var body = Children(Field(method, "body")).Take(33).ToArray();
+        if (body.Length is 0 or > 32 || Kind(body[^1]) != "return_statement" ||
+            body.Take(body.Length - 1).Any(statement => Kind(statement) is "return_statement" or "raise_statement")) return false;
+        int call = UnwrapSql(Children(body[^1]).FirstOrDefault(-1));
+        int function = Field(call, "function");
+        if (Kind(call) != "call" || Kind(function) != "attribute" || Name(function, "attribute") != "dispatch") return false;
+        int super = Field(function, "object"), superName = Field(super, "function");
+        if (Kind(super) != "call" || Kind(superName) != "identifier" || Text(superName) != "super" ||
+            Children(Field(super, "arguments")).Any() || LookupScopes(superName).Any(scope => names.ContainsKey((scope, "super")) ||
+                !WildcardsLeave(scope, "super", -1))) return false;
+        return Children(Field(call, "arguments")).ToArray() is [var requestValue, var argsValue, var kwargsValue] &&
+            Kind(requestValue) == "identifier" && Text(requestValue) == Text(request) &&
+            Kind(argsValue) == "list_splat" && Text(argsValue) == Text(args) &&
+            Kind(kwargsValue) == "dictionary_splat" && Text(kwargsValue) == Text(kwargs);
     }
 
     private string[]? ClassHttpMethods(int owner)

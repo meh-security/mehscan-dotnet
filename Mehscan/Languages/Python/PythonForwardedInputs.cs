@@ -9,12 +9,13 @@ internal sealed partial class PythonDocument
     private const int MaximumPathCount = 16;
     private readonly Dictionary<(int Function, string Name), int> flowParameters = [];
     private readonly List<ForwardedSink> forwardedSinks = [];
+    private HashSet<int>? generatorFunctions;
     private Dictionary<int, PythonEvidence>? requestInputs;
     private List<DirectPath>? linkedPaths;
 
     private sealed record ForwardedSink(PythonEvidence Evidence, int Operand, RuleCatalog.Relation Relation, bool FollowComposition, PathStep? Protection);
     private sealed record IncomingCall(PythonDocument Caller, int Site, Dictionary<int, int> Operands, bool Thread);
-    private sealed record ReturnedValue(Callable Target, int Expression, Dictionary<int, int> Operands, bool Thread);
+    private sealed record ReturnedValue(Callable Target, int[] Expressions, Dictionary<int, int> Operands, bool Thread);
     private sealed record ReturnFrame(PythonDocument Caller, ReturnedValue Value, ReturnFrame? Parent);
     private readonly record struct Callable(PythonDocument Document, int Node);
     private readonly record struct ArgumentSlot(int Declaration, string Name, bool Positional, bool Keyword, bool Defaulted);
@@ -38,7 +39,7 @@ internal sealed partial class PythonDocument
         if (!documents.Any(document => document.requestInputs is { Count: > 0 }) || !documents.Any(document => document.forwardedSinks.Count != 0)) return;
         var incoming = new Dictionary<Callable, List<IncomingCall>>();
         var signatures = new Dictionary<Callable, ArgumentSlot[]?>();
-        var returnExpressions = new Dictionary<Callable, int>();
+        var returnExpressions = new Dictionary<Callable, int[]>();
         var returns = new Dictionary<(PythonDocument Document, int Site), ReturnedValue>();
         foreach (var document in documents) document.IndexForwardingCalls(project, signatures, incoming, returnExpressions, returns);
         if (incoming.Count == 0 && returns.Count == 0) return;
@@ -48,7 +49,7 @@ internal sealed partial class PythonDocument
     }
 
     private void IndexForwardingCalls(PythonProject project, Dictionary<Callable, ArgumentSlot[]?> signatures,
-        Dictionary<Callable, List<IncomingCall>> incoming, Dictionary<Callable, int> returnExpressions,
+        Dictionary<Callable, List<IncomingCall>> incoming, Dictionary<Callable, int[]> returnExpressions,
         Dictionary<(PythonDocument Document, int Site), ReturnedValue> returns)
     {
         var importNames = names.Where(row => row.Value is {} binding && (binding.Canonical.StartsWith('.') ||
@@ -60,12 +61,12 @@ internal sealed partial class PythonDocument
             if (!MightForward(Field(call, "function"), importNames) ||
                 BoundProjectCall(call, project, signatures) is not {} bound) continue;
             var (owner, operands, thread) = bound;
-            if (!returnExpressions.TryGetValue(owner, out int expression))
+            if (!returnExpressions.TryGetValue(owner, out var expressions))
             {
-                expression = owner.Document.linkedPaths == null ? -1 : owner.Document.SimpleReturnExpression(owner.Node);
-                returnExpressions.Add(owner, expression);
+                expressions = owner.Document.linkedPaths == null ? [] : owner.Document.ReturnExpressions(owner.Node);
+                returnExpressions.Add(owner, expressions);
             }
-            if (expression >= 0) returns.Add((this, call), new(owner, expression, operands, thread));
+            if (expressions.Length > 0) returns.Add((this, call), new(owner, expressions, operands, thread));
             if (operands.Count == 0) continue;
             if (!incoming.TryGetValue(owner, out var sites)) incoming[owner] = sites = [];
             // Keep one sentinel beyond the bound so very common helpers remain unresolved.
@@ -193,26 +194,48 @@ internal sealed partial class PythonDocument
         return result;
     }
 
-    private int SimpleReturnExpression(int function)
+    private int[] ReturnExpressions(int function)
     {
         int body = Field(function, "body");
-        if (!Valid(body)) return -1;
-        int value = -1;
-        foreach (int statement in Children(body))
+        if (!Valid(body) || generatorFunctions?.Contains(function) == true) return [];
+        List<int> values = [];
+        int budget = 32;
+        return Collect(body, 4).Valid ? [.. values] : [];
+
+        (bool Valid, bool FallsThrough) Collect(int block, int depth)
         {
-            if (value >= 0) return -1;
-            if (Kind(statement) == "return_statement")
+            if (depth == 0 || block < 0) return (false, false);
+            foreach (int statement in Children(block))
             {
-                value = Children(statement).FirstOrDefault(-1);
-                if (value < 0) return -1;
-                continue;
+                if (--budget < 0) return (false, false);
+                switch (Kind(statement))
+                {
+                    case "return_statement":
+                        if (values.Count == 8) return (false, false);
+                        if (Children(statement).FirstOrDefault(-1) is >= 0 and var returned) values.Add(returned);
+                        return (true, false);
+                    case "raise_statement":
+                        return (true, false);
+                    case "if_statement":
+                        bool fallsThrough = !HasElse(statement);
+                        foreach (int arm in IfBlocks(statement))
+                        {
+                            var branch = Collect(arm, depth - 1);
+                            if (!branch.Valid) return (false, false);
+                            fallsThrough |= branch.FallsThrough;
+                        }
+                        if (!fallsThrough) return (true, false);
+                        break;
+                    case "expression_statement" when Children(statement).ToArray() is [var expression] &&
+                        (Kind(expression) == "string" && String(expression) != null || Kind(expression) == "assignment" &&
+                         Kind(Field(expression, "left")) == "identifier" && Field(expression, "right") >= 0):
+                        break;
+                    default:
+                        return (false, false);
+                }
             }
-            if (Kind(statement) != "expression_statement" || Children(statement).ToArray() is not [var expression]) return -1;
-            if (Kind(expression) == "string" && String(expression) != null) continue;
-            if (Kind(expression) != "assignment" || Kind(Field(expression, "left")) != "identifier" ||
-                Field(expression, "right") < 0) return -1;
+            return (true, true);
         }
-        return value;
     }
 
     private void LinkForwardedInputs(Dictionary<Callable, List<IncomingCall>> incoming,
@@ -295,18 +318,18 @@ internal sealed partial class PythonDocument
                 if (document.Kind(node) == "call" && returns.TryGetValue((document, node), out var returned))
                 {
                     var site = document.Locate(node);
-                    var definition = returned.Target.Document.Locate(returned.Expression);
                     var caller = new ReturnFrame(document, returned, frame);
                     string label = returned.Thread ? "asyncio.to_thread return value" : "call return value";
-                    foreach (var origin in Origins(returned.Target.Document, returned.Expression, compose, depth - 1, caller))
+                    foreach (int expression in returned.Expressions)
+                    foreach (var origin in Origins(returned.Target.Document, expression, compose, depth - 1, caller))
                         yield return origin with
                         {
-                            Steps = [.. origin.Steps, new("alias", definition, null, "returned expression"), new("alias", site, null, label)],
+                            Steps = [.. origin.Steps, new("alias", returned.Target.Document.Locate(expression), null, "returned expression"), new("alias", site, null, label)],
                             Calls = [.. origin.Calls, site]
                         };
                     yield break;
                 }
-                foreach (int part in document.ValueInputs(node, compose))
+                foreach (int part in document.ValueInputs(node, compose, target.Evidence.Capability == "resource_access"))
                 foreach (var origin in Origins(document, part, compose, depth - 1, frame))
                     yield return origin with
                     {

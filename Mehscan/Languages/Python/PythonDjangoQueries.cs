@@ -13,7 +13,8 @@ internal sealed partial class PythonDocument
 
     private enum DjangoClassType { Unknown, Model, Manager, QuerySet }
     private readonly record struct DjangoSelector(string Field, int Value, int Site);
-    private sealed record DjangoQuery(Callable Model, int Reference, List<DjangoSelector> Selectors);
+    private sealed record DjangoQuery(Callable Model, int Reference, List<DjangoSelector> Selectors, int ViewDeclaration = -1);
+    private Dictionary<int, int>? djangoLookupSelectors;
 
     internal static bool SupportsDjangoQuery(string id) => id == DjangoRawSql;
 
@@ -89,9 +90,14 @@ internal sealed partial class PythonDocument
             bool ownerBound = owner.Value > 0;
             var selector = PrimarySelector(query.Selectors, ownerBound, ingress);
             if (selector.Value <= 0) return;
+            if (operation is "get" or "aget" or "lookup" or "first" or "afirst" or "last" or "alast")
+                (djangoLookupSelectors ??= [])[call] = selector.Value;
             var definitionAccess = ownerBound ? DjangoOwner : DjangoAccess;
             var captures = new Dictionary<string, int> { ["filter"] = selector.Value, ["model"] = query.Reference, ["operation"] = Field(call, "function") };
             var facts = new List<OperandFact> { ModelFact(query.Model) };
+            if (query.ViewDeclaration >= 0)
+                facts.Add(new("queryset_producer", "semantic_definition", Locate(query.ViewDeclaration), "declared view queryset",
+                    ["effective_queryset", "caller_policy"]));
             foreach (int site in query.Selectors.Select(item => item.Site).Where(site => site != call).Distinct().Take(4))
                 facts.Add(new("queryset_producer", "semantic_definition", Locate(site), "bound Django queryset filter", ["per_site_scope"]));
             if (ownerBound)
@@ -176,6 +182,12 @@ internal sealed partial class PythonDocument
             if (ModelAt(reference, project, types) is {} model && ManagerAvailable(model, project, types, 8))
                 return new(model, reference, []);
         }
+        if (Kind(node) == "attribute" && InstanceMember(node, scopes[node]) is { Name: "queryset" } key &&
+            boundDjangoViewClasses.Contains(key.Class) && !fieldValues.ContainsKey(key) &&
+            !memberWrites.Contains(Name(key.Class, "name") + ".queryset") &&
+            initializers.TryGetValue(key, out var declaration) && DirectClassAssignment(key.Class, declaration.Site) &&
+            QueryAt(declaration.Value, project, types, depth - 1) is {} declared)
+            return declared with { Reference = node, Selectors = [], ViewDeclaration = declaration.Site };
         if (Kind(node) != "call") return null;
         int method = Field(node, "function");
         if (Kind(method) != "attribute" || MemberWritten(method)) return null;

@@ -137,12 +137,15 @@ public sealed class PythonHandoffTests
                 return text
 
             async def wrap(*, part):
-                return join(part)
+                if enabled:
+                    return join(part)
+                return "https://example.test/fallback"
 
             def branch(value):
-                if flag:
+                try:
                     return value
-                return "https://example.test/"
+                finally:
+                    return "https://example.test/"
             """);
 
         var snapshot = ChangedSnapshot.Bind(source.Root, [new ChangedFile("service/selectors.py", "modified", ChangedLines: [new(3, 3)])], null);

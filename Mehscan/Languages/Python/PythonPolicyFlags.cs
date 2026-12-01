@@ -52,11 +52,15 @@ internal sealed partial class PythonDocument
             bool requests = name == "verify" && constructor is "requests.Session" or "requests.sessions.Session" or "requests.session";
             bool ssl = name is "check_hostname" or "verify_mode" && constructor is "ssl.SSLContext" or "ssl.create_default_context";
             if (!requests && !ssl) continue;
-            int value = Field(assignment, "right"), literal = StableValue(value);
-            bool disabled = name == "verify_mode" ? Resolve(literal, bindingModules)?.Canonical == "ssl.CERT_NONE" : Kind(literal) == "false";
-            if (!disabled) continue;
+            int value = Field(assignment, "right");
+            if (value < 0) continue;
+            int literal = StableValue(value);
+            string? mode = name == "verify_mode" ? Resolve(literal, bindingModules)?.Canonical : null;
+            if (name == "verify_mode" ? mode == "ssl.CERT_REQUIRED" : Kind(literal) == "true") continue;
+            bool disabled = name == "verify_mode" ? mode == "ssl.CERT_NONE" : Kind(literal) == "false";
             var rule = definitions[TlsVerification];
-            output.Add(Observe(rule, assignment, Locate(assignment), new() { ["verification"] = value, ["operation"] = member }, rule.Tags, null, null));
+            string[] tags = disabled ? rule.Tags : [.. rule.Tags, RuntimePolicyResearch];
+            output.Add(Observe(rule, assignment, Locate(assignment), new() { ["verification"] = value, ["operation"] = member }, tags, null, null));
         }
     }
 

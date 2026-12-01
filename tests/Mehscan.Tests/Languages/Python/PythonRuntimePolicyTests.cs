@@ -5,6 +5,36 @@ namespace Mehscan.Python.Tests;
 public sealed class PythonRuntimePolicyTests
 {
     [Fact]
+    public void RetainsBoundRuntimeTlsFlagsForComprehensiveReview()
+    {
+        using var source = new TestRepository();
+        using var output = new TestRepository();
+        source.Write("tls.py", """
+            from requests import Session as Transport
+            from ssl import create_default_context, CERT_REQUIRED
+
+            def configure(configuration, other):
+                with Transport() as session:
+                    session.verify = configuration["peer_verification"]
+                    session.verify = "trusted/internal-ca.pem"
+                    session.verify = False
+                    session.verify = True
+                    session.verify: bool
+                context = create_default_context()
+                context.check_hostname = configuration["hostname_verification"]
+                context.verify_mode = CERT_REQUIRED
+                other.verify = False
+            """);
+        string inventory = Path.Combine(output.Root, "inventory");
+        ReviewBundles.CreateInventory(source.Root, inventory, false, null, null, null, out _);
+        var value = ReviewBundles.InventoryList(inventory, new(Selection: "value", Capability: "tls_configuration"));
+        var full = ReviewBundles.InventoryList(inventory, new(Selection: "comprehensive", Capability: "tls_configuration", Grouping: "implementation"));
+        Assert.Equal(1, (int)value["matching_count"]!);
+        Assert.Equal(4, (int)full["matching_review_count"]!);
+        Assert.Equal(1, (int)full["implementation_count"]!);
+    }
+
+    [Fact]
     public void DistinguishesFlaskCookieDecodingAuthenticationAndEmission()
     {
         using var source = new TestRepository();

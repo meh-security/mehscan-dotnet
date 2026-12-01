@@ -135,7 +135,7 @@ internal sealed partial class PythonDocument
             if (!operands.TryGetValue(role, out int operand)) continue;
             int budget = FlowBudget;
             var (flowValue, protection) = InputFlow(sink, operand, role, relation.Protection);
-            foreach (var (origin, steps) in LocalOrigins(flowValue, ingress, composition, 8, ref budget))
+            foreach (var (origin, steps) in LocalOrigins(flowValue, ingress, composition, 8, ref budget, sink.Capability == "resource_access"))
             {
                 if (!relation.Sources.Contains(origin.Capability)) continue;
                 string id = EvidenceId.Hash("path-", origin.Id + "\\0" + sink.Id + "\\0" + string.Join(',', relation.Cwes));
@@ -165,7 +165,7 @@ internal sealed partial class PythonDocument
     }
 
     private IReadOnlyList<(PythonEvidence Source, PathStep[] Steps)> LocalOrigins(int node, Dictionary<int, PythonEvidence> ingress,
-        bool composition, int depth, ref int budget)
+        bool composition, int depth, ref int budget, bool followLookup = false)
     {
         if (depth <= 0 || --budget < 0) return [];
         node = UnwrapSql(node);
@@ -174,21 +174,22 @@ internal sealed partial class PythonDocument
             return [(parameter, [new("alias", Locate(node), null, Text(node))])];
 
         List<(PythonEvidence, PathStep[])>? origins = null;
-        foreach (int input in ValueInputs(node, composition))
-        foreach (var (origin, steps) in LocalOrigins(input, ingress, composition, depth - 1, ref budget))
+        foreach (int input in ValueInputs(node, composition, followLookup))
+        foreach (var (origin, steps) in LocalOrigins(input, ingress, composition, depth - 1, ref budget, followLookup))
             (origins ??= []).Add((origin, [.. steps, new(Kind(node) == "identifier" ? "assignment" : "alias", Locate(node), null,
                 Kind(node) == "identifier" ? Text(node) : "local value selection or composition")]));
         return origins ?? (IReadOnlyList<(PythonEvidence, PathStep[])>)[];
     }
 
-    private int[] ValueInputs(int node, bool composition) => Kind(node) switch
+    private int[] ValueInputs(int node, bool composition, bool followLookup = false) => Kind(node) switch
     {
-        "identifier" when Initializer(node) is >= 0 and var value => [value],
+        "identifier" => LocalValueInputs(node),
         "subscript" => [Field(node, "value")],
         "binary_operator" when composition && Name(node, "operator") == "+" => [Field(node, "left"), Field(node, "right")],
         "conditional_expression" when composition && Children(node).ToArray() is [var consequence, _, var alternative] => [consequence, alternative],
         "string" when composition => [.. Children(node).Where(child => Kind(child) == "interpolation").Take(16).Select(child => Field(child, "expression"))],
         "concatenated_string" when composition => [.. Children(node).Take(16)],
+        "call" when followLookup && djangoLookupSelectors?.TryGetValue(node, out int selector) == true => [selector],
         "call" when composition => TransformInputs(node),
         _ => []
     };

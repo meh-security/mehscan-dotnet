@@ -9,6 +9,7 @@ internal sealed class PythonProject
     private readonly Dictionary<string, PythonDocument?> absolute = new(StringComparer.Ordinal);
     private readonly Dictionary<RouteObject, List<Mount>> mounts = [];
     private readonly HashSet<string> moduleRoots = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(PythonDocument Document, string Name, int Depth), bool?> wildcardExports = new();
     internal IReadOnlySet<string> LocalModules { get; }
     internal PythonTemplates Templates { get; }
     internal bool HasDrfRouterTypes { get; }
@@ -33,6 +34,7 @@ internal sealed class PythonProject
             }
         }
         foreach (var document in documents) document.IndexRouteObjects(this);
+        foreach (var document in documents) document.IndexDjangoRouteFactories(this);
         foreach (var document in documents) document.IndexRouteMounts(this);
         foreach (var document in documents) document.IndexRouteEntries(this);
         if (documents.FirstOrDefault(document => document.UsesConnexion) is {} connector)
@@ -75,16 +77,20 @@ internal sealed class PythonProject
     {
         definition = null;
         string reference = module.EndsWith('.') ? module + name : module + "." + name;
-        if (depth <= 0 || Export(importer, reference) is not {} target || target.Document.WildcardContains(target.Member) is not {} exported)
+        if (depth <= 0 || Export(importer, reference) is not {} target || ExportsThroughWildcard(target, depth) is not {} exported)
             return false;
         if (!exported) return true;
         definition = target.Document.ClassExport(target.Member, this, depth - 1);
         return definition != null;
     }
 
-    internal bool? WildcardExports(PythonDocument importer, string module, string name) =>
+    internal bool? WildcardExports(PythonDocument importer, string module, string name, int depth = 8) =>
         Export(importer, module.EndsWith('.') ? module + name : module + "." + name) is {} target
-            ? target.Document.WildcardContains(target.Member) : null;
+            ? ExportsThroughWildcard(target, depth) : null;
+
+    private bool? ExportsThroughWildcard((PythonDocument Document, string Member) target, int depth) =>
+        wildcardExports.GetOrAdd((target.Document, target.Member, depth), static (key, project) =>
+            key.Document.WildcardContains(key.Name, project, key.Depth), this);
 
     internal (Location Site, string Name)? ExportedEnvironment(PythonDocument importer, string name, int depth) =>
         depth > 0 && Export(importer, name) is {} target ? target.Document.EnvironmentExport(target.Member, this, depth - 1) : null;

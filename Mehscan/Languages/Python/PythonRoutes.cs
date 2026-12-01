@@ -108,7 +108,8 @@ internal sealed partial class PythonDocument
         if (!DjangoInclude(include, project)) return;
         var target = new PythonArguments(this, Field(include, "arguments")).Operand(0, "arg");
         if (Kind(target) == "attribute" && Name(target, "attribute") == "urls" && !MemberWritten(target)) target = Field(target, "object");
-        var child = String(target) is {} module ? project.ExportedRouter(this, module + ".urlpatterns", 8) : RouteReceiver(target, project);
+        var child = String(target) is {} module ? project.ExportedRouter(this, module + ".urlpatterns", 8) :
+            generatedDjangoIncludes?.GetValueOrDefault(target) ?? RouteReceiver(target, project);
         if (child?.Framework is "django" or "drf-router") project.MountRouter(child, new(parent, prefix, false, Locate(call)));
     }
 

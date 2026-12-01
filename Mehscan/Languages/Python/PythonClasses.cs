@@ -23,7 +23,7 @@ internal sealed partial class PythonDocument
         return null;
     }
 
-    internal bool? WildcardContains(string name)
+    internal bool? WildcardContains(string name, PythonProject project, int depth)
     {
         var key = (0, "__all__");
         if (names.ContainsKey(key))
@@ -33,9 +33,18 @@ internal sealed partial class PythonDocument
             var declared = Children(assignment.Value).Select(String).ToArray();
             return declared.Any(value => value == null) ? null : declared.Contains(name);
         }
-        if (wildcardImports.Contains(0) || names.ContainsKey((0, "__getattr__")) ||
+        if (depth <= 0 || unresolvedModuleWildcard || moduleWildcardImports.Count > 32 || names.ContainsKey((0, "__getattr__")) ||
             source.Bytes.AsSpan().IndexOf("globals"u8) >= 0 || source.Bytes.AsSpan().IndexOf("exec("u8) >= 0) return null;
-        return !name.StartsWith('_') && names.ContainsKey((0, name));
+        if (name.StartsWith('_')) return false;
+        if (names.ContainsKey((0, name))) return true;
+        bool unknown = false;
+        foreach (var (module, _) in moduleWildcardImports)
+        {
+            var exported = project.WildcardExports(this, module, name, depth - 1);
+            if (exported == true) return true;
+            unknown |= exported == null;
+        }
+        return unknown ? null : false;
     }
 
     private (PythonDocument Document, int Class)? OwnedClass(int reference, PythonProject project)

@@ -62,6 +62,9 @@ internal sealed partial class PythonDocument
                     if (Kind(scopes[scope]) == "class_definition")
                         IndexClassReturn(scope, node);
                     break;
+                case "yield" when Kind(scope) == "function_definition":
+                    (generatorFunctions ??= []).Add(scope);
+                    break;
                 case "assignment":
                 {
                     int target = Field(node, "left");
@@ -126,6 +129,7 @@ internal sealed partial class PythonDocument
         {
             case "identifier":
                 var key = (scope, Text(target));
+                if (site >= 0 || repeatedAssignments != null) TrackFlowAssignment(key, site);
                 if (classMethods.ContainsKey(key)) classMethods[key] = -1;
                 if (names.ContainsKey(key))
                 {
@@ -224,6 +228,7 @@ internal sealed partial class PythonDocument
                 module >= 0 && QualifiedName(module) is {} from ? from + "." + name :
                 module < 0 ? (Kind(child) == "aliased_import" ? name : local) : null;
             var key = (scope, local);
+            repeatedAssignments?.Remove(key);
             if (classMethods.ContainsKey(key)) classMethods[key] = -1;
             parameterTypes.Remove(key);
             flowParameters.Remove(key);

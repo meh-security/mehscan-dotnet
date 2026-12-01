@@ -172,11 +172,21 @@ Open WebUI's reference-only HTML captures include templates used to build model 
 
 On NetBox, direct Django cursor binding recovered ten SQL operations. Six have fixed text, including middleware that chooses between two literal transaction modes. The four open query texts originate in database-generated statements or model-specific SQL builders.
 
+### Django routes and value flow follow-up
+
+Source-owned URL factories can register literal Django patterns through `include()`. The scan cites both the generated pattern and its mount, including when a file-list scan selects only the view. Nested wildcard re-exports preserve existing imports when their export sets exclude the bound name. Class view binding checks the source-owned dispatch chain for a cooperative `super().dispatch()` call before it uses the handler's request and route parameters.
+
+NetBox's member-removal view uses an explicit `as_view()` registration. The scan now follows its route key through `get_device()` and into `VirtualChassis.objects.filter(master=device).first()`. The selected identity belongs in Comprehensive while the effective queryset and permission policy are established. The redirect calls retain their unresolved destination context. [NetBox URLconf](https://github.com/netbox-community/netbox/blob/d05e1acf407f1d8bfcae05ff60adfdb7cbaf38e3/netbox/netbox/dcim/urls.py#L189-L195) · [View implementation](https://github.com/netbox-community/netbox/blob/d05e1acf407f1d8bfcae05ff60adfdb7cbaf38e3/netbox/netbox/dcim/views.py#L5404-L5484)
+
+Operand flow joins reaching assignments through bounded `if`, `elif` and `else` branches. It uses the last preceding assignment and excludes an arm that exits before the sink. Source-owned helpers can return from several bounded branches, using the actual arguments from each call site. The `v2-python-p3b` fixture now traces the shell command through the reassigned local and branch join. Prefix removal still leaves that operand open.
+
+Rust's TLS rules match assignments to `verify` and `check_hostname`. The port now retains those settings on bound Requests sessions and SSL contexts when a runtime expression or CA bundle supplies the value. Those settings enter Comprehensive. Explicit disabling retains its existing review treatment, and verification-enabling constants stay out of the queue.
+
 ### Remaining Python gaps
 
-- **Generated Django routes and queryset binding.** NetBox's model registry and custom dispatch leave five Rust reference paths unresolved in .NET. All five share one view. Four are unresolved redirects through `self.get_return_url` in the reference, and one follows `self.get_device` into a queryset selector. The scan still needs to connect the generated registration to the handler and bind its inherited methods and dynamically constrained `self.queryset`. [NetBox registration helper](https://github.com/netbox-community/netbox/blob/d05e1acf407f1d8bfcae05ff60adfdb7cbaf38e3/netbox/netbox/utilities/urls.py) · [NetBox view](https://github.com/netbox-community/netbox/blob/d05e1acf407f1d8bfcae05ff60adfdb7cbaf38e3/netbox/netbox/dcim/views.py#L5408-L5484)
-- **Flow through branches and reassignment.** The `v2-python-p3b` shell call stays open. Reconstructing its operand path requires joining the assignments from both branches and following a reassigned local. Helper return flow is currently bounded to a single return expression per resolved call.
-- **Runtime HTTP verification.** Effective certificate verification remains unresolved when the HTTP client receives its setting through runtime configuration, as in Open WebUI. The scan records bound explicit verification flags.
+- **Runtime Django registries.** Computed model registries, ambiguous inherited handlers and opaque dispatch remain unresolved. NetBox's `get_model_urls` still assembles routes from a runtime registry. Four reference redirect paths depend on `self.get_return_url`; the effective destinations remain review context in both engines. [NetBox registration helper](https://github.com/netbox-community/netbox/blob/d05e1acf407f1d8bfcae05ff60adfdb7cbaf38e3/netbox/netbox/utilities/urls.py)
+- **Flow through unsupported control and storage.** Loops, exception handlers, `finally` overrides, indirect calls and aliasing through mutable state remain outside bounded return and assignment tracing.
+- **Effective runtime HTTP verification.** A bound setting captures a policy input for Comprehensive. Clients supplied by opaque factories and effective deployment overrides remain unresolved.
 - **Source and receiver proof.** Fixtures with untyped `request` or `cursor` parameters and no registration or caller, or with absent Django model declarations, stay unresolved at binding. Focused .NET tests cover those boundaries with declarations, request registration and shadowing cases. [Python regression tests](../tests/Mehscan.Tests/Languages/Python)
 
 ### Release Native AOT comparison
@@ -188,3 +198,13 @@ On NetBox, direct Django cursor binding recovered ten SQL operations. Six have f
 | NetBox | 777 | 883 → 592 | 5 → 0 | 234 / 193 → 52 / 37 | 293 / 206 → 151 / 100 | 8,848.2 → 2,102.2 ms |
 
 Both builds used identical pinned file lists and matched per-file scan and exclusion status. Both reported zero parse failures. The .NET JSON reports were identical with one and four workers. Timings use five alternating fresh-process pairs after warm-up, with four workers and JSON output. Review counts include all marker pages. Open WebUI's 94 selector paths stay in Comprehensive with the exact linked lookup. Its 76 bound mutation reviews fill two pages of 48 and 28. All 305 .NET 11 Release tests passed. [Verified source commit](https://github.com/meh-security/mehscan-dotnet/commit/739f1eafbac6be1760169790ea11a3c3eb74beca)
+
+### Follow-up Native AOT verification
+
+| Pinned scope | Evidence before → after | Paths before → after | Value reviews / groups before → after | Comprehensive reviews / groups before → after | Median scan before → after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Flask | 19 → 19 | 0 → 0 | 5 / 3 → 5 / 3 | 12 / 8 → 12 / 8 | 99.7 → 94.5 ms |
+| Open WebUI | 1,489 → 1,490 | 94 → 94 | 65 / 61 → 65 / 61 | 383 / 300 → 384 / 301 | 900.6 → 903.0 ms |
+| NetBox | 592 → 739 | 0 → 3 | 52 / 37 → 63 / 48 | 151 / 100 → 215 / 139 | 2,029.6 → 1,938.6 ms |
+
+The before and after builds matched per-file scan status. The updated build emitted identical reports with one and four workers. Timings are medians of five alternating fresh-process pairs after warm-up. The three NetBox paths cover the route inputs to the device lookup and the lookup result fed into the second selector. All three paths and the four unresolved redirect sites stay in Comprehensive. The review sweep reopened the second selector with its URL registration, view and model evidence. The 11 additional Value reviews are HTML and trusted markup observations exposed by the corrected import binding. Bound runtime TLS settings added one Comprehensive review on Open WebUI and two on NetBox. The reference process fixture produced one propagated command operand path. All 308 .NET 11 Release tests passed.

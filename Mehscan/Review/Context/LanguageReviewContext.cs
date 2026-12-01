@@ -28,7 +28,13 @@ internal static partial class ReviewBundles
             var language = input.Files[EvidencePath(sink)].Language;
             if (JavaScriptAnalysis.Supports(language)) return JavaScriptPathFacts(facts, source, sink, steps);
             if (language == AstGrep.Language.Java) return JavaPathFacts(facts, source, sink);
-            if (language == AstGrep.Language.Kotlin) return KotlinReviewFacts(facts, sink);
+            if (language == AstGrep.Language.Kotlin)
+            {
+                bool cut = KotlinReviewFacts(facts, sink);
+                if (!Objects(sink["context"]?["operand_facts"]).Any(f => V(f, "role").StartsWith("kotlin_ktor_", StringComparison.Ordinal)))
+                    cut |= KotlinReviewFacts(facts, source, ktorOnly: true);
+                return cut;
+            }
             if (language == AstGrep.Language.Python)
             {
                 bool sourceTruncated = PythonObservationFacts(facts, source);
@@ -37,11 +43,11 @@ internal static partial class ReviewBundles
             if (language is AstGrep.Language.C or AstGrep.Language.Cpp) return NativePathFacts(facts, sink, steps);
             return language == AstGrep.Language.Csharp && DotnetPathFacts(facts, source, sink, candidateSink, steps);
         }
-        private bool KotlinReviewFacts(List<JsonObject> facts, JsonObject anchor)
+        private bool KotlinReviewFacts(List<JsonObject> facts, JsonObject anchor, bool ktorOnly = false)
         {
             bool cut = false;
             foreach (var fact in Objects(anchor["context"]?["operand_facts"]).Where(f =>
-                         V(f, "role").StartsWith("kotlin_", StringComparison.Ordinal)))
+                         V(f, "role").StartsWith(ktorOnly ? "kotlin_ktor_" : "kotlin_", StringComparison.Ordinal)))
             {
                 string role = V(fact, "role");
                 var rendered = SourceFact(role, GroupSymbol(anchor), fact["location"]!, Start(fact), End(fact),

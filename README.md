@@ -75,7 +75,7 @@ Run `mehscan scan ./service --format json` for Java evidence and bounded source 
 
 ## Scanning Kotlin
 
-Run `mehscan scan ./service --format json` for `.kt` and `.kts` evidence. The scanner applies the shared Kotlin catalog, checks imports and receiver identity, and links supported Spring MVC and Ktor request operands to local operations and bounded Kotlin helper returns. `investigate review-inventory` exposes Value and Comprehensive selection, including source-backed Spring mutation questions. Rebuild a saved inventory if the scanner reports a Kotlin analysis revision change. [Kotlin port audit](docs/kotlin-parity-audit.md)
+Run `mehscan scan ./service --format json` for `.kt` and `.kts` evidence. The scanner applies the shared Kotlin catalog, resolves supported JVM receivers, and links Spring MVC and Ktor request operands through bounded helper returns and Spring Data property writes and reads. `investigate review-inventory` exposes Value and Comprehensive selection with source context for Spring method security and configured Ktor modules. Rebuild a saved inventory if the scanner reports a Kotlin analysis revision change. [Kotlin port audit](docs/kotlin-parity-audit.md)
 
 ## Scanning Go
 

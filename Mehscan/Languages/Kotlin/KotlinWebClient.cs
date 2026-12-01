@@ -3,7 +3,7 @@ namespace Mehscan;
 internal sealed partial class KotlinDocument
 {
     private enum ReactiveStage { Request, Response, Publisher }
-    internal sealed record KotlinWebClientBean(KotlinDocument Document, string Name, int Factory, int Declaration);
+    internal sealed record KotlinWebClientBean(KotlinDocument Document, string Project, string Name, int Factory, int Declaration);
 
     internal IEnumerable<KotlinWebClientBean> WebClientBeans()
     {
@@ -19,7 +19,7 @@ internal sealed partial class KotlinDocument
                 // A bean with explicit aliases or names needs separate constant resolution.
                 if (Named(Child(invoked, "value_arguments")).Any()) continue;
                 string name = Text(Child(method, "simple_identifier"));
-                if (name.Length != 0) yield return new(this, name, ReturnExpression(method), method);
+                if (name.Length != 0) yield return new(this, KotlinKtorConfiguration.Project(Path, "kotlin") ?? "", name, ReturnExpression(method), method);
             }
         }
     }
@@ -102,8 +102,9 @@ internal sealed partial class KotlinDocument
         {
             int annotation = AnnotationOn(injected.Declaration, "org.springframework.beans.factory.annotation.Qualifier");
             int name = Argument(Child(annotation, "constructor_invocation"), "value", 0);
+            string project = KotlinKtorConfiguration.Project(Path, "kotlin") ?? "";
             if (Literal(name).Value is StringLiteral label &&
-                webClientBeans[label.Value].Take(2).ToArray() is [var bean])
+                webClientBeans[(project, label.Value)].Take(2).ToArray() is [var bean])
             {
                 bean.Document.AddPolicy(facts, "kotlin_webclient_policy", bean.Declaration, "Matching source bean for the exact qualifier",
                     "This is a source-declared provider candidate. Verify active configuration, conditions and proxy wiring.");

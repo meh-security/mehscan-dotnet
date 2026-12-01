@@ -3,17 +3,19 @@ namespace Mehscan;
 internal sealed partial class KotlinDocument
 {
     private IReadOnlyDictionary<string, KotlinFunction[]> functions = null!;
-    private ILookup<string, KotlinWebClientBean> webClientBeans = null!;
+    private ILookup<(string Project, string Name), KotlinWebClientBean> webClientBeans = null!;
 
     internal sealed record KotlinFunction(KotlinDocument Document, int Declaration, int Arity, bool FilePrivate,
         int ReturnType, int[]? ArgumentSlots, Location Location);
 
     internal void SetProject(IReadOnlySet<(string Package, string Name)> types, IReadOnlyDictionary<string, KotlinFunction[]> definitions,
-        ILookup<string, KotlinWebClientBean> beans)
+        ILookup<(string Project, string Name), KotlinWebClientBean> beans, JavaProject java, ILookup<string, KotlinParent> inheritance)
     {
         projectTypes = types;
         functions = definitions;
         webClientBeans = beans;
+        javaTypes = java;
+        kotlinParents = inheritance;
     }
 
     internal IEnumerable<(string Name, KotlinFunction Function)> TopLevelFunctions(IReadOnlySet<(string Package, string Name)> types)

@@ -17,8 +17,9 @@ internal sealed partial class KotlinDocument
     private sealed record Observation(int Node, KotlinEvidence Item, Dictionary<string, int> Operands);
     private readonly Dictionary<(int Node, string Rule), Observation> observations = [];
     private readonly Dictionary<int, KotlinEvidence> parameters = [];
+    private bool parametersCollected;
 
-    internal (List<KotlinEvidence> Evidence, List<DirectPath> Paths) Collect(PatternSet<RulePattern> catalog, ChangedRange[]? changed)
+    internal void CollectEvidence(PatternSet<RulePattern> catalog)
     {
         CollectParameters();
         foreach (var hit in Scanner.Matches(tree, source, catalog, true, null))
@@ -31,10 +32,16 @@ internal sealed partial class KotlinDocument
                 if (hit.Matcher.Capture(variable) is {} range && nodes.TryGetValue((range.Start, range.End), out int captured))
                     operands[role] = captured;
             NormalizeOperands(site, rule.Id, operands);
+            inheritedMethods.Remove(site);
             if (!Accept(site, rule.Id, operands)) continue;
             Add(site, rule, operands, "ast-grep 0.45.1");
         }
         EnrichPolicies();
+    }
+
+    internal (List<KotlinEvidence> Evidence, List<DirectPath> Paths) Finish(ILookup<StorageSlot, StoredWrite> writes, ChangedRange[]? changed)
+    {
+        storedWrites = writes;
         var paths = CollectPaths();
         var items = observations.Values.Select(o => o.Item);
         if (changed is { Length: > 0 })
@@ -53,6 +60,10 @@ internal sealed partial class KotlinDocument
         var captures = operands.ToDictionary(o => o.Key, o => Capture(o.Value), StringComparer.Ordinal);
         var literals = operands.ToDictionary(k => k.Key, k => Literal(k.Value), StringComparer.Ordinal);
         List<OperandFact> facts = [];
+        if (inheritedMethods.Remove(node, out var lineage))
+            foreach (var declaration in lineage)
+                facts.Add(new("kotlin_jvm_inherited_boundary", "query_structure", declaration, "Source-owned inherited SDK method",
+                    ["The receiver's final class inherits the SDK method through this declaration."]));
         string kind = rule.Kind;
         if (rule.Id == "kotlin-webclient-uri")
         {
@@ -76,6 +87,9 @@ internal sealed partial class KotlinDocument
             captures["dynamic_operand"] = selector;
         var pos = Locate(node);
         int owner = tree.Ancestors(node).FirstOrDefault(n => Kind(n) == "function_declaration", -1);
+        if (rule.Id.StartsWith("kotlin-ktor-", StringComparison.Ordinal) && ktorMounts.TryGetValue(owner, out var mount))
+            facts.AddRange(mount);
+        if (rule.Id == "kotlin-method-authorization") AddMethodSecurityFacts(node, facts);
         if (owner >= 0 && tree[owner].End - tree[owner].Start <= 4096 && rule.Capability is
             ("authentication" or "cookie_configuration" or "database_query" or "html_output" or "outbound_network_request" or "tls_configuration"))
             facts.Add(new("kotlin_callable", "query_structure", Locate(owner), "local_callable_context", []));
@@ -92,6 +106,8 @@ internal sealed partial class KotlinDocument
 
     private void CollectParameters()
     {
+        if (parametersCollected) return;
+        parametersCollected = true;
         var definition = new RuleDefinition(SpringSource, "source", "http_request_data", "high", 1,
             ["CWE-20"], ["kotlin", "spring-mvc", "request", "attacker-controlled"], []);
         for (int i = 1; i < tree.Count; i++)

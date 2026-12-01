@@ -22,6 +22,21 @@ internal sealed class JavaProject
     internal JavaDocument.ProjectType? Find(string canonical) => types[canonical].SingleOrDefaultWhenUnique();
     internal bool IsServletRequest(string canonical) => servletRequests.Contains(canonical);
 
+    internal Location[]? InheritsMethod(string leaf, string target, string method, bool requireFinal)
+    {
+        var current = Find(leaf);
+        if (current == null || requireFinal && !current.Document.FinalClass(current.Node)) return null;
+        var declarations = new List<Location>();
+        for (int depth = 0; depth < 8 && current is { Interface: false, Bases: [var parent] }; depth++)
+        {
+            if (!current.Document.InheritanceOf(current.Node, method, out var declaration)) return null;
+            declarations.Add(declaration);
+            if (parent == target && !types.Contains(parent)) return [.. declarations];
+            current = Find(parent);
+        }
+        return null;
+    }
+
     private FrozenSet<string> ResolveServletRequests()
     {
         var declared = types.Select(group => group.SingleOrDefaultWhenUnique()).OfType<JavaDocument.ProjectType>().ToArray();
@@ -117,6 +132,19 @@ internal sealed partial class JavaDocument
         methods.Where(m => Kind(m) == "method_declaration" && Ancestor(m, TypeDeclaration) == owner &&
             Field(m, "body") >= 0 && FieldText(m, "name") == name && Parameters(m).Count() == arity);
     internal int ParameterName(int method, int slot) => Field(Parameters(method).Skip(slot).FirstOrDefault(-1), "name");
+
+    private bool DeclaresMethod(int owner, string name) => Named(Field(owner, "body"))
+        .Any(n => Kind(n) == "method_declaration" && FieldText(n, "name") == name);
+
+    internal bool FinalClass(int owner) => Kind(owner) == "class_declaration" &&
+        tree.Children(Named(owner).FirstOrDefault(n => Kind(n) == "modifiers", -1)).Any(n => Text(n) == "final");
+
+    internal bool InheritanceOf(int owner, string method, out Location location)
+    {
+        int declaration = Named(owner).FirstOrDefault(n => Kind(n) == "superclass", -1);
+        location = declaration < 0 ? null! : Location(declaration);
+        return Kind(owner) == "class_declaration" && declaration >= 0 && !DeclaresMethod(owner, method);
+    }
 
     internal IEnumerable<ForwardedInput> ControllerCalls()
     {

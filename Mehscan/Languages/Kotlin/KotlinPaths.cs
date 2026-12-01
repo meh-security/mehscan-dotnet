@@ -6,7 +6,7 @@ internal sealed partial class KotlinDocument
 {
     private const int MaxDepth = 8;
     private ILookup<int, KotlinEvidence>? sources;
-    private sealed record PathOrigin(KotlinEvidence Evidence, PathStep[] Steps);
+    private sealed record PathOrigin(KotlinEvidence Evidence, PathStep[] Steps, string[]? Uncertainties = null);
 
     private List<DirectPath> CollectPaths()
     {
@@ -15,7 +15,8 @@ internal sealed partial class KotlinDocument
             .ToLookup(o => o.Node, o => o.Item);
         List<DirectPath> paths = [];
         var emitted = new HashSet<(string Source, string Sink)>();
-        foreach (var sink in observations.Values)
+        var operations = storedWrites?.Count > 0 ? observations.Values.ToArray().AsEnumerable() : observations.Values;
+        foreach (var sink in operations)
         {
             if (sink.Item.Kind != "sink" || sink.Item.Context.Reachability.State != "reachable") continue;
             string? role = sink.Item.Capability switch
@@ -47,7 +48,7 @@ internal sealed partial class KotlinDocument
                         [new("source", origin.Location, origin.Id, origin.Captures.GetValueOrDefault("parameter")?.Text),
                          .. trace.Steps,
                          new("sink", sink.Item.Location, sink.Item.Id, Text(operand))],
-                        initial ? ["Input reaches the initial request URL; configured client rewrites and final destination remain unresolved."] : null,
+                        initial ? [.. trace.Uncertainties ?? [], "Input reaches the initial request URL; configured client rewrites and final destination remain unresolved."] : trace.Uncertainties,
                         new("mehscan bounded Kotlin MVC scalar flow 1", MaxDepth)));
                 }
             }
@@ -58,6 +59,11 @@ internal sealed partial class KotlinDocument
     private IEnumerable<PathOrigin> Origins(int n, string role, int depth)
     {
         if (depth >= MaxDepth || !Valid(n)) yield break;
+        if (role == "content" && StoredOrigin(n) is {} stored)
+        {
+            yield return stored;
+            yield break;
+        }
         if (sources != null)
             foreach (var origin in sources[n]) yield return new(origin, []);
         if (Lookup(n) is { Member: false, Mutable: false } binding &&

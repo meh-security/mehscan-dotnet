@@ -82,7 +82,16 @@ internal static partial class ReviewBundles
                 string excerpt = Encoding.UTF8.GetString(source.Bytes.AsSpan(lo, hi - lo));
                 if (MutationEffect(excerpt) is {} effect &&
                     MutationEvidence(file, source, known, lo, hi, excerpt, symbol, effect, MutationHandlers(excerpt, symbol)) is {} marker)
+                {
+                    var policy = known.Where(e => Str(e["rule_id"]) == "kotlin-method-authorization" &&
+                            Str(e["enclosing_symbol"]) == symbol && Num(e["location"]?["start"]?["byte_offset"]) >= (ulong)lo &&
+                            Num(e["location"]?["end"]?["byte_offset"]) <= (ulong)hi)
+                        .SelectMany(e => Objects(e["context"]?["operand_facts"]))
+                        .Where(e => Str(e["role"])?.StartsWith("kotlin_spring_method_security", StringComparison.Ordinal) == true)
+                        .DistinctBy(WireJson).Select(e => e.DeepClone()).ToArray();
+                    if (policy.Length != 0) marker["context"]!["operand_facts"] = new JsonArray(policy);
                     results[lo] = marker;
+                }
             }
             return [.. results.Values];
         }

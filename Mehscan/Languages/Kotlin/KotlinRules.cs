@@ -58,10 +58,13 @@ internal sealed partial class KotlinDocument
         int receiver = call?.Receiver ?? Receiver(node);
         string method = call?.Method ?? Member(node);
         int[] args = call?.Arguments ?? [];
-        bool Owned(string type) => Is(receiver, type);
+        bool Owned(string type) => Is(receiver, type) || receiver >= 0 && InheritedMethod(node, receiver, method, type);
         bool Any(params string[] types) => types.Any(Owned);
         bool Owner(string type) => Static(receiver, type, node);
-        bool Servlet(string type) => Any("javax.servlet.http." + type, "jakarta.servlet.http." + type);
+        bool Servlet(string type) => Any("javax.servlet.http." + type, "jakarta.servlet.http." + type) ||
+            type is ("HttpServletRequest" or "HttpServletResponse") && receiver >= 0 &&
+            (InheritedMethod(node, receiver, method, "javax.servlet.http." + type + "Wrapper") ||
+             InheritedMethod(node, receiver, method, "jakarta.servlet.http." + type + "Wrapper"));
         bool Extension(string type) => Exact(method, type + "." + CanonicalShort(method), node);
         bool SqlText() => args.Length > 0 && !KnownNonString(args[0]);
 

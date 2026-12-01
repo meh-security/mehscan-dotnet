@@ -5,6 +5,7 @@ Run the suite from the repository root with the .NET 11 SDK and the same CMake a
 ```sh
 dotnet test --solution Mehscan.slnx -c Release
 dotnet test --project tests/AstGrep.Tests/AstGrep.Tests.csproj -c Release
+dotnet test --project tests/Mehscan.Turso.Tests/Mehscan.Turso.Tests.csproj -c Release
 dotnet test --project tests/Mehscan.Tests/Mehscan.Tests.csproj -c Release -- --filter-namespace Mehscan.JavaScript.Tests
 dotnet test --solution Mehscan.slnx -c Release --coverlet --coverlet-output-format cobertura --results-directory TestResults --results-directory-layout per-module
 ```
@@ -14,6 +15,7 @@ The solution uses xUnit v3 on Microsoft.Testing.Platform. The coverage command w
 | Location under `tests/` | Contracts under test |
 | --- | --- |
 | `AstGrep.Tests` | Managed tree rows, UTF-8 ranges, error recovery, parser reuse, capture rollback, variadic matching, pattern-set dispatch and outline extraction |
+| `Mehscan.Turso.Tests` | Hrana transaction requests and replies, page updates, SQLite change records and replica WAL recovery |
 | `Mehscan.Tests/Core` | Source ranges, repository discovery, deterministic mixed-language scans, change scopes and fingerprints, candidate identity, review pagination, saved requests and response validation |
 | `Mehscan.Tests/Languages/Dotnet` | ASP.NET request binding, WCF signatures, API ownership, SQL parameters, process arguments, C# recovery, Razor, Blazor and Web Forms |
 | `Mehscan.Tests/Languages/JavaScript` | Express paths, TypeScript aliases and workspace exports, scoped output, React callers, Angular templates, Vue and EJS offsets |

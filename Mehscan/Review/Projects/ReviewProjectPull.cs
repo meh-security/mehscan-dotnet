@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Mehscan.Turso;
 using Microsoft.Data.Sqlite;
 
 namespace Mehscan;
@@ -26,11 +27,11 @@ internal static partial class ReviewBundles
                 if (File.Exists(replica))
                     ReadReplica(root, replica, key, (cmd, info, _) =>
                     {
-                        Require(PendingReplicaChanges(cmd, info) == 0, "project context replica contains unpublished writes");
+                        Require(TursoReplica.PendingChanges(cmd, info) == 0, "project context replica contains unpublished writes");
                         return true;
                     });
                 var watch = Stopwatch.StartNew();
-                using var session = new TursoSession(remote, TimeSpan.FromSeconds(15));
+                using var session = CreateTursoSession(remote, TimeSpan.FromSeconds(15));
                 var (current, prior, initialized) = ReadPublishedContext(session, key, snapshot, stream, baseline, baseInventory);
                 JsonObject? old;
                 try { old = ReadView(); }

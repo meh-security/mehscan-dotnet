@@ -40,7 +40,7 @@ Run the xUnit suites with `dotnet test --solution Mehscan.slnx -c Release`. [Tes
 
 ## Source layout
 
-`Mehscan.Cli` owns command parsing, dispatch and terminal output. It references `Mehscan.Core`, the scanner and workflow library in the `Mehscan/` directory. Core references `AstGrep` for structural matching and the managed parser. Native AOT publishes one `mehscan` executable with the native filesystem helper library beside it.
+`Mehscan.Cli` owns command parsing, dispatch and terminal output. It references `Mehscan.Core`, the scanner and workflow library in the `Mehscan/` directory. Core references `AstGrep` for structural matching and the managed parser, and `Mehscan.Turso` for sync transport and replica handling. Native AOT publishes one `mehscan` executable with the native filesystem helper library beside it.
 
 | Location | Responsibility |
 | --- | --- |
@@ -49,6 +49,7 @@ Run the xUnit suites with `dotnet test --solution Mehscan.slnx -c Release`. [Tes
 | [Scanning](Mehscan/Scanning) and [Languages](Mehscan/Languages) | Scan orchestration, evidence, path candidates and language adapters |
 | [Queries](Mehscan/Queries) | Structural, symbol, text and evidence queries |
 | [Review](Mehscan/Review) | Inventories, jobs, bundles, planning, state, memory and publication |
+| [Mehscan.Turso](Mehscan.Turso) | Hrana transactions, page updates, SQLite WAL and Turso replica formats |
 | [Reporting](Mehscan/Reporting) and [Contracts](Mehscan/Contracts) | Output formats, JSON serialization and persisted schemas |
 | [Evaluation](Mehscan/Evaluation) | Scan benchmarks and offline review evaluation |
 
@@ -142,7 +143,7 @@ Start a local project review with `mehscan project prepare ROOT --config FILE --
 
 With a `remote` in the config, add `--pull true` to read published assessments, file dependencies and resolutions. To compare published reviews for a known baseline, also pass `--base SNAPSHOT --base-inventory FINGERPRINT`. HTTPS and `turso://` endpoints accept a bearer token from `MEHSCAN_TURSO_AUTH_TOKEN`. Local Turso servers can use HTTP on localhost.
 
-Create a dedicated publication database with `mehscan memory sync init --replica FILE --remote URL --repository-key KEY --source-root ROOT`. A second writer can use `memory sync pull` with its own replica file. Pull preserves unpublished review rows when the upstream changes. On a changed revision, the C# port downloads a full Turso page snapshot and reapplies those rows. An unchanged revision needs only a revision check. `memory sync checkpoint` compacts the local WAL offline and preserves the page history needed for a later pull.
+Create a dedicated publication database with `mehscan memory sync init --replica FILE --remote URL --repository-key KEY --source-root ROOT`. A second writer can use `memory sync pull` with its own replica file. An existing full-page replica requests the pages changed since its last synchronized revision. The client reapplies unpublished review rows before installing the updated replica. A fresh replica or a rejected page update uses a full snapshot. An unchanged revision needs only a revision check. `memory sync checkpoint` compacts the local WAL offline and preserves the page history needed for a later pull.
 
 For a C# or v0.19.0 publication replica, `mehscan memory sync status --replica FILE --remote URL --repository-key KEY --source-root ROOT` reports the revision, pending changes and WAL sizes. Use `memory sync context` with the same arguments plus `--inventory DIR --stream NAME` to inspect its published and locally staged review context offline. On a full Turso page replica, `memory sync stage` adds a retained batch or a shared resolution. Supply `--close-receipt FILE` or the source, inventory, stream and batch explicitly. `memory sync push` sends staged publications and records the server acknowledgement. Both commands use the v0.19.0 change log, so either CLI can push or inspect staged reviews.
 

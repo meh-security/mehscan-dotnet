@@ -1,13 +1,13 @@
 using System.Net.Http.Headers;
 using System.Text;
 
-namespace Mehscan;
+namespace Mehscan.Turso;
 
 internal sealed partial class TursoSession
 {
     // Turso /pull-updates uses length-delimited protobuf messages. An empty request
-    // asks for a complete page snapshot at a single server revision, with raw encoding.
-    internal string DownloadSnapshot(string? destination, string? previous = null)
+    // asks for all pages. A client revision requests pages changed since that revision.
+    internal string? DownloadSnapshot(string destination, string? previous = null, Action<string>? restore = null)
     {
         byte[] request = [];
         if (previous != null)
@@ -22,15 +22,22 @@ internal sealed partial class TursoSession
         using var req = new HttpRequestMessage(HttpMethod.Post, new Uri(endpoint, "pull-updates")) { Content = new ByteArrayContent(request) };
         req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/protobuf");
         if (!string.IsNullOrEmpty(token)) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        using var reply = Client.Send(req, HttpCompletionOption.ResponseHeadersRead, Cancellation);
+        using var reply = client.Send(req, HttpCompletionOption.ResponseHeadersRead, Cancellation);
         reply.EnsureSuccessStatusCode();
         using var input = new BufferedStream(reply.Content.ReadAsStream(Cancellation));
         using var counted = new CountingStream(input);
+        try { return ReadPageSnapshot(counted, destination, previous, restore); }
+        finally { Received += counted.Count; }
+    }
+
+    internal static string? ReadPageSnapshot(Stream input, string destination, string? previous, Action<string>? restore)
+    {
         byte[] buffer = new byte[64 * 1024];
-        ReadOnlySpan<byte> header = Message(counted, buffer);
+        ReadOnlySpan<byte> header = Message(input, buffer);
         string? revision = null;
         long size = 0;
         bool raw = false;
+        bool replace = false;
         while (!header.IsEmpty)
         {
             var field = ProtoField(ref header, out long number, out var data);
@@ -42,15 +49,29 @@ internal sealed partial class TursoSession
                 case 34: throw new InvalidDataException("Expected raw Turso snapshot pages");
                 case 40 when number != 0:
                 case 64 when number > 1: throw new InvalidDataException("This replica uses Turso logical synchronization");
+                case 48:
+                    if (number > 1) throw new InvalidDataException("Unknown Turso page update mode");
+                    replace = number == 1;
+                    break;
             }
         }
         if (string.IsNullOrEmpty(revision) || !raw || size is < 0 or > 0xfffffffeL) throw new InvalidDataException("Invalid Turso page snapshot header");
-        if (destination == null) { Received += counted.Count; return revision; }
-        using var file = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        if (!replace && revision == previous) return null;
+
+        bool incremental = previous != null && !replace;
+        if (incremental)
+        {
+            if (restore == null) throw new InvalidDataException("A Turso page update requires its previous page image");
+            restore(destination);
+        }
+        using var file = new FileStream(destination, incremental ? FileMode.Open : FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        if (file.Length % TursoReplica.PageSize != 0) throw new InvalidDataException("Invalid previous Turso page image");
+        long existingPages = file.Length / TursoReplica.PageSize;
+        long appended = 0;
         var seen = new HashSet<long>();
         while (true)
         {
-            ReadOnlySpan<byte> message = Message(counted, buffer);
+            ReadOnlySpan<byte> message = Message(input, buffer);
             if (message.IsEmpty) break;
             long index = 0;
             int length = message.Length, pageStart = -1;
@@ -60,17 +81,19 @@ internal sealed partial class TursoSession
                 if (field == 8) index = number;
                 if (field == 18)
                 {
-                    if (data.Length != 4096) throw new InvalidDataException("Invalid Turso page size");
+                    if (data.Length != TursoReplica.PageSize) throw new InvalidDataException("Invalid Turso page size");
                     pageStart = length - message.Length - data.Length;
                 }
             }
             if (pageStart < 0 || index < 0 || index >= size || !seen.Add(index)) throw new InvalidDataException("Invalid or duplicate Turso snapshot page");
-            file.Position = index * 4096;
-            file.Write(buffer.AsSpan(pageStart, 4096));
+            if (index >= existingPages) appended++;
+            file.Position = index * TursoReplica.PageSize;
+            file.Write(buffer.AsSpan(pageStart, TursoReplica.PageSize));
         }
-        if (seen.Count != size) throw new InvalidDataException("Incomplete Turso snapshot");
+        if (appended != Math.Max(0, size - existingPages) || incremental && seen.Count == 0)
+            throw new InvalidDataException("Incomplete Turso snapshot");
+        file.SetLength(size * TursoReplica.PageSize);
         file.Flush(flushToDisk: true);
-        Received += counted.Count;
         return revision;
     }
 

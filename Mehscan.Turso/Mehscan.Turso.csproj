@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
+    <InternalsVisibleTo Include="Mehscan.Core" />
+    <InternalsVisibleTo Include="Mehscan.Turso.Tests" />
+  </ItemGroup>
+</Project>

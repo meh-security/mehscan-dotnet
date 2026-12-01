@@ -1,9 +1,11 @@
 using System.Diagnostics;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Mehscan.Reporting;
+using Mehscan.Turso;
 using Microsoft.Data.Sqlite;
 
 namespace Mehscan;
@@ -11,7 +13,6 @@ namespace Mehscan;
 internal static partial class ReviewBundles
 {
     private const string UserTableNames = "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB 'turso_*' AND name NOT GLOB '__turso_internal_*'";
-    private const string SyncTable = "CREATE TABLE IF NOT EXISTS turso_sync_last_change_id (client_id TEXT PRIMARY KEY, pull_gen INTEGER, change_id INTEGER)";
     private static readonly string[] ReplicaSidecars = ["", "-wal", "-info", "-changes", "-wal-revert", "-shm", "-journal"];
 
     internal static JsonObject RefreshReplica(string root, string replica, string remote, string key, bool initialize)
@@ -37,21 +38,39 @@ internal static partial class ReviewBundles
         JsonObject? prior = exists ? ReadReplica(root, replica, key, (_, info, _) => JsonObject.Create(info)!) : null;
         if (prior != null) Require(Str(prior["remote_pull_protocol"]) == "pages" && prior["partial_bootstrap_server_revision"] == null, "Expected a full Turso page replica");
         var watch = Stopwatch.StartNew();
-        using var session = new TursoSession(remote);
+        using var session = CreateTursoSession(remote);
         var (created, upgraded) = initialize ? InitializeUpstream(session, key) : (false, false);
         string? previous = Str(prior?["synced_revision"]?["type"]) == "v1" ? Str(prior?["synced_revision"]?["revision"]) : null;
-        bool changed = exists && (previous == null || session.DownloadSnapshot(null, previous) != previous);
-        if (!exists || changed)
+        bool installed = ReplaceReplicaFiles(root, replica, remote, key, fresh =>
         {
-            ReplaceReplicaFiles(root, replica, remote, key, fresh =>
+            JsonObject? Build(string? from)
             {
-                string revision = session.DownloadSnapshot(fresh);
+                string? revision = session.DownloadSnapshot(fresh, from, path => TursoReplica.RestorePageBaseline(replica, path, prior!));
+                if (revision == null) return null;
                 var meta = PreparePageSnapshot(root, replica, fresh, remote, key, revision, prior, out bool ready);
                 Require(!initialize || ready, "Upstream did not confirm the publication schema");
-                SaveProjectFile(fresh + "-info", JsonSerializer.SerializeToUtf8Bytes(meta, OutputContext.Default.JsonObject), false);
-            });
-        }
-        else
+                return meta;
+            }
+
+            JsonObject? metadata;
+            try { metadata = Build(previous); }
+            catch (Exception error) when (previous != null &&
+                (error is InvalidDataException or EndOfStreamException or SqliteException or HttpRequestException
+                {
+                    StatusCode: HttpStatusCode.BadRequest or HttpStatusCode.Conflict or HttpStatusCode.Gone or HttpStatusCode.InternalServerError
+                }))
+            {
+                // A peer may have lost its previous page history, or the local baseline may be unreadable.
+                // Retry from a full page image while keeping the bound replica intact.
+                foreach (string suffix in ReplicaSidecars) File.Delete(fresh + suffix);
+                metadata = Build(null);
+            }
+            if (metadata == null) return false;
+            SaveProjectFile(fresh + "-info", JsonSerializer.SerializeToUtf8Bytes(metadata, OutputContext.Default.JsonObject), false);
+            return true;
+        });
+        bool changed = exists && installed;
+        if (!installed)
         {
             prior!["last_pull_unix_time"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             SaveProjectFile(replica + "-info", JsonSerializer.SerializeToUtf8Bytes(prior, OutputContext.Default.JsonObject), true);
@@ -71,7 +90,7 @@ internal static partial class ReviewBundles
         });
     }
 
-    private static void ReplaceReplicaFiles(string root, string replica, string remote, string key, Action<string> build)
+    private static bool ReplaceReplicaFiles(string root, string replica, string remote, string key, Func<string, bool> build)
     {
         string nonce = Guid.NewGuid().ToString("N");
         string dir = RefreshDirectory(replica, nonce);
@@ -80,7 +99,7 @@ internal static partial class ReviewBundles
         try
         {
             string fresh = Path.Combine(dir, "replica");
-            build(fresh);
+            if (!build(fresh)) return false;
             var manifest = new JsonObject();
             foreach (string suffix in ReplicaSidecars)
             {
@@ -101,6 +120,7 @@ internal static partial class ReviewBundles
             installing = true;
             RecoverReplicaRefresh(root, replica, expected, marker);
             installing = false;
+            return true;
         }
         finally { if (!installing && Directory.Exists(dir)) Directory.Delete(dir, true); }
     }
@@ -131,7 +151,7 @@ internal static partial class ReviewBundles
         if (create) Schema("publication");
         Schema("publication-upgrade");
         if (create) writes.Add(new("INSERT INTO upstream_repository VALUES (1,?1,1)", key));
-        writes.Add(new(SyncTable));
+        writes.Add(new(TursoReplica.AcknowledgementTableSql));
         writes.Add(new("DROP TABLE temp.mehscan_publication_check"));
         try { session.Commit(writes); }
         catch (Exception e) when (e is IOException or HttpRequestException or InvalidDataException)
@@ -143,26 +163,10 @@ internal static partial class ReviewBundles
         return (create, !create);
     }
 
-    private static SqliteConnection OpenPageReplica(string path)
-    {
-        var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWrite, Pooling = false }.ToString());
-        try
-        {
-            db.Open();
-            // Turso rebases from its last remote page boundary. Keep locally generated frames in its WAL.
-            const int noCheckpointOnClose = 1006;
-            Require(SQLitePCL.raw.sqlite3_db_config(db.Handle!, noCheckpointOnClose, 1, out _) == 0, "Could not preserve replica WAL on close");
-            using var cmd = db.CreateCommand();
-            Execute(cmd, "PRAGMA trusted_schema=OFF; PRAGMA wal_autocheckpoint=0; PRAGMA foreign_keys=ON");
-            return db;
-        }
-        catch { db.Dispose(); throw; }
-    }
-
     private static JsonObject PreparePageSnapshot(string root, string replica, string fresh, string remote, string key, string revision, JsonObject? prior, out bool initialized)
     {
         string client = Str(prior?["client_unique_id"]) ?? "mehscan-" + Guid.NewGuid();
-        using var db = OpenPageReplica(fresh);
+        using var db = TursoReplica.Open(fresh);
         using var cmd = db.CreateCommand();
         Bind(cmd, "PRAGMA quick_check");
         Require(Equals(cmd.ExecuteScalar(), "ok"), "Invalid remote SQLite snapshot");
@@ -171,26 +175,12 @@ internal static partial class ReviewBundles
         Execute(cmd, "PRAGMA journal_mode=WAL");
         using var tx = db.BeginTransaction();
         cmd.Transaction = tx;
-        Execute(cmd, SyncTable);
-        Execute(cmd, """
-            CREATE TABLE IF NOT EXISTS turso_cdc (change_id INTEGER PRIMARY KEY AUTOINCREMENT, change_time INTEGER, change_txn_id INTEGER,
-                change_type INTEGER, table_name TEXT, id, "before" BLOB, "after" BLOB, updates BLOB);
-            CREATE TABLE IF NOT EXISTS turso_cdc_version (table_name TEXT PRIMARY KEY, version TEXT NOT NULL);
-            INSERT INTO turso_cdc_version VALUES ('turso_cdc','v2') ON CONFLICT DO NOTHING
-            """);
-        Bind(cmd, "SELECT version FROM turso_cdc_version WHERE table_name='turso_cdc'");
-        Require(Equals(cmd.ExecuteScalar(), "v2"), "Unsupported upstream change capture format");
-        Bind(cmd, "SELECT COALESCE(MAX(change_id),0) FROM turso_cdc");
-        long acknowledged = (long)cmd.ExecuteScalar()!;
+        Execute(cmd, TursoReplica.AcknowledgementTableSql);
+        long acknowledged = TursoReplica.InitializeChangeLog(cmd);
         if (prior != null)
             ReadReplica(root, replica, key, (old, _, _) => RebasePublications(old, cmd, client));
         tx.Commit();
-        return new() { ["version"] = "v1", ["client_unique_id"] = client, ["synced_revision"] = new JsonObject { ["type"] = "v1", ["revision"] = revision },
-            ["revert_since_wal_salt"] = null, ["revert_since_wal_watermark"] = 0, ["last_pull_unix_time"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-            ["last_push_unix_time"] = Copy(prior?["last_push_unix_time"]), ["last_pushed_pull_gen_hint"] = 0, ["last_pushed_change_id_hint"] = acknowledged,
-            ["last_pushed_replay_floor_change_id_hint"] = 0, ["partial_bootstrap_server_revision"] = null, ["fresh_bootstrap_pending_cdc_ack"] = false,
-            ["remote_pull_protocol"] = "pages", ["logical_table_names_by_stable_id"] = new JsonObject(),
-            ["saved_configuration"] = new JsonObject { ["remote_url"] = remote, ["partial_sync_prefetch"] = null, ["partial_sync_segment_size"] = null } };
+        return TursoReplica.CreatePageMetadata(remote, revision, client, acknowledged, prior);
     }
 
     private static bool RebasePublications(SqliteCommand old, SqliteCommand fresh, string client)
@@ -205,7 +195,7 @@ internal static partial class ReviewBundles
                 Require(row.GetInt64(0) <= generation, "Upstream has a newer replica generation");
                 if (row.GetInt64(0) == generation) ack = row.GetInt64(1);
             }
-        var log = new PublicationChangeLog(fresh);
+        var log = new TursoChangeLog(fresh);
         foreach (var change in PendingPublications(old, ack))
         {
             var table = change.Table;

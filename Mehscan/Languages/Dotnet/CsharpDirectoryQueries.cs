@@ -13,7 +13,7 @@ internal sealed partial class CsharpDocument
     public static readonly string[] DirectoryRuleIds = [SearchFilter, DirectoryPath, RequestFilter, RequestDn, SearchFilter + "-assignment",
         DirectoryPath + "-assignment", XPath, FilterEncoder, DnEncoder, AppliedFilter, AppliedDn];
     private static readonly Lazy<PatternSet<RulePattern>> LdapPatterns = new(() => RuleCatalog.Compile([Language.Csharp],
-        name => name.Replace('\\', '/') == "rules/cwe-90/ldap-encoding.yml", id => id is FilterEncoder or DnEncoder, includeSymbols: true)[Language.Csharp]);
+        id => id is FilterEncoder or DnEncoder, includeSymbols: true)[Language.Csharp]);
 
     public void CollectDirectoryQueries(ImportScope project)
     {

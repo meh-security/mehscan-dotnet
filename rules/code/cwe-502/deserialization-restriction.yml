@@ -29,62 +29,37 @@
   capability: deserialization_restriction
   confidence: medium
   cwe: [CWE-502]
-  match: &javascript_restriction_match
+  match:
     any:
-      - pattern: 'yaml.load($PAYLOAD, { schema: yaml.JSON_SCHEMA })'
+      - patterns:
+          - 'yaml.load($PAYLOAD, { schema: yaml.JSON_SCHEMA })'
+          - 'yaml.load($PAYLOAD, { schema: yaml.FAILSAFE_SCHEMA })'
+          - 'jsyaml.load($PAYLOAD, { schema: jsyaml.JSON_SCHEMA })'
+          - 'jsyaml.load($PAYLOAD, { schema: jsyaml.FAILSAFE_SCHEMA })'
+          - 'yaml.safeLoad($PAYLOAD)'
+          - 'yaml.safeLoad($PAYLOAD, $$$OPTIONS)'
+          - 'jsyaml.safeLoad($PAYLOAD)'
+          - 'jsyaml.safeLoad($PAYLOAD, $$$OPTIONS)'
         captures: { payload: PAYLOAD }
-      - pattern: 'yaml.load($PAYLOAD, { schema: yaml.FAILSAFE_SCHEMA })'
-        captures: { payload: PAYLOAD }
-      - pattern: 'jsyaml.load($PAYLOAD, { schema: jsyaml.JSON_SCHEMA })'
-        captures: { payload: PAYLOAD }
-      - pattern: 'jsyaml.load($PAYLOAD, { schema: jsyaml.FAILSAFE_SCHEMA })'
-        captures: { payload: PAYLOAD }
-      - pattern: yaml.safeLoad($PAYLOAD)
-        captures: { payload: PAYLOAD }
-      - pattern: yaml.safeLoad($PAYLOAD, $$$OPTIONS)
-        captures: { payload: PAYLOAD }
-      - pattern: jsyaml.safeLoad($PAYLOAD)
-        captures: { payload: PAYLOAD }
-      - pattern: jsyaml.safeLoad($PAYLOAD, $$$OPTIONS)
-        captures: { payload: PAYLOAD }
-  symbols: &javascript_restriction_symbols
+  symbols:
     - canonical: js-yaml.safeLoad
       captures: { payload: 0 }
   tags: [deserialization, schema-restriction, yaml, javascript]
   ai: *restriction_guidance
-  provenance: &javascript_restriction_provenance
+  provenance:
     note: An explicit js-yaml schema mapped to contextual format and type-restriction evidence.
     references:
       - https://cwe.mitre.org/data/definitions/502.html
       - https://github.com/nodeca/js-yaml#load-string---options-
-
-- id: typescript-deserialization-restriction
-  version: 1
-  title: TypeScript YAML schema restriction
-  language: typescript
-  kind: validation
-  capability: deserialization_restriction
-  confidence: medium
-  cwe: [CWE-502]
-  match: *javascript_restriction_match
-  symbols: *javascript_restriction_symbols
-  tags: [deserialization, schema-restriction, yaml, typescript]
-  ai: *restriction_guidance
-  provenance: *javascript_restriction_provenance
-
-- id: tsx-deserialization-restriction
-  version: 1
-  title: TSX YAML schema restriction
-  language: tsx
-  kind: validation
-  capability: deserialization_restriction
-  confidence: medium
-  cwe: [CWE-502]
-  match: *javascript_restriction_match
-  symbols: *javascript_restriction_symbols
-  tags: [deserialization, schema-restriction, yaml, tsx]
-  ai: *restriction_guidance
-  provenance: *javascript_restriction_provenance
+  variants:
+    - id: typescript-deserialization-restriction
+      language: typescript
+      title: TypeScript YAML schema restriction
+      tags: [deserialization, schema-restriction, yaml, typescript]
+    - id: tsx-deserialization-restriction
+      language: tsx
+      title: TSX YAML schema restriction
+      tags: [deserialization, schema-restriction, yaml, tsx]
 
 - id: python-deserialization-restriction
   version: 1
@@ -96,9 +71,9 @@
   cwe: [CWE-502]
   match:
     any:
-      - pattern: yaml.safe_load($PAYLOAD)
-        captures: { payload: PAYLOAD }
-      - pattern: yaml.load($PAYLOAD, Loader=yaml.SafeLoader)
+      - patterns:
+          - 'yaml.safe_load($PAYLOAD)'
+          - 'yaml.load($PAYLOAD, Loader=yaml.SafeLoader)'
         captures: { payload: PAYLOAD }
   tags: [deserialization, loader-restriction, yaml, python]
   ai: *restriction_guidance

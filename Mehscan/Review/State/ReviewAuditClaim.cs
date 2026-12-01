@@ -49,10 +49,11 @@ internal static partial class ReviewBundles
             if (cmd["continuation_policy"] == null) return plan;
 
             Require(Str(cmd["continuation_policy"]) == "comprehensive" && Str(plan["policy"]) == "value" && prior.Binding["impact_scope"] == null,
-                "Comprehensive continuation requires a full-repository Value plan");
-            var runtime = plan["runtime"] as JsonObject ?? throw new InvalidDataException("Comprehensive continuation requires a runtime-bound Value plan");
+                "Comprehensive continuation requires a closed full-repository Value plan");
+            var runtime = plan["runtime"]?.AsObject();
             if (Num(cmd["routed_source_generation"]) is {} routed)
             {
+                Require(runtime != null, "Routed Value plan has no bound runtime");
                 var source = stream.Attempts.FirstOrDefault(a => a.Generation == routed);
                 Require(prior.OriginGeneration > 0 && prior.OriginGeneration - 1 == routed && source != null && source.Generation < prior.Generation &&
                     source.Binding["impact_scope"] == null && JsonNode.DeepEquals(source.Binding["source_fingerprint"], prior.Binding["source_fingerprint"]) &&
@@ -64,13 +65,14 @@ internal static partial class ReviewBundles
                 Require(JsonNode.DeepEquals(native, runtime), "Closed runtime differs from the original expert owner");
                 plan["runtime"] = runtime = original.DeepClone().AsObject();
             }
-            runtime["policy"] = "comprehensive";
+            if (runtime != null) runtime["policy"] = "comprehensive";
             plan["policy"] = "comprehensive";
             var excluded = prior.Binding["comprehensive_exclusions"] as JsonObject;
-            plan["selected_review_ids"] = JsonStrings(Object(prior.Binding, "subjects").Select(p => p.Key).Where(id => excluded?.ContainsKey(id) != true).Order(ChangedSnapshot.PathOrder));
-            plan["deferred_review_ids"] = new JsonObject();
             // The plan hash uses the declared field order, including optional exclusions.
-            var extended = Pick(plan, "schema_version", "inventory_input_fingerprint", "policy", "runtime", "selected_review_ids", "deferred_review_ids");
+            var extended = Pick(plan, "schema_version", "inventory_input_fingerprint", "policy");
+            if (runtime != null) extended["runtime"] = Copy(runtime);
+            extended["selected_review_ids"] = JsonStrings(Object(prior.Binding, "subjects").Select(p => p.Key).Where(id => excluded?.ContainsKey(id) != true).Order(ChangedSnapshot.PathOrder));
+            extended["deferred_review_ids"] = new JsonObject();
             if (excluded != null) extended["excluded_review_ids"] = Copy(excluded);
             extended["change_pass"] = Copy(plan["change_pass"]);
             extended["native_coverage_limits"] = Copy(plan["native_coverage_limits"]);

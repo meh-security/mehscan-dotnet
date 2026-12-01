@@ -7,8 +7,7 @@ internal sealed partial class CsharpDocument
     public static readonly string[] HttpPolicyRuleIds = ["csharp-http-entrypoint", "csharp-authentication-middleware",
         "csharp-authorization-policy", "csharp-cookie-secure-flag", "csharp-cookie-httponly-flag"];
     private static readonly Lazy<PatternSet<RulePattern>> HttpPolicyPatterns = new(() => RuleCatalog.Compile([Language.Csharp],
-        name => name.Replace('\\', '/') is "rules/cwe-306/http-entrypoints-authentication.yml" or "rules/cwe-862/authorization-guards.yml" or
-            "rules/cwe-614/cookie-security.yml", id => HttpPolicyRuleIds.Contains(id))[Language.Csharp]);
+        id => HttpPolicyRuleIds.Contains(id))[Language.Csharp]);
 
     public void CollectHttpPolicy()
     {

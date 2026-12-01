@@ -8,7 +8,7 @@ internal sealed partial class CsharpDocument
         DatabaseQuery = "csharp-database-query", SqlBinding = "csharp-sql-parameterization", StoredProcedure = "query-role:stored-procedure-name";
     public static readonly string[] DatabaseRuleIds = [CommandText, DapperQuery, DatabaseQuery, SqlBinding];
     private static readonly Lazy<PatternSet<RulePattern>> DatabasePatterns = new(() => RuleCatalog.Compile([Language.Csharp],
-        name => name.Replace('\\', '/').StartsWith("rules/cwe-89/", StringComparison.Ordinal), id => id is DatabaseQuery or SqlBinding)[Language.Csharp]);
+        id => id is DatabaseQuery or SqlBinding)[Language.Csharp]);
     private readonly Dictionary<int, bool> storedInitializers = [];
 
     private bool IsStoredInitializer(int node)

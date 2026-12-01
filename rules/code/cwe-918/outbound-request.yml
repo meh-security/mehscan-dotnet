@@ -7,11 +7,10 @@
   cwe: [CWE-918]
   match:
     any:
-      - pattern: WebRequest.Create($URL)
-        captures: { endpoint: URL }
-      - pattern: WebRequest.CreateHttp($URL)
-        captures: { endpoint: URL }
-      - pattern: WebRequest.CreateDefault($URL)
+      - calls:
+          receiver: WebRequest
+          methods: [Create, CreateHttp, CreateDefault]
+          arguments: ['($URL)']
         captures: { endpoint: URL }
   symbols:
     - canonical: System.Net.WebRequest.Create
@@ -40,67 +39,37 @@
   kind: sink
   capability: outbound_network_request
   cwe: [CWE-918]
-  match: &node_outbound_match
+  match:
     any:
-      - pattern: fetch($URL)
+      - patterns:
+          - 'fetch($URL)'
+          - 'fetch($URL, $$$ARGUMENTS)'
+          - 'axios.get($URL)'
+          - 'axios.get($URL, $$$ARGUMENTS)'
+          - 'axios.post($URL, $$$ARGUMENTS)'
         captures: { endpoint: URL }
-      - pattern: fetch($URL, $$$ARGUMENTS)
+      - calls:
+          receiver: axios
+          methods: [put, patch, delete, head, options]
+          arguments: ['($URL)', '($URL, $$$ARGUMENTS)']
         captures: { endpoint: URL }
-      - pattern: axios.get($URL)
+      - patterns:
+          - 'axios({ url: $URL })'
+          - 'axios({ url: $URL, $$$OPTIONS })'
+          - 'axios.request({ url: $URL })'
+          - 'axios.request({ url: $URL, $$$OPTIONS })'
+          - 'needle.get($URL, $$$ARGUMENTS)'
+          - 'http.get($URL)'
+          - 'http.get($URL, $$$ARGUMENTS)'
+          - 'http.request($URL)'
+          - 'http.request($URL, $$$ARGUMENTS)'
+          - 'https.get($URL)'
+          - 'https.get($URL, $$$ARGUMENTS)'
+          - 'https.request($URL)'
+          - 'https.request($URL, $$$ARGUMENTS)'
+          - 'html_to_pdf.generatePdf($URL, $$$ARGUMENTS)'
         captures: { endpoint: URL }
-      - pattern: axios.get($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: axios.post($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: axios.put($URL)
-        captures: { endpoint: URL }
-      - pattern: axios.put($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: axios.patch($URL)
-        captures: { endpoint: URL }
-      - pattern: axios.patch($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: axios.delete($URL)
-        captures: { endpoint: URL }
-      - pattern: axios.delete($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: axios.head($URL)
-        captures: { endpoint: URL }
-      - pattern: axios.head($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: axios.options($URL)
-        captures: { endpoint: URL }
-      - pattern: axios.options($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: "axios({ url: $URL })"
-        captures: { endpoint: URL }
-      - pattern: "axios({ url: $URL, $$$OPTIONS })"
-        captures: { endpoint: URL }
-      - pattern: "axios.request({ url: $URL })"
-        captures: { endpoint: URL }
-      - pattern: "axios.request({ url: $URL, $$$OPTIONS })"
-        captures: { endpoint: URL }
-      - pattern: needle.get($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: http.get($URL)
-        captures: { endpoint: URL }
-      - pattern: http.get($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: http.request($URL)
-        captures: { endpoint: URL }
-      - pattern: http.request($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: https.get($URL)
-        captures: { endpoint: URL }
-      - pattern: https.get($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: https.request($URL)
-        captures: { endpoint: URL }
-      - pattern: https.request($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: html_to_pdf.generatePdf($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-  symbols: &node_outbound_symbols
+  symbols:
     - canonical: fetch
       captures: { endpoint: 0 }
     - canonical: axios.get
@@ -145,37 +114,18 @@
       captures: { endpoint: 0 }
   tags: [http, network, ssrf]
   ai: *outbound_guidance
-  provenance: &node_outbound_provenance
+  provenance:
     note: Web and Node.js HTTP APIs, including the Needle client, mapped to the CWE-918 investigation surface.
     references:
       - https://cwe.mitre.org/data/definitions/918.html
       - https://nodejs.org/api/http.html
-
-- id: typescript-outbound-http
-  version: 1
-  title: TypeScript outbound HTTP request
-  language: typescript
-  kind: sink
-  capability: outbound_network_request
-  cwe: [CWE-918]
-  match: *node_outbound_match
-  symbols: *node_outbound_symbols
-  tags: [http, network, ssrf]
-  ai: *outbound_guidance
-  provenance: *node_outbound_provenance
-
-- id: tsx-outbound-http
-  version: 1
-  title: TSX outbound HTTP request
-  language: tsx
-  kind: sink
-  capability: outbound_network_request
-  cwe: [CWE-918]
-  match: *node_outbound_match
-  symbols: *node_outbound_symbols
-  tags: [http, network, ssrf]
-  ai: *outbound_guidance
-  provenance: *node_outbound_provenance
+  variants:
+    - id: typescript-outbound-http
+      language: typescript
+      title: TypeScript outbound HTTP request
+    - id: tsx-outbound-http
+      language: tsx
+      title: TSX outbound HTTP request
 
 - id: python-outbound-http
   version: 1
@@ -188,41 +138,22 @@
     any:
       - pattern: requests.get($URL)
         captures: { endpoint: URL }
-      - pattern: requests.get($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: requests.post($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: requests.put($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: requests.patch($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: requests.delete($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: requests.head($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: requests.options($URL, $$$ARGUMENTS)
+      - calls:
+          receiver: requests
+          methods: [get, post, put, patch, delete, head, options]
+          arguments: ['($URL, $$$ARGUMENTS)']
         captures: { endpoint: URL }
       - pattern: requests.request($METHOD, $URL, $$$ARGUMENTS)
         captures: { endpoint: URL, method: METHOD }
-      - pattern: urllib.request.urlopen($URL)
+      - patterns:
+          - 'urllib.request.urlopen($URL)'
+          - 'urllib.request.urlopen($URL, $$$ARGUMENTS)'
+          - 'httpx.get($URL)'
         captures: { endpoint: URL }
-      - pattern: urllib.request.urlopen($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: httpx.get($URL)
-        captures: { endpoint: URL }
-      - pattern: httpx.get($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: httpx.post($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: httpx.put($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: httpx.patch($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: httpx.delete($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: httpx.head($URL, $$$ARGUMENTS)
-        captures: { endpoint: URL }
-      - pattern: httpx.options($URL, $$$ARGUMENTS)
+      - calls:
+          receiver: httpx
+          methods: [get, post, put, patch, delete, head, options]
+          arguments: ['($URL, $$$ARGUMENTS)']
         captures: { endpoint: URL }
       - pattern: httpx.request($METHOD, $URL, $$$ARGUMENTS)
         captures: { endpoint: URL, method: METHOD }
@@ -284,9 +215,9 @@
           func patternContext() { http.Get($URL) }
         selector: call_expression
         captures: { endpoint: URL }
-      - pattern: http.Post($URL, $CONTENT_TYPE, $BODY)
-        captures: { endpoint: URL }
-      - pattern: http.Head($URL)
+      - patterns:
+          - 'http.Post($URL, $CONTENT_TYPE, $BODY)'
+          - 'http.Head($URL)'
         captures: { endpoint: URL }
       - pattern: http.NewRequest($METHOD, $URL, $BODY)
         captures: { endpoint: URL, method: METHOD }
@@ -326,37 +257,23 @@
   cwe: [CWE-918]
   match:
     any:
-      - pattern: reqwest::get($URL)
-        captures: { endpoint: URL }
-      - pattern: reqwest::blocking::get($URL)
-        captures: { endpoint: URL }
-      - pattern: $REQUEST_FUNCTION($URL)
-        captures: { endpoint: URL }
-      - pattern: reqwest::Client::new().get($URL)
-        captures: { endpoint: URL }
-      - pattern: reqwest::Client::new().post($URL)
-        captures: { endpoint: URL }
-      - pattern: reqwest::Client::new().put($URL)
-        captures: { endpoint: URL }
-      - pattern: reqwest::Client::new().patch($URL)
-        captures: { endpoint: URL }
-      - pattern: reqwest::Client::new().delete($URL)
-        captures: { endpoint: URL }
-      - pattern: reqwest::Client::new().head($URL)
+      - patterns:
+          - 'reqwest::get($URL)'
+          - 'reqwest::blocking::get($URL)'
+          - '$REQUEST_FUNCTION($URL)'
+          - 'reqwest::Client::new().get($URL)'
+          - 'reqwest::Client::new().post($URL)'
+          - 'reqwest::Client::new().put($URL)'
+          - 'reqwest::Client::new().patch($URL)'
+          - 'reqwest::Client::new().delete($URL)'
+          - 'reqwest::Client::new().head($URL)'
         captures: { endpoint: URL }
       - pattern: reqwest::Client::new().request($METHOD, $URL)
         captures: { method: METHOD, endpoint: URL }
-      - pattern: $CLIENT.get($URL)
-        captures: { client: CLIENT, endpoint: URL }
-      - pattern: $CLIENT.post($URL)
-        captures: { client: CLIENT, endpoint: URL }
-      - pattern: $CLIENT.put($URL)
-        captures: { client: CLIENT, endpoint: URL }
-      - pattern: $CLIENT.patch($URL)
-        captures: { client: CLIENT, endpoint: URL }
-      - pattern: $CLIENT.delete($URL)
-        captures: { client: CLIENT, endpoint: URL }
-      - pattern: $CLIENT.head($URL)
+      - calls:
+          receiver: $CLIENT
+          methods: [get, post, put, patch, delete, head]
+          arguments: ['($URL)']
         captures: { client: CLIENT, endpoint: URL }
       - pattern: $CLIENT.request($METHOD, $URL)
         captures: { client: CLIENT, method: METHOD, endpoint: URL }
@@ -375,7 +292,7 @@
   kind: resource
   capability: outbound_network_request
   cwe: [CWE-918]
-  match: &libcurl_url_match
+  match:
     any:
       - pattern: curl_easy_setopt($HANDLE, CURLOPT_URL, $URL)
         context: |
@@ -398,18 +315,11 @@
     references:
       - https://cwe.mitre.org/data/definitions/918.html
       - https://curl.se/libcurl/c/CURLOPT_URL.html
-
-- id: cpp-libcurl-outbound-request
-  version: 2
-  title: C++ libcurl destination construction
-  language: cpp
-  kind: resource
-  capability: outbound_network_request
-  cwe: [CWE-918]
-  match: *libcurl_url_match
-  tags: [http, network, ssrf, libcurl, native, cpp]
-  ai: *libcurl_guidance
-  provenance: *libcurl_provenance
+  variants:
+    - id: cpp-libcurl-outbound-request
+      language: cpp
+      title: C++ libcurl destination construction
+      tags: [http, network, ssrf, libcurl, native, cpp]
 
 - id: c-libcurl-request-dispatch
   version: 1
@@ -418,40 +328,26 @@
   kind: sink
   capability: outbound_network_request
   cwe: [CWE-918]
-  match: &libcurl_dispatch_match
+  match:
     any:
       - pattern: curl_easy_perform($HANDLE)
         context: |
           void pattern_context() { curl_easy_perform($HANDLE); }
         selector: call_expression
         captures: { request: HANDLE }
-      - pattern: curl_multi_perform($MULTI, $RUNNING)
+      - patterns:
+          - 'curl_multi_perform($MULTI, $RUNNING)'
+          - 'curl_multi_socket_action($MULTI, $SOCKET, $EVENTS, $RUNNING)'
+          - 'curl_multi_socket_all($MULTI, $RUNNING)'
         context: |
-          void pattern_context() { curl_multi_perform($MULTI, $RUNNING); }
-        selector: call_expression
-        captures: { request: MULTI }
-      - pattern: curl_multi_socket_action($MULTI, $SOCKET, $EVENTS, $RUNNING)
-        context: |
-          void pattern_context() { curl_multi_socket_action($MULTI, $SOCKET, $EVENTS, $RUNNING); }
-        selector: call_expression
-        captures: { request: MULTI }
-      - pattern: curl_multi_socket_all($MULTI, $RUNNING)
-        context: |
-          void pattern_context() { curl_multi_socket_all($MULTI, $RUNNING); }
+          void pattern_context() { {pattern}; }
         selector: call_expression
         captures: { request: MULTI }
   tags: [http, network, libcurl, native, 'outbound-request:dispatch']
   ai: *libcurl_guidance
   provenance: *libcurl_provenance
-
-- id: cpp-libcurl-request-dispatch
-  version: 1
-  title: C++ libcurl network transfer
-  language: cpp
-  kind: sink
-  capability: outbound_network_request
-  cwe: [CWE-918]
-  match: *libcurl_dispatch_match
-  tags: [http, network, libcurl, native, cpp, 'outbound-request:dispatch']
-  ai: *libcurl_guidance
-  provenance: *libcurl_provenance
+  variants:
+    - id: cpp-libcurl-request-dispatch
+      language: cpp
+      title: C++ libcurl network transfer
+      tags: [http, network, libcurl, native, cpp, 'outbound-request:dispatch']

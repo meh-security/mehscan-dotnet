@@ -8,11 +8,10 @@
   cwe: [CWE-79]
   match:
     any:
-      - pattern: HtmlEncoder.Default.Encode($VALUE)
-        captures: { value: VALUE }
-      - pattern: WebUtility.HtmlEncode($VALUE)
-        captures: { value: VALUE }
-      - pattern: System.Net.WebUtility.HtmlEncode($VALUE)
+      - patterns:
+          - 'HtmlEncoder.Default.Encode($VALUE)'
+          - 'WebUtility.HtmlEncode($VALUE)'
+          - 'System.Net.WebUtility.HtmlEncode($VALUE)'
         captures: { value: VALUE }
   tags: [html, xss, encoding, dotnet]
   ai: &encoding_guidance
@@ -53,49 +52,26 @@
   capability: html_encoding
   confidence: medium
   cwe: [CWE-79]
-  match: &node_html_encoding_match
+  match:
     any:
-      - pattern: he.encode($VALUE)
-        captures: { value: VALUE }
-      - pattern: entities.encode($VALUE)
-        captures: { value: VALUE }
-      - pattern: entities.encodeHTML($VALUE)
-        captures: { value: VALUE }
-      - pattern: entities.escapeUTF8($VALUE)
+      - patterns:
+          - 'he.encode($VALUE)'
+          - 'entities.encode($VALUE)'
+          - 'entities.encodeHTML($VALUE)'
+          - 'entities.escapeUTF8($VALUE)'
         captures: { value: VALUE }
   tags: [html, xss, encoding, nodejs]
   ai: *encoding_guidance
-  provenance: &node_html_encoding_provenance
+  provenance:
     note: The he package encode API mapped to contextual XSS protection evidence.
     references:
       - https://cwe.mitre.org/data/definitions/79.html
       - https://www.npmjs.com/package/he
-
-- id: typescript-html-encoding
-  version: 1
-  title: Node HTML entity encoding
-  language: typescript
-  kind: sanitizer
-  capability: html_encoding
-  confidence: medium
-  cwe: [CWE-79]
-  match: *node_html_encoding_match
-  tags: [html, xss, encoding, nodejs]
-  ai: *encoding_guidance
-  provenance: *node_html_encoding_provenance
-
-- id: tsx-html-encoding
-  version: 1
-  title: Node HTML entity encoding
-  language: tsx
-  kind: sanitizer
-  capability: html_encoding
-  confidence: medium
-  cwe: [CWE-79]
-  match: *node_html_encoding_match
-  tags: [html, xss, encoding, nodejs]
-  ai: *encoding_guidance
-  provenance: *node_html_encoding_provenance
+  variants:
+    - id: typescript-html-encoding
+      language: typescript
+    - id: tsx-html-encoding
+      language: tsx
 
 - id: python-html-encoding
   version: 1
@@ -107,13 +83,11 @@
   cwe: [CWE-79]
   match:
     any:
-      - pattern: html.escape($VALUE)
-        captures: { value: VALUE }
-      - pattern: markupsafe.escape($VALUE)
-        captures: { value: VALUE }
-      - pattern: format_html($FORMAT, $$$VALUE)
-        captures: { value: VALUE }
-      - pattern: django.utils.html.format_html($FORMAT, $$$VALUE)
+      - patterns:
+          - 'html.escape($VALUE)'
+          - 'markupsafe.escape($VALUE)'
+          - 'format_html($FORMAT, $$$VALUE)'
+          - 'django.utils.html.format_html($FORMAT, $$$VALUE)'
         captures: { value: VALUE }
   symbols:
     - canonical: html.escape

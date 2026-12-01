@@ -2,6 +2,8 @@
 
 Mehscan’s .NET 11 CLI runs structural queries, declarative rules and evidence scans for C#, Razor, Blazor, Web Forms, Go, Rust, Java, JavaScript, JSX, TypeScript, TSX, EJS, Vue, Python, Ruby, PHP, Blade, C and C++. Python evidence currently covers a subset of the reference rules. Scans can target a directory, Git changes or a file list. The C# ast-grep matcher and its internal tree-sitter runtime parse C#, Go, HTML, Java, JavaScript, JSX, PHP, Python, Rust, TypeScript and TSX directly from UTF-8. The remaining structural-query languages use native tree-sitter. [Port status and verification](MIGRATION.md)
 
+For rule syntax, relationships and the catalog inspection command, see the [catalog authoring guide](docs/rule-catalog.md).
+
 ## Build and run
 
 Install the .NET 11 SDK, CMake 3.20 or newer, and a host C toolchain. The first build restores managed packages from NuGet. CMake verifies and builds the native grammars. The managed runtime, external scanners, lexers and compressed parse tables are checked in and build with the .NET SDK. Maintainers can run `python3 native/vendor/refresh.py` to regenerate the archives. It downloads individual C files and headers from the upstream commits in `native/vendor/packages.lock` and verifies each file before packaging it.

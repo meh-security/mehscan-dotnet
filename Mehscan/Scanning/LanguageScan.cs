@@ -5,26 +5,29 @@ namespace Mehscan;
 
 internal static class LanguageScan
 {
-    private sealed record Pass(Language[] Languages, string[] Extensions, Func<SourceFile[], ScanContext, LanguageEvidence> Run, string[]? LegacyNativeRules = null);
+    private sealed record Pass(string Name, Language[] Languages, string[] Extensions, Func<SourceFile[], ScanContext, LanguageEvidence> Run, string[]? LegacyNativeRules = null);
 
     // Registration order is the public evidence format's implemented-rule order.
     private static readonly Pass[] Passes = [
-        new([Language.C, Language.Cpp], [], NativeEvidence.Scan, NativeEvidence.RuleIds),
-        new([Language.Javascript, Language.Typescript, Language.Tsx], [EjsScripts.Extension, VueSfc.Extension], JavaScriptAnalysis.Scan),
-        new([Language.Java], [], JavaScanner.Scan),
-        new([Language.Go], [], GoScanner.Scan),
-        new([Language.Csharp], [], CsharpScanner.Scan),
-        new([Language.Rust], [], RustSourceScanner.Scan),
-        new([Language.Ruby], [], RubyScanner.Scan),
-        new([Language.Python], [], PythonScanner.Scan),
-        new([Language.Php], [], PhpScanner.Scan),
-        new([], TemplateScanner.Extensions, TemplateScanner.Scan),
+        new(nameof(NativeEvidence), [Language.C, Language.Cpp], [], NativeEvidence.Scan, NativeEvidence.RuleIds),
+        new(nameof(JavaScriptAnalysis), [Language.Javascript, Language.Typescript, Language.Tsx], [EjsScripts.Extension, VueSfc.Extension], JavaScriptAnalysis.Scan),
+        new(nameof(JavaScanner), [Language.Java], [], JavaScanner.Scan),
+        new(nameof(GoScanner), [Language.Go], [], GoScanner.Scan),
+        new(nameof(CsharpScanner), [Language.Csharp], [], CsharpScanner.Scan),
+        new(nameof(RustSourceScanner), [Language.Rust], [], RustSourceScanner.Scan),
+        new(nameof(RubyScanner), [Language.Ruby], [], RubyScanner.Scan),
+        new(nameof(PythonScanner), [Language.Python], [], PythonScanner.Scan),
+        new(nameof(PhpScanner), [Language.Php], [], PhpScanner.Scan),
+        new(nameof(TemplateScanner), [], TemplateScanner.Extensions, TemplateScanner.Scan),
     ];
 
     private static readonly FrozenDictionary<Language, int> ByLanguage = Passes
         .SelectMany((pass, i) => pass.Languages.Select(language => (language, i))).ToFrozenDictionary(p => p.language, p => p.i);
     private static readonly FrozenDictionary<string, int> ByExtension = Passes
         .SelectMany((pass, i) => pass.Extensions.Select(extension => (extension, i))).ToFrozenDictionary(p => p.extension, p => p.i, StringComparer.OrdinalIgnoreCase);
+
+    internal static string? RegisteredPass(Language language) =>
+        ByLanguage.TryGetValue(language, out int index) ? Passes[index].Name : null;
 
     internal static bool SupportsEmbedded(string path) => ByExtension.GetAlternateLookup<ReadOnlySpan<char>>().ContainsKey(Path.GetExtension(path.AsSpan()));
 

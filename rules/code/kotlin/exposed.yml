@@ -7,21 +7,15 @@
   cwe: [CWE-89]
   match:
     any:
-      - pattern: exec($QUERY)
-        captures: { query: QUERY }
-      - pattern: exec($QUERY) { $$$BODY }
-        captures: { query: QUERY }
-      - pattern: exec($QUERY, $$$ARGS)
-        captures: { query: QUERY }
-      - pattern: exec($QUERY, $$$ARGS) { $$$BODY }
-        captures: { query: QUERY }
-      - pattern: $TRANSACTION.exec($QUERY)
-        captures: { query: QUERY }
-      - pattern: $TRANSACTION.exec($QUERY) { $$$BODY }
-        captures: { query: QUERY }
-      - pattern: $TRANSACTION.exec($QUERY, $$$ARGS)
-        captures: { query: QUERY }
-      - pattern: $TRANSACTION.exec($QUERY, $$$ARGS) { $$$BODY }
+      - patterns:
+          - 'exec($QUERY)'
+          - 'exec($QUERY) { $$$BODY }'
+          - 'exec($QUERY, $$$ARGS)'
+          - 'exec($QUERY, $$$ARGS) { $$$BODY }'
+          - '$TRANSACTION.exec($QUERY)'
+          - '$TRANSACTION.exec($QUERY) { $$$BODY }'
+          - '$TRANSACTION.exec($QUERY, $$$ARGS)'
+          - '$TRANSACTION.exec($QUERY, $$$ARGS) { $$$BODY }'
         captures: { query: QUERY }
   tags: [kotlin, exposed, jdbc, sql]
   ai:

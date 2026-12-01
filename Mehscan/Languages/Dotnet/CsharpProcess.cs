@@ -8,10 +8,10 @@ internal sealed partial class CsharpDocument
         LaunchApi = "System.Diagnostics.Process.Start", ArgumentSeparation = "csharp-process-argument-separation";
     public static readonly string[] ProcessRuleIds = [ProcessStart, ResolvedStart, ArgumentSeparation];
     private static readonly Lazy<PatternSet<RulePattern>> LaunchPatterns = new(() => RuleCatalog.Compile([Language.Csharp],
-        name => name.Replace('\\', '/') == "rules/cwe-78/process-execution.yml", id => id == ProcessStart, includeSymbols: true)[Language.Csharp]);
+        id => id == ProcessStart, includeSymbols: true)[Language.Csharp]);
 
     private static readonly Lazy<PatternSet<RulePattern>> ArgumentPatterns = new(() => RuleCatalog.Compile([Language.Csharp],
-        name => name.Replace('\\', '/') == "rules/cwe-78/process-argument-separation.yml", id => id == ArgumentSeparation)[Language.Csharp]);
+        id => id == ArgumentSeparation)[Language.Csharp]);
 
     public void CollectProcessLaunches(ImportScope project)
     {

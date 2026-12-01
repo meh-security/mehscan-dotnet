@@ -7,15 +7,10 @@
   cwe: [CWE-306, CWE-862]
   match:
     any:
-      - pattern: $APP.MapGet($ROUTE, $HANDLER)
-        captures: { route: ROUTE, handler: HANDLER }
-      - pattern: $APP.MapPost($ROUTE, $HANDLER)
-        captures: { route: ROUTE, handler: HANDLER }
-      - pattern: $APP.MapPut($ROUTE, $HANDLER)
-        captures: { route: ROUTE, handler: HANDLER }
-      - pattern: $APP.MapPatch($ROUTE, $HANDLER)
-        captures: { route: ROUTE, handler: HANDLER }
-      - pattern: $APP.MapDelete($ROUTE, $HANDLER)
+      - calls:
+          receiver: $APP
+          methods: [MapGet, MapPost, MapPut, MapPatch, MapDelete]
+          arguments: ['($ROUTE, $HANDLER)']
         captures: { route: ROUTE, handler: HANDLER }
   tags: [http, entrypoint, aspnet-core]
   ai: &entrypoint_guidance
@@ -23,7 +18,7 @@
       - request-controlled inputs bound by the route and handler
       - authentication and authorization requirements applied to the endpoint
       - state changes, sensitive resources, validation, and response exposure
-  provenance: &csharp_web_provenance
+  provenance:
     note: ASP.NET Core minimal API route registration mapped to HTTP entrypoint review.
     references:
       - https://cwe.mitre.org/data/definitions/862.html
@@ -60,19 +55,12 @@
   cwe: [CWE-306, CWE-862]
   match:
     any:
-      - pattern: '@GetMapping($ROUTE)'
+      - patterns:
+          - '@GetMapping($ROUTE)'
+          - '@PostMapping($ROUTE)'
+          - '@RequestMapping($ROUTE)'
         context: |
-          class Pattern { @GetMapping($ROUTE) void patternContext() {} }
-        selector: annotation
-        captures: { route: ROUTE }
-      - pattern: '@PostMapping($ROUTE)'
-        context: |
-          class Pattern { @PostMapping($ROUTE) void patternContext() {} }
-        selector: annotation
-        captures: { route: ROUTE }
-      - pattern: '@RequestMapping($ROUTE)'
-        context: |
-          class Pattern { @RequestMapping($ROUTE) void patternContext() {} }
+          class Pattern { {pattern} void patternContext() {} }
         selector: annotation
         captures: { route: ROUTE }
   tags: [http, entrypoint, spring]
@@ -109,31 +97,32 @@
   kind: entrypoint
   capability: http_request_handling
   cwe: [CWE-306, CWE-862]
-  match: &javascript_entrypoint_match
+  match:
     any:
-      - pattern: app.get($ROUTE, $$$HANDLERS)
+      - calls:
+          receiver: app
+          methods: [get, post, put, delete]
+          arguments: ['($ROUTE, $$$HANDLERS)']
         captures: { route: ROUTE }
-      - pattern: app.post($ROUTE, $$$HANDLERS)
-        captures: { route: ROUTE }
-      - pattern: app.put($ROUTE, $$$HANDLERS)
-        captures: { route: ROUTE }
-      - pattern: app.delete($ROUTE, $$$HANDLERS)
-        captures: { route: ROUTE }
-      - pattern: router.get($ROUTE, $$$HANDLERS)
-        captures: { route: ROUTE }
-      - pattern: router.post($ROUTE, $$$HANDLERS)
-        captures: { route: ROUTE }
-      - pattern: router.put($ROUTE, $$$HANDLERS)
-        captures: { route: ROUTE }
-      - pattern: router.delete($ROUTE, $$$HANDLERS)
+      - calls:
+          receiver: router
+          methods: [get, post, put, delete]
+          arguments: ['($ROUTE, $$$HANDLERS)']
         captures: { route: ROUTE }
   tags: [http, entrypoint, express]
   ai: *entrypoint_guidance
-  provenance: &javascript_entrypoint_provenance
+  provenance:
     note: Express route registration mapped to HTTP entrypoint review.
     references:
       - https://cwe.mitre.org/data/definitions/862.html
       - https://expressjs.com/en/guide/routing.html
+  variants:
+    - id: typescript-http-entrypoint
+      language: typescript
+      title: TypeScript Express HTTP route entrypoint
+    - id: tsx-http-entrypoint
+      language: tsx
+      title: TSX Express HTTP route entrypoint
 
 - id: javascript-passport-authentication
   version: 1
@@ -142,72 +131,29 @@
   kind: guard
   capability: authentication
   cwe: [CWE-306]
-  match: &javascript_authentication_match
+  match:
     any:
-      - pattern: passport.authenticate($STRATEGY)
+      - patterns:
+          - 'passport.authenticate($STRATEGY)'
+          - 'passport.authenticate($STRATEGY, $$$OPTIONS)'
         captures: { strategy: STRATEGY }
-      - pattern: passport.authenticate($STRATEGY, $$$OPTIONS)
-        captures: { strategy: STRATEGY }
-  symbols: &javascript_authentication_symbols
+  symbols:
     - canonical: passport.authenticate
       captures: { strategy: 0 }
   tags: [http, authentication, passport, middleware]
   ai: *authentication_guidance
-  provenance: &javascript_authentication_provenance
+  provenance:
     note: Passport authentication middleware mapped to CWE-306 review.
     references:
       - https://cwe.mitre.org/data/definitions/306.html
       - https://www.passportjs.org/concepts/authentication/middleware/
-
-- id: typescript-http-entrypoint
-  version: 1
-  title: TypeScript Express HTTP route entrypoint
-  language: typescript
-  kind: entrypoint
-  capability: http_request_handling
-  cwe: [CWE-306, CWE-862]
-  match: *javascript_entrypoint_match
-  tags: [http, entrypoint, express]
-  ai: *entrypoint_guidance
-  provenance: *javascript_entrypoint_provenance
-
-- id: typescript-passport-authentication
-  version: 1
-  title: TypeScript Passport authentication middleware
-  language: typescript
-  kind: guard
-  capability: authentication
-  cwe: [CWE-306]
-  match: *javascript_authentication_match
-  symbols: *javascript_authentication_symbols
-  tags: [http, authentication, passport, middleware]
-  ai: *authentication_guidance
-  provenance: *javascript_authentication_provenance
-
-- id: tsx-http-entrypoint
-  version: 1
-  title: TSX Express HTTP route entrypoint
-  language: tsx
-  kind: entrypoint
-  capability: http_request_handling
-  cwe: [CWE-306, CWE-862]
-  match: *javascript_entrypoint_match
-  tags: [http, entrypoint, express]
-  ai: *entrypoint_guidance
-  provenance: *javascript_entrypoint_provenance
-
-- id: tsx-passport-authentication
-  version: 1
-  title: TSX Passport authentication middleware
-  language: tsx
-  kind: guard
-  capability: authentication
-  cwe: [CWE-306]
-  match: *javascript_authentication_match
-  symbols: *javascript_authentication_symbols
-  tags: [http, authentication, passport, middleware]
-  ai: *authentication_guidance
-  provenance: *javascript_authentication_provenance
+  variants:
+    - id: typescript-passport-authentication
+      language: typescript
+      title: TypeScript Passport authentication middleware
+    - id: tsx-passport-authentication
+      language: tsx
+      title: TSX Passport authentication middleware
 
 - id: python-http-entrypoint
   version: 1
@@ -242,9 +188,9 @@
           def pattern_context(): pass
         selector: decorator
         captures: { route: ROUTE }
-      - pattern: path($ROUTE, $HANDLER)
-        captures: { route: ROUTE, handler: HANDLER }
-      - pattern: re_path($ROUTE, $HANDLER)
+      - patterns:
+          - 'path($ROUTE, $HANDLER)'
+          - 're_path($ROUTE, $HANDLER)'
         captures: { route: ROUTE, handler: HANDLER }
       - pattern: '@api_view($METHODS)'
         context: |

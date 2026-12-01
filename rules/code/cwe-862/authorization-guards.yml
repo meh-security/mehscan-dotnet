@@ -31,14 +31,11 @@
   cwe: [CWE-862]
   match:
     any:
-      - pattern: '@PreAuthorize($POLICY)'
+      - patterns:
+          - '@PreAuthorize($POLICY)'
+          - '@Secured($POLICY)'
         context: |
-          class Pattern { @PreAuthorize($POLICY) void patternContext() {} }
-        selector: annotation
-        captures: { policy: POLICY }
-      - pattern: '@Secured($POLICY)'
-        context: |
-          class Pattern { @Secured($POLICY) void patternContext() {} }
+          class Pattern { {pattern} void patternContext() {} }
         selector: annotation
         captures: { policy: POLICY }
   tags: [http, authorization, spring-security, policy]
@@ -56,46 +53,27 @@
   kind: guard
   capability: authorization
   cwe: [CWE-862]
-  match: &javascript_authorization_match
+  match:
     any:
       - pattern: acl.isAllowed($USER, $RESOURCE, $PERMISSION)
         captures: { subject: USER, resource: RESOURCE, permission: PERMISSION }
-  symbols: &javascript_authorization_symbols
+  symbols:
     - canonical: acl.isAllowed
       captures: { subject: 0, resource: 1, permission: 2 }
   tags: [http, authorization, acl, policy]
   ai: *authorization_guidance
-  provenance: &javascript_authorization_provenance
+  provenance:
     note: JavaScript ACL decisions mapped to CWE-862 review.
     references:
       - https://cwe.mitre.org/data/definitions/862.html
       - https://github.com/OptimalBits/node_acl
-
-- id: typescript-acl-authorization
-  version: 1
-  title: TypeScript ACL authorization decision
-  language: typescript
-  kind: guard
-  capability: authorization
-  cwe: [CWE-862]
-  match: *javascript_authorization_match
-  symbols: *javascript_authorization_symbols
-  tags: [http, authorization, acl, policy]
-  ai: *authorization_guidance
-  provenance: *javascript_authorization_provenance
-
-- id: tsx-acl-authorization
-  version: 1
-  title: TSX ACL authorization decision
-  language: tsx
-  kind: guard
-  capability: authorization
-  cwe: [CWE-862]
-  match: *javascript_authorization_match
-  symbols: *javascript_authorization_symbols
-  tags: [http, authorization, acl, policy]
-  ai: *authorization_guidance
-  provenance: *javascript_authorization_provenance
+  variants:
+    - id: typescript-acl-authorization
+      language: typescript
+      title: TypeScript ACL authorization decision
+    - id: tsx-acl-authorization
+      language: tsx
+      title: TSX ACL authorization decision
 
 - id: python-permission-required-authorization
   version: 1

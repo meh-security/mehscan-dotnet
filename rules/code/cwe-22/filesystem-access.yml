@@ -7,27 +7,19 @@
   cwe: [CWE-22]
   match:
     any:
-      - pattern: File.ReadAllText($PATH)
+      - calls:
+          receiver: File
+          methods: [ReadAllText, ReadAllBytes, OpenRead, ReadAllLines, ReadLines, OpenText]
+          arguments: ['($PATH)']
         captures: { path: PATH }
-      - pattern: File.ReadAllBytes($PATH)
+      - calls:
+          receiver: Directory
+          methods: [GetFiles, EnumerateFiles, GetDirectories]
+          arguments: ['($PATH, $PATTERN, $OPTIONS)']
         captures: { path: PATH }
-      - pattern: File.OpenRead($PATH)
-        captures: { path: PATH }
-      - pattern: File.ReadAllLines($PATH)
-        captures: { path: PATH }
-      - pattern: File.ReadLines($PATH)
-        captures: { path: PATH }
-      - pattern: File.OpenText($PATH)
-        captures: { path: PATH }
-      - pattern: Directory.GetFiles($PATH, $PATTERN, $OPTIONS)
-        captures: { path: PATH }
-      - pattern: Directory.EnumerateFiles($PATH, $PATTERN, $OPTIONS)
-        captures: { path: PATH }
-      - pattern: Directory.GetDirectories($PATH, $PATTERN, $OPTIONS)
-        captures: { path: PATH }
-      - pattern: File.Copy($PATH, $DESTINATION)
-        captures: { path: PATH, destination: DESTINATION }
-      - pattern: File.Copy($PATH, $DESTINATION, $OVERWRITE)
+      - patterns:
+          - 'File.Copy($PATH, $DESTINATION)'
+          - 'File.Copy($PATH, $DESTINATION, $OVERWRITE)'
         captures: { path: PATH, destination: DESTINATION }
   symbols:
     - canonical: System.IO.File.ReadAllText
@@ -71,23 +63,16 @@
   cwe: [CWE-22]
   match:
     any:
-      - pattern: File.WriteAllText($PATH, $CONTENT)
-        captures: { path: PATH }
-      - pattern: File.WriteAllBytes($PATH, $CONTENT)
-        captures: { path: PATH }
-      - pattern: File.OpenWrite($PATH)
-        captures: { path: PATH }
-      - pattern: File.Create($PATH)
-        captures: { path: PATH }
-      - pattern: File.AppendAllText($PATH, $CONTENT)
-        captures: { path: PATH }
-      - pattern: File.AppendAllLines($PATH, $CONTENT)
-        captures: { path: PATH }
-      - pattern: File.Delete($PATH)
-        captures: { path: PATH }
-      - pattern: Directory.Delete($PATH)
-        captures: { path: PATH }
-      - pattern: Directory.Delete($PATH, $RECURSIVE)
+      - patterns:
+          - 'File.WriteAllText($PATH, $CONTENT)'
+          - 'File.WriteAllBytes($PATH, $CONTENT)'
+          - 'File.OpenWrite($PATH)'
+          - 'File.Create($PATH)'
+          - 'File.AppendAllText($PATH, $CONTENT)'
+          - 'File.AppendAllLines($PATH, $CONTENT)'
+          - 'File.Delete($PATH)'
+          - 'Directory.Delete($PATH)'
+          - 'Directory.Delete($PATH, $RECURSIVE)'
         captures: { path: PATH }
       - pattern: Directory.Move($SOURCE, $PATH)
         captures: { source: SOURCE, filesystem_source: SOURCE, path: PATH }
@@ -177,33 +162,25 @@
   kind: sink
   capability: filesystem_read
   cwe: [CWE-22]
-  match: &node_filesystem_read_match
+  match:
     any:
-      - pattern: fs.readFile($PATH, $$$ARGUMENTS)
+      - patterns:
+          - 'fs.readFile($PATH, $$$ARGUMENTS)'
+          - 'fs.readFileSync($PATH)'
+          - 'fs.readFileSync($PATH, $$$ARGUMENTS)'
+          - 'fs.createReadStream($PATH)'
+          - 'fs.createReadStream($PATH, $$$ARGUMENTS)'
+          - 'fs.promises.readFile($PATH)'
+          - 'fs.promises.readFile($PATH, $$$ARGUMENTS)'
         captures: { path: PATH }
-      - pattern: fs.readFileSync($PATH)
-        captures: { path: PATH }
-      - pattern: fs.readFileSync($PATH, $$$ARGUMENTS)
-        captures: { path: PATH }
-      - pattern: fs.createReadStream($PATH)
-        captures: { path: PATH }
-      - pattern: fs.createReadStream($PATH, $$$ARGUMENTS)
-        captures: { path: PATH }
-      - pattern: fs.promises.readFile($PATH)
-        captures: { path: PATH }
-      - pattern: fs.promises.readFile($PATH, $$$ARGUMENTS)
-        captures: { path: PATH }
-      - pattern: fs.copyFile($PATH, $DESTINATION, $$$ARGUMENTS)
+      - patterns:
+          - 'fs.copyFile($PATH, $DESTINATION, $$$ARGUMENTS)'
+          - 'fs.copyFileSync($PATH, $DESTINATION)'
+          - 'fs.copyFileSync($PATH, $DESTINATION, $$$ARGUMENTS)'
+          - 'fs.promises.copyFile($PATH, $DESTINATION)'
+          - 'fs.promises.copyFile($PATH, $DESTINATION, $$$ARGUMENTS)'
         captures: { path: PATH, destination: DESTINATION }
-      - pattern: fs.copyFileSync($PATH, $DESTINATION)
-        captures: { path: PATH, destination: DESTINATION }
-      - pattern: fs.copyFileSync($PATH, $DESTINATION, $$$ARGUMENTS)
-        captures: { path: PATH, destination: DESTINATION }
-      - pattern: fs.promises.copyFile($PATH, $DESTINATION)
-        captures: { path: PATH, destination: DESTINATION }
-      - pattern: fs.promises.copyFile($PATH, $DESTINATION, $$$ARGUMENTS)
-        captures: { path: PATH, destination: DESTINATION }
-  symbols: &node_filesystem_read_symbols
+  symbols:
     - canonical: fs.readFile
       captures: { path: 0 }
     - canonical: fs.readFileSync
@@ -225,6 +202,11 @@
     references:
       - https://cwe.mitre.org/data/definitions/22.html
       - https://nodejs.org/api/fs.html
+  variants:
+    - id: typescript-filesystem-read
+      language: typescript
+    - id: tsx-filesystem-read
+      language: tsx
 
 - id: javascript-filesystem-write
   version: 2
@@ -233,53 +215,44 @@
   kind: sink
   capability: filesystem_write
   cwe: [CWE-22]
-  match: &node_filesystem_write_match
+  match:
     any:
-      - pattern: fs.writeFile($PATH, $CONTENT, $$$ARGUMENTS)
+      - patterns:
+          - 'fs.writeFile($PATH, $CONTENT, $$$ARGUMENTS)'
+          - 'fs.writeFileSync($PATH, $CONTENT)'
+          - 'fs.writeFileSync($PATH, $CONTENT, $$$ARGUMENTS)'
+          - 'fs.createWriteStream($PATH)'
+          - 'fs.createWriteStream($PATH, $$$ARGUMENTS)'
+          - 'fs.promises.writeFile($PATH, $CONTENT, $$$ARGUMENTS)'
         captures: { path: PATH }
-      - pattern: fs.writeFileSync($PATH, $CONTENT)
-        captures: { path: PATH }
-      - pattern: fs.writeFileSync($PATH, $CONTENT, $$$ARGUMENTS)
-        captures: { path: PATH }
-      - pattern: fs.createWriteStream($PATH)
-        captures: { path: PATH }
-      - pattern: fs.createWriteStream($PATH, $$$ARGUMENTS)
-        captures: { path: PATH }
-      - pattern: fs.promises.writeFile($PATH, $CONTENT, $$$ARGUMENTS)
-        captures: { path: PATH }
-      - pattern: fs.rename($SOURCE, $PATH, $$$ARGUMENTS)
+      - patterns:
+          - 'fs.rename($SOURCE, $PATH, $$$ARGUMENTS)'
+          - 'fs.renameSync($SOURCE, $PATH)'
         captures: { source: SOURCE, filesystem_source: SOURCE, path: PATH }
-      - pattern: fs.renameSync($SOURCE, $PATH)
-        captures: { source: SOURCE, filesystem_source: SOURCE, path: PATH }
-      - pattern: fs.copyFile($SOURCE, $PATH, $$$ARGUMENTS)
+      - patterns:
+          - 'fs.copyFile($SOURCE, $PATH, $$$ARGUMENTS)'
+          - 'fs.copyFileSync($SOURCE, $PATH, $$$ARGUMENTS)'
+          - 'fs.copyFileSync($SOURCE, $PATH)'
         captures: { source: SOURCE, path: PATH }
-      - pattern: fs.copyFileSync($SOURCE, $PATH, $$$ARGUMENTS)
-        captures: { source: SOURCE, path: PATH }
-      - pattern: fs.copyFileSync($SOURCE, $PATH)
-        captures: { source: SOURCE, path: PATH }
-      - pattern: fs.unlink($PATH, $$$ARGUMENTS)
-        captures: { path: PATH }
-      - pattern: fs.unlinkSync($PATH)
-        captures: { path: PATH }
-      - pattern: fs.rm($PATH, $$$ARGUMENTS)
-        captures: { path: PATH }
-      - pattern: fs.rmSync($PATH, $$$ARGUMENTS)
-        captures: { path: PATH }
-      - pattern: fs.rmSync($PATH)
+      - patterns:
+          - 'fs.unlink($PATH, $$$ARGUMENTS)'
+          - 'fs.unlinkSync($PATH)'
+          - 'fs.rm($PATH, $$$ARGUMENTS)'
+          - 'fs.rmSync($PATH, $$$ARGUMENTS)'
+          - 'fs.rmSync($PATH)'
         captures: { path: PATH }
       - pattern: fs.promises.rename($SOURCE, $PATH)
         captures: { source: SOURCE, filesystem_source: SOURCE, path: PATH }
-      - pattern: fs.promises.copyFile($SOURCE, $PATH)
+      - patterns:
+          - 'fs.promises.copyFile($SOURCE, $PATH)'
+          - 'fs.promises.copyFile($SOURCE, $PATH, $$$ARGUMENTS)'
         captures: { source: SOURCE, path: PATH }
-      - pattern: fs.promises.copyFile($SOURCE, $PATH, $$$ARGUMENTS)
-        captures: { source: SOURCE, path: PATH }
-      - pattern: fs.promises.unlink($PATH)
+      - patterns:
+          - 'fs.promises.unlink($PATH)'
+          - 'fs.promises.rm($PATH)'
+          - 'fs.promises.rm($PATH, $$$ARGUMENTS)'
         captures: { path: PATH }
-      - pattern: fs.promises.rm($PATH)
-        captures: { path: PATH }
-      - pattern: fs.promises.rm($PATH, $$$ARGUMENTS)
-        captures: { path: PATH }
-  symbols: &node_filesystem_write_symbols
+  symbols:
     - canonical: fs.writeFile
       captures: { path: 0 }
     - canonical: fs.writeFileSync
@@ -317,58 +290,11 @@
   tags: [filesystem, path, nodejs]
   ai: *filesystem_guidance
   provenance: *node_filesystem_provenance
-
-- id: typescript-filesystem-read
-  version: 1
-  title: Node.js filesystem read
-  language: typescript
-  kind: sink
-  capability: filesystem_read
-  cwe: [CWE-22]
-  match: *node_filesystem_read_match
-  symbols: *node_filesystem_read_symbols
-  tags: [filesystem, path, nodejs]
-  ai: *filesystem_guidance
-  provenance: *node_filesystem_provenance
-
-- id: typescript-filesystem-write
-  version: 2
-  title: Node.js filesystem write
-  language: typescript
-  kind: sink
-  capability: filesystem_write
-  cwe: [CWE-22]
-  match: *node_filesystem_write_match
-  symbols: *node_filesystem_write_symbols
-  tags: [filesystem, path, nodejs]
-  ai: *filesystem_guidance
-  provenance: *node_filesystem_provenance
-
-- id: tsx-filesystem-read
-  version: 1
-  title: Node.js filesystem read
-  language: tsx
-  kind: sink
-  capability: filesystem_read
-  cwe: [CWE-22]
-  match: *node_filesystem_read_match
-  symbols: *node_filesystem_read_symbols
-  tags: [filesystem, path, nodejs]
-  ai: *filesystem_guidance
-  provenance: *node_filesystem_provenance
-
-- id: tsx-filesystem-write
-  version: 2
-  title: Node.js filesystem write
-  language: tsx
-  kind: sink
-  capability: filesystem_write
-  cwe: [CWE-22]
-  match: *node_filesystem_write_match
-  symbols: *node_filesystem_write_symbols
-  tags: [filesystem, path, nodejs]
-  ai: *filesystem_guidance
-  provenance: *node_filesystem_provenance
+  variants:
+    - id: typescript-filesystem-write
+      language: typescript
+    - id: tsx-filesystem-write
+      language: tsx
 
 - id: python-filesystem-read
   version: 2
@@ -379,27 +305,20 @@
   cwe: [CWE-22]
   match:
     any:
-      - pattern: open($PATH)
+      - patterns:
+          - 'open($PATH)'
+          - 'open($PATH, "r")'
+          - 'open($PATH, "rb")'
+          - 'open($PATH, ''r'')'
+          - 'open($PATH, ''rb'')'
+          - 'codecs.open($PATH, $$$ARGUMENTS)'
+          - 'pathlib.Path($PATH).read_text()'
+          - 'pathlib.Path($PATH).read_text($$$ARGUMENTS)'
+          - 'pathlib.Path($PATH).read_bytes()'
         captures: { path: PATH }
-      - pattern: open($PATH, "r")
-        captures: { path: PATH }
-      - pattern: open($PATH, "rb")
-        captures: { path: PATH }
-      - pattern: open($PATH, 'r')
-        captures: { path: PATH }
-      - pattern: open($PATH, 'rb')
-        captures: { path: PATH }
-      - pattern: codecs.open($PATH, $$$ARGUMENTS)
-        captures: { path: PATH }
-      - pattern: pathlib.Path($PATH).read_text()
-        captures: { path: PATH }
-      - pattern: pathlib.Path($PATH).read_text($$$ARGUMENTS)
-        captures: { path: PATH }
-      - pattern: pathlib.Path($PATH).read_bytes()
-        captures: { path: PATH }
-      - pattern: shutil.copy($PATH, $DESTINATION)
-        captures: { path: PATH, destination: DESTINATION }
-      - pattern: shutil.copy2($PATH, $DESTINATION)
+      - patterns:
+          - 'shutil.copy($PATH, $DESTINATION)'
+          - 'shutil.copy2($PATH, $DESTINATION)'
         captures: { path: PATH, destination: DESTINATION }
   symbols:
     - canonical: shutil.copy
@@ -423,33 +342,26 @@
   cwe: [CWE-22]
   match:
     any:
-      - pattern: open($PATH, "w")
+      - patterns:
+          - 'open($PATH, "w")'
+          - 'open($PATH, "wb")'
+          - 'open($PATH, "a")'
+          - 'open($PATH, ''w'')'
+          - 'open($PATH, ''wb'')'
+          - 'open($PATH, ''a'')'
+          - 'os.remove($PATH)'
+          - 'os.unlink($PATH)'
         captures: { path: PATH }
-      - pattern: open($PATH, "wb")
-        captures: { path: PATH }
-      - pattern: open($PATH, "a")
-        captures: { path: PATH }
-      - pattern: open($PATH, 'w')
-        captures: { path: PATH }
-      - pattern: open($PATH, 'wb')
-        captures: { path: PATH }
-      - pattern: open($PATH, 'a')
-        captures: { path: PATH }
-      - pattern: os.remove($PATH)
-        captures: { path: PATH }
-      - pattern: os.unlink($PATH)
-        captures: { path: PATH }
-      - pattern: shutil.copy($SOURCE, $PATH)
-        captures: { source: SOURCE, path: PATH }
-      - pattern: shutil.copy2($SOURCE, $PATH)
+      - patterns:
+          - 'shutil.copy($SOURCE, $PATH)'
+          - 'shutil.copy2($SOURCE, $PATH)'
         captures: { source: SOURCE, path: PATH }
       - pattern: shutil.move($SOURCE, $PATH)
         captures: { source: SOURCE, filesystem_source: SOURCE, path: PATH }
-      - pattern: pathlib.Path($PATH).write_text($CONTENT)
-        captures: { path: PATH }
-      - pattern: pathlib.Path($PATH).write_bytes($CONTENT)
-        captures: { path: PATH }
-      - pattern: pathlib.Path($PATH).unlink()
+      - patterns:
+          - 'pathlib.Path($PATH).write_text($CONTENT)'
+          - 'pathlib.Path($PATH).write_bytes($CONTENT)'
+          - 'pathlib.Path($PATH).unlink()'
         captures: { path: PATH }
   symbols:
     - canonical: os.remove
@@ -555,13 +467,11 @@
   cwe: [CWE-22]
   match:
     any:
-      - pattern: std::fs::read($PATH)
-        captures: { path: PATH }
-      - pattern: std::fs::read_to_string($PATH)
-        captures: { path: PATH }
-      - pattern: File::open($PATH)
-        captures: { path: PATH }
-      - pattern: std::fs::File::open($PATH)
+      - patterns:
+          - 'std::fs::read($PATH)'
+          - 'std::fs::read_to_string($PATH)'
+          - 'File::open($PATH)'
+          - 'std::fs::File::open($PATH)'
         captures: { path: PATH }
       - pattern: std::fs::copy($PATH, $DESTINATION)
         captures: { path: PATH, destination: DESTINATION }
@@ -584,13 +494,11 @@
     any:
       - pattern: std::fs::write($PATH, $CONTENT)
         captures: { path: PATH, content: CONTENT }
-      - pattern: std::fs::remove_file($PATH)
-        captures: { path: PATH }
-      - pattern: std::fs::remove_dir_all($PATH)
-        captures: { path: PATH }
-      - pattern: File::create($PATH)
-        captures: { path: PATH }
-      - pattern: std::fs::File::create($PATH)
+      - patterns:
+          - 'std::fs::remove_file($PATH)'
+          - 'std::fs::remove_dir_all($PATH)'
+          - 'File::create($PATH)'
+          - 'std::fs::File::create($PATH)'
         captures: { path: PATH }
       - pattern: std::fs::copy($SOURCE, $PATH)
         captures: { source: SOURCE, path: PATH }
@@ -609,21 +517,14 @@
   kind: sink
   capability: filesystem_read
   cwe: [CWE-22]
-  match: &native_filesystem_read
+  match:
     any:
-      - pattern: fopen($PATH, "r")
+      - patterns:
+          - 'fopen($PATH, "r")'
+          - 'fopen($PATH, "rb")'
+          - 'open($PATH, O_RDONLY)'
         context: |
-          void pattern_context() { fopen($PATH, "r"); }
-        selector: call_expression
-        captures: { path: PATH }
-      - pattern: fopen($PATH, "rb")
-        context: |
-          void pattern_context() { fopen($PATH, "rb"); }
-        selector: call_expression
-        captures: { path: PATH }
-      - pattern: open($PATH, O_RDONLY)
-        context: |
-          void pattern_context() { open($PATH, O_RDONLY); }
+          void pattern_context() { {pattern}; }
         selector: call_expression
         captures: { path: PATH }
   tags: [filesystem, path, native]
@@ -641,6 +542,11 @@
     references:
       - https://cwe.mitre.org/data/definitions/22.html
       - https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html
+  variants:
+    - id: cpp-filesystem-read
+      language: cpp
+      title: C++ filesystem read
+      tags: [filesystem, path, native, cpp]
 
 - id: c-filesystem-write
   version: 2
@@ -649,41 +555,18 @@
   kind: sink
   capability: filesystem_write
   cwe: [CWE-22]
-  match: &native_filesystem_write
+  match:
     any:
-      - pattern: fopen($PATH, "w")
+      - patterns:
+          - 'fopen($PATH, "w")'
+          - 'fopen($PATH, "wb")'
+          - 'fopen($PATH, "a")'
+          - 'open($PATH, O_WRONLY)'
+          - 'open($PATH, O_RDWR)'
+          - 'remove($PATH)'
+          - 'unlink($PATH)'
         context: |
-          void pattern_context() { fopen($PATH, "w"); }
-        selector: call_expression
-        captures: { path: PATH }
-      - pattern: fopen($PATH, "wb")
-        context: |
-          void pattern_context() { fopen($PATH, "wb"); }
-        selector: call_expression
-        captures: { path: PATH }
-      - pattern: fopen($PATH, "a")
-        context: |
-          void pattern_context() { fopen($PATH, "a"); }
-        selector: call_expression
-        captures: { path: PATH }
-      - pattern: open($PATH, O_WRONLY)
-        context: |
-          void pattern_context() { open($PATH, O_WRONLY); }
-        selector: call_expression
-        captures: { path: PATH }
-      - pattern: open($PATH, O_RDWR)
-        context: |
-          void pattern_context() { open($PATH, O_RDWR); }
-        selector: call_expression
-        captures: { path: PATH }
-      - pattern: remove($PATH)
-        context: |
-          void pattern_context() { remove($PATH); }
-        selector: call_expression
-        captures: { path: PATH }
-      - pattern: unlink($PATH)
-        context: |
-          void pattern_context() { unlink($PATH); }
+          void pattern_context() { {pattern}; }
         selector: call_expression
         captures: { path: PATH }
       - pattern: rename($SOURCE, $PATH)
@@ -694,27 +577,8 @@
   tags: [filesystem, path, native]
   ai: *native_filesystem_guidance
   provenance: *native_filesystem_provenance
-
-- id: cpp-filesystem-read
-  version: 1
-  title: C++ filesystem read
-  language: cpp
-  kind: sink
-  capability: filesystem_read
-  cwe: [CWE-22]
-  match: *native_filesystem_read
-  tags: [filesystem, path, native, cpp]
-  ai: *native_filesystem_guidance
-  provenance: *native_filesystem_provenance
-
-- id: cpp-filesystem-write
-  version: 2
-  title: C++ filesystem write or removal
-  language: cpp
-  kind: sink
-  capability: filesystem_write
-  cwe: [CWE-22]
-  match: *native_filesystem_write
-  tags: [filesystem, path, native, cpp]
-  ai: *native_filesystem_guidance
-  provenance: *native_filesystem_provenance
+  variants:
+    - id: cpp-filesystem-write
+      language: cpp
+      title: C++ filesystem write or removal
+      tags: [filesystem, path, native, cpp]

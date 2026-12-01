@@ -8,9 +8,9 @@
   cwe: [CWE-90]
   match:
     any:
-      - pattern: Encoder.LdapFilterEncode($VALUE)
-        captures: { value: VALUE }
-      - pattern: Microsoft.Security.Application.Encoder.LdapFilterEncode($VALUE)
+      - patterns:
+          - 'Encoder.LdapFilterEncode($VALUE)'
+          - 'Microsoft.Security.Application.Encoder.LdapFilterEncode($VALUE)'
         captures: { value: VALUE }
   symbols:
     - canonical: Microsoft.Security.Application.Encoder.LdapFilterEncode
@@ -37,9 +37,9 @@
   cwe: [CWE-90]
   match:
     any:
-      - pattern: Encoder.LdapDistinguishedNameEncode($VALUE)
-        captures: { value: VALUE }
-      - pattern: Microsoft.Security.Application.Encoder.LdapDistinguishedNameEncode($VALUE)
+      - patterns:
+          - 'Encoder.LdapDistinguishedNameEncode($VALUE)'
+          - 'Microsoft.Security.Application.Encoder.LdapDistinguishedNameEncode($VALUE)'
         captures: { value: VALUE }
   symbols:
     - canonical: Microsoft.Security.Application.Encoder.LdapDistinguishedNameEncode

@@ -27,10 +27,7 @@ internal static partial class ReviewBundles
         private readonly Lazy<ReviewNameIndex> javaScriptNames;
         private readonly Lazy<List<AuthMarker>> authorizations;
         private static readonly Lazy<JsonNode> Questions = new(() =>
-        {
-            using var file = typeof(ReviewBundles).Assembly.GetManifestResourceStream("review-questions.json")!;
-            return JsonNode.Parse(file)!;
-        });
+            JsonNode.Parse(CatalogPack.Bundled.Read("questions.json").GetRawText())!);
 
         internal JobRenderer(ReviewJobInputs input, int context)
         {

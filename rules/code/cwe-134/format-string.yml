@@ -6,7 +6,7 @@
   capability: format_string_output
   confidence: high
   cwe: [CWE-134]
-  match: &c_format_match
+  match:
     any:
       - pattern: printf($FORMAT)
         context: |
@@ -39,7 +39,7 @@
         selector: call_expression
         captures: { priority: PRIORITY, format: FORMAT, arguments: ARGUMENTS }
   tags: [native, format-string, output]
-  ai: &format_guidance
+  ai:
     investigate:
       - whether external data can control the format argument rather than only later value arguments
       - the effective printf-family API after macros and wrappers
@@ -50,21 +50,13 @@
     exclude:
       - do not report printf("%s", value) merely because value is externally controlled
       - do not infer exploitability from the API observation without a source-to-format relationship
-  provenance: &format_provenance
+  provenance:
     note: Native printf-family format parameters are represented separately from ordinary logging so review can distinguish CWE-134 interpretation from CWE-117 record forging.
     references:
       - https://cwe.mitre.org/data/definitions/134.html
       - https://en.cppreference.com/w/c/io/fprintf
-
-- id: cpp-format-string-output
-  version: 1
-  title: C++ printf-family format interpretation
-  language: cpp
-  kind: sink
-  capability: format_string_output
-  confidence: high
-  cwe: [CWE-134]
-  match: *c_format_match
-  tags: [native, format-string, output, cpp]
-  ai: *format_guidance
-  provenance: *format_provenance
+  variants:
+    - id: cpp-format-string-output
+      language: cpp
+      title: C++ printf-family format interpretation
+      tags: [native, format-string, output, cpp]

@@ -53,41 +53,24 @@
   kind: source
   capability: file_upload
   cwe: [CWE-434]
-  match: &javascript_upload_match
+  match:
     any:
       - pattern: req.file
       - pattern: req.files
   tags: [http, upload, file, request, express, multer]
   ai: *upload_guidance
-  provenance: &javascript_upload_provenance
+  provenance:
     note: Express/Multer uploaded-file access mapped to CWE-434 review.
     references:
       - https://cwe.mitre.org/data/definitions/434.html
       - https://github.com/expressjs/multer#file-information
-
-- id: typescript-file-upload-source
-  version: 1
-  title: TypeScript Express uploaded-file access
-  language: typescript
-  kind: source
-  capability: file_upload
-  cwe: [CWE-434]
-  match: *javascript_upload_match
-  tags: [http, upload, file, request, express, multer]
-  ai: *upload_guidance
-  provenance: *javascript_upload_provenance
-
-- id: tsx-file-upload-source
-  version: 1
-  title: TSX Express uploaded-file access
-  language: tsx
-  kind: source
-  capability: file_upload
-  cwe: [CWE-434]
-  match: *javascript_upload_match
-  tags: [http, upload, file, request, express, multer]
-  ai: *upload_guidance
-  provenance: *javascript_upload_provenance
+  variants:
+    - id: typescript-file-upload-source
+      language: typescript
+      title: TypeScript Express uploaded-file access
+    - id: tsx-file-upload-source
+      language: tsx
+      title: TSX Express uploaded-file access
 
 - id: python-file-upload-source
   version: 1

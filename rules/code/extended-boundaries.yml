@@ -8,17 +8,14 @@
   cwe: [CWE-94]
   match: &jvm_dynamic_expression
     any:
-      - pattern: $BOUNDARY.evaluate($CODE)
+      - calls:
+          receiver: $BOUNDARY
+          methods: [evaluate, parse, parseClass, parseExpression]
+          arguments: ['($CODE)']
         captures: { boundary: BOUNDARY, code: CODE }
-      - pattern: $BOUNDARY.parse($CODE)
-        captures: { boundary: BOUNDARY, code: CODE }
-      - pattern: $BOUNDARY.parseClass($CODE)
-        captures: { boundary: BOUNDARY, code: CODE }
-      - pattern: $BOUNDARY.parseExpression($CODE)
-        captures: { boundary: BOUNDARY, code: CODE }
-      - pattern: $BOUNDARY.createValueExpression($CONTEXT, $CODE, $TYPE)
-        captures: { boundary: BOUNDARY, context: CONTEXT, code: CODE, type: TYPE }
-      - pattern: $BOUNDARY.createMethodExpression($CONTEXT, $CODE, $TYPE, $PARAMETERS)
+      - patterns:
+          - '$BOUNDARY.createValueExpression($CONTEXT, $CODE, $TYPE)'
+          - '$BOUNDARY.createMethodExpression($CONTEXT, $CODE, $TYPE, $PARAMETERS)'
         captures: { boundary: BOUNDARY, context: CONTEXT, code: CODE, type: TYPE }
   tags: [extended-rules, jvm, expression, script, dynamic-code]
   ai: &dynamic_expression_guidance
@@ -137,20 +134,12 @@
   cwe: [CWE-90]
   match:
     any:
-      - pattern: ldap_search($CONNECTION, $BASE, $FILTER)
-        context: <?php ldap_search($CONNECTION, $BASE, $FILTER);
-        selector: function_call_expression
-        captures: { connection: CONNECTION, base: BASE, filter: FILTER }
-      - pattern: ldap_search($CONNECTION, $BASE, $FILTER, $$$ARGUMENTS)
-        context: <?php ldap_search($CONNECTION, $BASE, $FILTER, $$$ARGUMENTS);
-        selector: function_call_expression
-        captures: { connection: CONNECTION, base: BASE, filter: FILTER }
-      - pattern: ldap_list($CONNECTION, $BASE, $FILTER, $$$ARGUMENTS)
-        context: <?php ldap_list($CONNECTION, $BASE, $FILTER, $$$ARGUMENTS);
-        selector: function_call_expression
-        captures: { connection: CONNECTION, base: BASE, filter: FILTER }
-      - pattern: ldap_read($CONNECTION, $BASE, $FILTER, $$$ARGUMENTS)
-        context: <?php ldap_read($CONNECTION, $BASE, $FILTER, $$$ARGUMENTS);
+      - patterns:
+          - 'ldap_search($CONNECTION, $BASE, $FILTER)'
+          - 'ldap_search($CONNECTION, $BASE, $FILTER, $$$ARGUMENTS)'
+          - 'ldap_list($CONNECTION, $BASE, $FILTER, $$$ARGUMENTS)'
+          - 'ldap_read($CONNECTION, $BASE, $FILTER, $$$ARGUMENTS)'
+        context: '<?php {pattern};'
         selector: function_call_expression
         captures: { connection: CONNECTION, base: BASE, filter: FILTER }
   tags: [extended-rules, php, ldap, query, injection]
@@ -169,43 +158,27 @@
   capability: ldap_query
   confidence: medium
   cwe: [CWE-90]
-  match: &native_ldap_query
+  match:
     any:
-      - pattern: ldap_search_s($CONNECTION, $BASE, $SCOPE, $FILTER, $$$ARGUMENTS)
+      - patterns:
+          - 'ldap_search_s($CONNECTION, $BASE, $SCOPE, $FILTER, $$$ARGUMENTS)'
+          - 'ldap_search_ext_s($CONNECTION, $BASE, $SCOPE, $FILTER, $$$ARGUMENTS)'
+          - 'ldap_search_ext($CONNECTION, $BASE, $SCOPE, $FILTER, $$$ARGUMENTS)'
         context: |
-          void pattern_context() { ldap_search_s($CONNECTION, $BASE, $SCOPE, $FILTER, $$$ARGUMENTS); }
-        selector: call_expression
-        captures: { connection: CONNECTION, base: BASE, scope: SCOPE, filter: FILTER }
-      - pattern: ldap_search_ext_s($CONNECTION, $BASE, $SCOPE, $FILTER, $$$ARGUMENTS)
-        context: |
-          void pattern_context() { ldap_search_ext_s($CONNECTION, $BASE, $SCOPE, $FILTER, $$$ARGUMENTS); }
-        selector: call_expression
-        captures: { connection: CONNECTION, base: BASE, scope: SCOPE, filter: FILTER }
-      - pattern: ldap_search_ext($CONNECTION, $BASE, $SCOPE, $FILTER, $$$ARGUMENTS)
-        context: |
-          void pattern_context() { ldap_search_ext($CONNECTION, $BASE, $SCOPE, $FILTER, $$$ARGUMENTS); }
+          void pattern_context() { {pattern}; }
         selector: call_expression
         captures: { connection: CONNECTION, base: BASE, scope: SCOPE, filter: FILTER }
   tags: [extended-rules, native, ldap, query, injection]
   ai: *ldap_query_guidance
-  provenance: &native_ldap_provenance
+  provenance:
     note: Native LDAP search APIs preserve the filter operand; header/link identity remains a review fact.
     references:
       - https://cwe.mitre.org/data/definitions/90.html
       - https://www.openldap.org/software/man.cgi?query=ldap_search_ext_s
-
-- id: cpp-extended-ldap-query
-  version: 1
-  title: Native LDAP search filter
-  language: cpp
-  kind: sink
-  capability: ldap_query
-  confidence: medium
-  cwe: [CWE-90]
-  match: *native_ldap_query
-  tags: [extended-rules, native, cpp, ldap, query, injection]
-  ai: *ldap_query_guidance
-  provenance: *native_ldap_provenance
+  variants:
+    - id: cpp-extended-ldap-query
+      language: cpp
+      tags: [extended-rules, native, cpp, ldap, query, injection]
 
 - id: rust-extended-ldap-query
   version: 1
@@ -217,9 +190,10 @@
   cwe: [CWE-90]
   match:
     any:
-      - pattern: $BOUNDARY.search($BASE, $SCOPE, $FILTER, $ATTRIBUTES)
-        captures: { boundary: BOUNDARY, base: BASE, scope: SCOPE, filter: FILTER, attributes: ATTRIBUTES }
-      - pattern: $BOUNDARY.streaming_search($BASE, $SCOPE, $FILTER, $ATTRIBUTES)
+      - calls:
+          receiver: $BOUNDARY
+          methods: [search, streaming_search]
+          arguments: ['($BASE, $SCOPE, $FILTER, $ATTRIBUTES)']
         captures: { boundary: BOUNDARY, base: BASE, scope: SCOPE, filter: FILTER, attributes: ATTRIBUTES }
   tags: [extended-rules, rust, ldap3, query, injection]
   ai: *ldap_query_guidance
@@ -263,13 +237,13 @@
   cwe: [CWE-94]
   match:
     any:
-      - pattern: $BOUNDARY.eval($CODE)
+      - patterns:
+          - '$BOUNDARY.eval($CODE)'
+          - '$BOUNDARY.run($CODE)'
         captures: { boundary: BOUNDARY, code: CODE }
-      - pattern: $BOUNDARY.run($CODE)
-        captures: { boundary: BOUNDARY, code: CODE }
-      - pattern: $BOUNDARY.eval_with_scope($SCOPE, $CODE)
-        captures: { boundary: BOUNDARY, scope: SCOPE, code: CODE }
-      - pattern: $BOUNDARY.run_with_scope($SCOPE, $CODE)
+      - patterns:
+          - '$BOUNDARY.eval_with_scope($SCOPE, $CODE)'
+          - '$BOUNDARY.run_with_scope($SCOPE, $CODE)'
         captures: { boundary: BOUNDARY, scope: SCOPE, code: CODE }
   tags: [extended-rules, rust, rhai, script, dynamic-code]
   ai: *dynamic_expression_guidance
@@ -289,20 +263,12 @@
   cwe: [CWE-643]
   match:
     any:
-      - pattern: $BOUNDARY->query($EXPRESSION)
-        context: <?php $BOUNDARY->query($EXPRESSION);
-        selector: member_call_expression
-        captures: { boundary: BOUNDARY, expression: EXPRESSION }
-      - pattern: $BOUNDARY->query($EXPRESSION, $$$ARGUMENTS)
-        context: <?php $BOUNDARY->query($EXPRESSION, $$$ARGUMENTS);
-        selector: member_call_expression
-        captures: { boundary: BOUNDARY, expression: EXPRESSION }
-      - pattern: $BOUNDARY->evaluate($EXPRESSION)
-        context: <?php $BOUNDARY->evaluate($EXPRESSION);
-        selector: member_call_expression
-        captures: { boundary: BOUNDARY, expression: EXPRESSION }
-      - pattern: $BOUNDARY->evaluate($EXPRESSION, $$$ARGUMENTS)
-        context: <?php $BOUNDARY->evaluate($EXPRESSION, $$$ARGUMENTS);
+      - patterns:
+          - '$BOUNDARY->query($EXPRESSION)'
+          - '$BOUNDARY->query($EXPRESSION, $$$ARGUMENTS)'
+          - '$BOUNDARY->evaluate($EXPRESSION)'
+          - '$BOUNDARY->evaluate($EXPRESSION, $$$ARGUMENTS)'
+        context: '<?php {pattern};'
         selector: member_call_expression
         captures: { boundary: BOUNDARY, expression: EXPRESSION }
   tags: [extended-rules, php, xpath, query, injection, typed-receiver]
@@ -332,25 +298,21 @@
   cwe: [CWE-643]
   match:
     any:
-      - pattern: etree.XPath($EXPRESSION)
+      - patterns:
+          - 'etree.XPath($EXPRESSION)'
+          - 'etree.ETXPath($EXPRESSION)'
+          - 'lxml.etree.XPath($EXPRESSION)'
+          - 'lxml.etree.ETXPath($EXPRESSION)'
         captures: { expression: EXPRESSION }
-      - pattern: etree.ETXPath($EXPRESSION)
-        captures: { expression: EXPRESSION }
-      - pattern: lxml.etree.XPath($EXPRESSION)
-        captures: { expression: EXPRESSION }
-      - pattern: lxml.etree.ETXPath($EXPRESSION)
-        captures: { expression: EXPRESSION }
-      - pattern: etree.fromstring($PAYLOAD).xpath($EXPRESSION)
+      - patterns:
+          - 'etree.fromstring($PAYLOAD).xpath($EXPRESSION)'
+          - 'etree.parse($PAYLOAD).xpath($EXPRESSION)'
+          - 'lxml.etree.fromstring($PAYLOAD).xpath($EXPRESSION)'
+          - 'lxml.etree.parse($PAYLOAD).xpath($EXPRESSION)'
         captures: { payload: PAYLOAD, expression: EXPRESSION }
-      - pattern: etree.parse($PAYLOAD).xpath($EXPRESSION)
-        captures: { payload: PAYLOAD, expression: EXPRESSION }
-      - pattern: lxml.etree.fromstring($PAYLOAD).xpath($EXPRESSION)
-        captures: { payload: PAYLOAD, expression: EXPRESSION }
-      - pattern: lxml.etree.parse($PAYLOAD).xpath($EXPRESSION)
-        captures: { payload: PAYLOAD, expression: EXPRESSION }
-      - pattern: $BOUNDARY.xpath($EXPRESSION)
-        captures: { boundary: BOUNDARY, expression: EXPRESSION }
-      - pattern: $BOUNDARY.xpath($EXPRESSION, $$$ARGUMENTS)
+      - patterns:
+          - '$BOUNDARY.xpath($EXPRESSION)'
+          - '$BOUNDARY.xpath($EXPRESSION, $$$ARGUMENTS)'
         captures: { boundary: BOUNDARY, expression: EXPRESSION }
   symbols:
     - canonical: lxml.etree.XPath

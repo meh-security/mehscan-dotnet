@@ -8,35 +8,22 @@
   cwe: [CWE-20]
   match:
     any:
-      - pattern: Request.Query[$NAME]
-        captures: { name: NAME }
-      - pattern: Request.Form[$NAME]
-        captures: { name: NAME }
-      - pattern: Request.RouteValues[$NAME]
-        captures: { name: NAME }
-      - pattern: Request.Headers[$NAME]
-        captures: { name: NAME }
-      - pattern: Request.Cookies[$NAME]
-        captures: { name: NAME }
-      - pattern: HttpContext.Request.Query[$NAME]
-        captures: { name: NAME }
-      - pattern: HttpContext.Request.Form[$NAME]
-        captures: { name: NAME }
-      - pattern: HttpContext.Request.RouteValues[$NAME]
-        captures: { name: NAME }
-      - pattern: HttpContext.Request.Headers[$NAME]
-        captures: { name: NAME }
-      - pattern: HttpContext.Request.Cookies[$NAME]
-        captures: { name: NAME }
-      - pattern: Request.QueryString[$NAME]
-        captures: { name: NAME }
-      - pattern: Request.Params[$NAME]
-        captures: { name: NAME }
-      - pattern: HttpContext.Current.Request.QueryString[$NAME]
-        captures: { name: NAME }
-      - pattern: HttpContext.Current.Request.Form[$NAME]
-        captures: { name: NAME }
-      - pattern: HttpContext.Current.Request.Params[$NAME]
+      - patterns:
+          - 'Request.Query[$NAME]'
+          - 'Request.Form[$NAME]'
+          - 'Request.RouteValues[$NAME]'
+          - 'Request.Headers[$NAME]'
+          - 'Request.Cookies[$NAME]'
+          - 'HttpContext.Request.Query[$NAME]'
+          - 'HttpContext.Request.Form[$NAME]'
+          - 'HttpContext.Request.RouteValues[$NAME]'
+          - 'HttpContext.Request.Headers[$NAME]'
+          - 'HttpContext.Request.Cookies[$NAME]'
+          - 'Request.QueryString[$NAME]'
+          - 'Request.Params[$NAME]'
+          - 'HttpContext.Current.Request.QueryString[$NAME]'
+          - 'HttpContext.Current.Request.Form[$NAME]'
+          - 'HttpContext.Current.Request.Params[$NAME]'
         captures: { name: NAME }
   tags: [http, request, attacker-controlled, aspnet-core]
   ai: &request_guidance
@@ -84,65 +71,36 @@
   capability: http_request_data
   confidence: medium
   cwe: [CWE-20]
-  match: &express_request_match
+  match:
     any:
-      - pattern: req.body.$NAME
-        captures: { name: NAME }
-      - pattern: req.body[$NAME]
-        captures: { name: NAME }
-      - pattern: req.query.$NAME
-        captures: { name: NAME }
-      - pattern: req.query[$NAME]
-        captures: { name: NAME }
-      - pattern: req.params.$NAME
-        captures: { name: NAME }
-      - pattern: req.params[$NAME]
-        captures: { name: NAME }
-      - pattern: req.headers.$NAME
-        captures: { name: NAME }
-      - pattern: req.headers[$NAME]
-        captures: { name: NAME }
-      - pattern: req.header($NAME)
-        captures: { name: NAME }
-      - pattern: req.get($NAME)
-        captures: { name: NAME }
-      - pattern: req.cookies.$NAME
-        captures: { name: NAME }
-      - pattern: req.cookies[$NAME]
+      - patterns:
+          - 'req.body.$NAME'
+          - 'req.body[$NAME]'
+          - 'req.query.$NAME'
+          - 'req.query[$NAME]'
+          - 'req.params.$NAME'
+          - 'req.params[$NAME]'
+          - 'req.headers.$NAME'
+          - 'req.headers[$NAME]'
+          - 'req.header($NAME)'
+          - 'req.get($NAME)'
+          - 'req.cookies.$NAME'
+          - 'req.cookies[$NAME]'
         captures: { name: NAME }
   tags: [http, request, attacker-controlled, express]
   ai: *request_guidance
-  provenance: &express_request_provenance
+  provenance:
     note: Express request properties and accessors mapped to attacker-controlled input review.
     references:
       - https://cwe.mitre.org/data/definitions/20.html
       - https://expressjs.com/en/4x/api.html#req
-
-- id: typescript-http-request-data
-  version: 1
-  title: TypeScript Express request-controlled data access
-  language: typescript
-  kind: source
-  capability: http_request_data
-  confidence: medium
-  cwe: [CWE-20]
-  match: *express_request_match
-  tags: [http, request, attacker-controlled, express]
-  ai: *request_guidance
-  provenance: *express_request_provenance
-
-- id: tsx-http-request-data
-  version: 1
-  title: TSX Express request-controlled data access
-  language: tsx
-  kind: source
-  capability: http_request_data
-  confidence: medium
-  cwe: [CWE-20]
-  match: *express_request_match
-  tags: [http, request, attacker-controlled, express]
-  ai: *request_guidance
-  provenance: *express_request_provenance
+  variants:
+    - id: typescript-http-request-data
+      language: typescript
+      title: TypeScript Express request-controlled data access
+    - id: tsx-http-request-data
+      language: tsx
+      title: TSX Express request-controlled data access
 
 - id: javascript-angular-route-data
   version: 1
@@ -152,49 +110,26 @@
   capability: http_request_data
   confidence: medium
   cwe: [CWE-20]
-  match: &angular_route_data_match
+  match:
     any:
-      - pattern: $ROUTE.snapshot.queryParams.$NAME
-        captures: { name: NAME }
-      - pattern: $ROUTE.snapshot.queryParams[$NAME]
-        captures: { name: NAME }
-      - pattern: $ROUTE.snapshot.params.$NAME
-        captures: { name: NAME }
-      - pattern: $ROUTE.snapshot.params[$NAME]
+      - patterns:
+          - '$ROUTE.snapshot.queryParams.$NAME'
+          - '$ROUTE.snapshot.queryParams[$NAME]'
+          - '$ROUTE.snapshot.params.$NAME'
+          - '$ROUTE.snapshot.params[$NAME]'
         captures: { name: NAME }
   tags: [browser, angular, route, attacker-controlled]
   ai: *request_guidance
-  provenance: &angular_route_data_provenance
+  provenance:
     note: Angular snapshot route and query parameters are mapped to browser-controlled input review.
     references:
       - https://cwe.mitre.org/data/definitions/20.html
       - https://angular.dev/api/router/ActivatedRouteSnapshot
-
-- id: typescript-angular-route-data
-  version: 1
-  title: Angular route-controlled data access
-  language: typescript
-  kind: source
-  capability: http_request_data
-  confidence: medium
-  cwe: [CWE-20]
-  match: *angular_route_data_match
-  tags: [browser, angular, route, attacker-controlled]
-  ai: *request_guidance
-  provenance: *angular_route_data_provenance
-
-- id: tsx-angular-route-data
-  version: 1
-  title: Angular route-controlled data access
-  language: tsx
-  kind: source
-  capability: http_request_data
-  confidence: medium
-  cwe: [CWE-20]
-  match: *angular_route_data_match
-  tags: [browser, angular, route, attacker-controlled]
-  ai: *request_guidance
-  provenance: *angular_route_data_provenance
+  variants:
+    - id: typescript-angular-route-data
+      language: typescript
+    - id: tsx-angular-route-data
+      language: tsx
 
 - id: python-http-request-data
   version: 1
@@ -206,75 +141,52 @@
   cwe: [CWE-20]
   match:
     any:
-      - pattern: request.args[$NAME]
-        captures: { name: NAME }
-      - pattern: request.args.get($NAME)
-        captures: { name: NAME }
-      - pattern: request.args.get($NAME, $DEFAULT)
-        captures: { name: NAME }
-      - pattern: request.form[$NAME]
-        captures: { name: NAME }
-      - pattern: request.form.get($NAME)
-        captures: { name: NAME }
-      - pattern: request.form.get($NAME, $DEFAULT)
-        captures: { name: NAME }
-      - pattern: request.json[$NAME]
+      - patterns:
+          - 'request.args[$NAME]'
+          - 'request.args.get($NAME)'
+          - 'request.args.get($NAME, $DEFAULT)'
+          - 'request.form[$NAME]'
+          - 'request.form.get($NAME)'
+          - 'request.form.get($NAME, $DEFAULT)'
+          - 'request.json[$NAME]'
         captures: { name: NAME }
       - pattern: request.get_json()
-      - pattern: request.GET[$NAME]
-        captures: { name: NAME }
-      - pattern: request.GET.get($NAME)
-        captures: { name: NAME }
-      - pattern: request.GET.get($NAME, $DEFAULT)
-        captures: { name: NAME }
-      - pattern: request.POST[$NAME]
-        captures: { name: NAME }
-      - pattern: request.POST.get($NAME)
-        captures: { name: NAME }
-      - pattern: request.POST.get($NAME, $DEFAULT)
+      - patterns:
+          - 'request.GET[$NAME]'
+          - 'request.GET.get($NAME)'
+          - 'request.GET.get($NAME, $DEFAULT)'
+          - 'request.POST[$NAME]'
+          - 'request.POST.get($NAME)'
+          - 'request.POST.get($NAME, $DEFAULT)'
         captures: { name: NAME }
       - pattern: request.data
-      - pattern: request.data[$NAME]
-        captures: { name: NAME }
-      - pattern: request.data.get($NAME)
-        captures: { name: NAME }
-      - pattern: request.data.get($NAME, $DEFAULT)
+      - patterns:
+          - 'request.data[$NAME]'
+          - 'request.data.get($NAME)'
+          - 'request.data.get($NAME, $DEFAULT)'
         captures: { name: NAME }
       - pattern: request.query_params
-      - pattern: request.query_params[$NAME]
-        captures: { name: NAME }
-      - pattern: request.query_params.get($NAME)
-        captures: { name: NAME }
-      - pattern: request.query_params.get($NAME, $DEFAULT)
-        captures: { name: NAME }
-      - pattern: request.FILES[$NAME]
-        captures: { name: NAME }
-      - pattern: request.FILES.get($NAME)
-        captures: { name: NAME }
-      - pattern: request.META[$NAME]
-        captures: { name: NAME }
-      - pattern: request.META.get($NAME)
+      - patterns:
+          - 'request.query_params[$NAME]'
+          - 'request.query_params.get($NAME)'
+          - 'request.query_params.get($NAME, $DEFAULT)'
+          - 'request.FILES[$NAME]'
+          - 'request.FILES.get($NAME)'
+          - 'request.META[$NAME]'
+          - 'request.META.get($NAME)'
         captures: { name: NAME }
       - pattern: request.body
-      - pattern: request.view_args[$NAME]
-        captures: { name: NAME }
-      - pattern: request.headers[$NAME]
-        captures: { name: NAME }
-      - pattern: request.headers.get($NAME)
-        captures: { name: NAME }
-      - pattern: request.headers.get($NAME, $DEFAULT)
-        captures: { name: NAME }
-      - pattern: request.cookies[$NAME]
-        captures: { name: NAME }
-      - pattern: request.cookies.get($NAME)
-        captures: { name: NAME }
-      - pattern: request.cookies.get($NAME, $DEFAULT)
-        captures: { name: NAME }
-      - pattern: request.COOKIES[$NAME]
-        captures: { name: NAME }
-      - pattern: request.COOKIES.get($NAME)
-        captures: { name: NAME }
-      - pattern: request.COOKIES.get($NAME, $DEFAULT)
+      - patterns:
+          - 'request.view_args[$NAME]'
+          - 'request.headers[$NAME]'
+          - 'request.headers.get($NAME)'
+          - 'request.headers.get($NAME, $DEFAULT)'
+          - 'request.cookies[$NAME]'
+          - 'request.cookies.get($NAME)'
+          - 'request.cookies.get($NAME, $DEFAULT)'
+          - 'request.COOKIES[$NAME]'
+          - 'request.COOKIES.get($NAME)'
+          - 'request.COOKIES.get($NAME, $DEFAULT)'
         captures: { name: NAME }
   tags: [http, request, attacker-controlled, django, flask]
   ai: *request_guidance
@@ -313,9 +225,9 @@
           func patternContext() { c.PostForm($NAME) }
         selector: call_expression
         captures: { name: NAME }
-      - pattern: r.URL.Query().Get($NAME)
-        captures: { name: NAME }
-      - pattern: req.URL.Query().Get($NAME)
+      - patterns:
+          - 'r.URL.Query().Get($NAME)'
+          - 'req.URL.Query().Get($NAME)'
         captures: { name: NAME }
       - pattern: c.Query($NAME)
         context: |
@@ -341,9 +253,9 @@
           func patternContext() { c.Param($NAME) }
         selector: call_expression
         captures: { name: NAME }
-      - pattern: r.Header.Get($NAME)
-        captures: { name: NAME }
-      - pattern: req.Header.Get($NAME)
+      - patterns:
+          - 'r.Header.Get($NAME)'
+          - 'req.Header.Get($NAME)'
         captures: { name: NAME }
       - pattern: c.GetHeader($NAME)
         context: |
@@ -415,9 +327,9 @@
         captures: { name: NAME }
       - pattern: $REQUEST.query_string()
         captures: { request: REQUEST }
-      - pattern: $REQUEST.headers().get($NAME)
-        captures: { name: NAME }
-      - pattern: $REQUEST.cookie($NAME)
+      - patterns:
+          - '$REQUEST.headers().get($NAME)'
+          - '$REQUEST.cookie($NAME)'
         captures: { name: NAME }
   tags: [http, request, attacker-controlled, rust, actix-web]
   ai: *request_guidance
@@ -466,13 +378,10 @@
   cwe: [CWE-20]
   match:
     any:
-      - pattern: $REQUEST.url.to_string()
-        captures: { request: REQUEST }
-      - pattern: $REQUEST.url.to_owned()
-        captures: { request: REQUEST }
-      - pattern: $REQUEST.url.path()
-        captures: { request: REQUEST }
-      - pattern: $REQUEST.url.query()
+      - calls:
+          receiver: $REQUEST.url
+          methods: [to_string, to_owned, path, query]
+          arguments: ['()']
         captures: { request: REQUEST }
   tags: [http, request, attacker-controlled, rust, iron]
   ai: *request_guidance

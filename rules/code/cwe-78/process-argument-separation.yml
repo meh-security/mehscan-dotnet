@@ -51,15 +51,14 @@
   capability: process_argument_separation
   confidence: medium
   cwe: [CWE-78]
-  match: &node_argument_match
+  match:
     any:
-      - pattern: child_process.execFile($COMMAND, $ARGUMENTS)
+      - calls:
+          receiver: child_process
+          methods: [execFile, spawn, spawnSync]
+          arguments: ['($COMMAND, $ARGUMENTS)']
         captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: child_process.spawn($COMMAND, $ARGUMENTS)
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: child_process.spawnSync($COMMAND, $ARGUMENTS)
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-  symbols: &node_argument_symbols
+  symbols:
     - canonical: child_process.execFile
       captures: { command: 0, arguments: 1 }
     - canonical: child_process.spawn
@@ -68,39 +67,16 @@
       captures: { command: 0, arguments: 1 }
   tags: [command, process, argument-separation, nodejs]
   ai: *argument_guidance
-  provenance: &node_argument_provenance
+  provenance:
     note: Node direct-execution APIs with a separate argument array mapped to contextual protection evidence.
     references:
       - https://cwe.mitre.org/data/definitions/78.html
       - https://nodejs.org/api/child_process.html
-
-- id: typescript-process-argument-separation
-  version: 1
-  title: Node.js direct process execution with argument array
-  language: typescript
-  kind: sanitizer
-  capability: process_argument_separation
-  confidence: medium
-  cwe: [CWE-78]
-  match: *node_argument_match
-  symbols: *node_argument_symbols
-  tags: [command, process, argument-separation, nodejs]
-  ai: *argument_guidance
-  provenance: *node_argument_provenance
-
-- id: tsx-process-argument-separation
-  version: 1
-  title: Node.js direct process execution with argument array
-  language: tsx
-  kind: sanitizer
-  capability: process_argument_separation
-  confidence: medium
-  cwe: [CWE-78]
-  match: *node_argument_match
-  symbols: *node_argument_symbols
-  tags: [command, process, argument-separation, nodejs]
-  ai: *argument_guidance
-  provenance: *node_argument_provenance
+  variants:
+    - id: typescript-process-argument-separation
+      language: typescript
+    - id: tsx-process-argument-separation
+      language: tsx
 
 - id: python-process-argument-separation
   version: 1
@@ -112,15 +88,10 @@
   cwe: [CWE-78]
   match:
     any:
-      - pattern: subprocess.Popen([$COMMAND, $$$ARGUMENTS], shell=False)
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: subprocess.run([$COMMAND, $$$ARGUMENTS], shell=False)
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: subprocess.call([$COMMAND, $$$ARGUMENTS], shell=False)
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: subprocess.check_call([$COMMAND, $$$ARGUMENTS], shell=False)
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: subprocess.check_output([$COMMAND, $$$ARGUMENTS], shell=False)
+      - calls:
+          receiver: subprocess
+          methods: [Popen, run, call, check_call, check_output]
+          arguments: ['([$COMMAND, $$$ARGUMENTS], shell=False)']
         captures: { command: COMMAND, arguments: ARGUMENTS }
   tags: [command, process, argument-separation, python]
   ai: *argument_guidance
@@ -192,20 +163,17 @@
   capability: process_argument_separation
   confidence: medium
   cwe: [CWE-78]
-  match: &native_argument_match
+  match:
     any:
-      - pattern: execv($COMMAND, $ARGUMENTS)
+      - patterns:
+          - 'execv($COMMAND, $ARGUMENTS)'
+          - 'execve($COMMAND, $ARGUMENTS, $ENVIRONMENT)'
         context: |
-          void pattern_context() { execv($COMMAND, $ARGUMENTS); }
-        selector: call_expression
-        captures: { command: COMMAND, arguments: ARGUMENTS }
-      - pattern: execve($COMMAND, $ARGUMENTS, $ENVIRONMENT)
-        context: |
-          void pattern_context() { execve($COMMAND, $ARGUMENTS, $ENVIRONMENT); }
+          void pattern_context() { {pattern}; }
         selector: call_expression
         captures: { command: COMMAND, arguments: ARGUMENTS }
   tags: [command, process, argument-separation, native]
-  ai: &native_argument_guidance
+  ai:
     investigate:
       - whether the executable itself is fixed or attacker selectable
       - how each argument is constructed and interpreted by the child program
@@ -213,21 +181,13 @@
       - confirm execution bypasses a command shell and preserves argument boundaries
     exclude:
       - do not treat argument separation as validation of the selected executable or child-program options
-  provenance: &native_argument_provenance
+  provenance:
     note: POSIX exec argument vectors provide contextual shell-separation evidence but do not establish that executable selection or argument values are safe.
     references:
       - https://cwe.mitre.org/data/definitions/78.html
       - https://pubs.opengroup.org/onlinepubs/9799919799/functions/exec.html
-
-- id: cpp-process-argument-separation
-  version: 1
-  title: C++ direct process execution with argument vector
-  language: cpp
-  kind: sanitizer
-  capability: process_argument_separation
-  confidence: medium
-  cwe: [CWE-78]
-  match: *native_argument_match
-  tags: [command, process, argument-separation, native, cpp]
-  ai: *native_argument_guidance
-  provenance: *native_argument_provenance
+  variants:
+    - id: cpp-process-argument-separation
+      language: cpp
+      title: C++ direct process execution with argument vector
+      tags: [command, process, argument-separation, native, cpp]

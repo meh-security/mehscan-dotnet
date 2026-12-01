@@ -50,44 +50,25 @@
   capability: uploaded_file_content
   confidence: medium
   cwe: [CWE-434]
-  match: &javascript_uploaded_content_match
+  match:
     any:
       - pattern: req.file.buffer
       - pattern: req.files[$INDEX].buffer
         captures: { index: INDEX }
   tags: [http, upload, content, attacker-controlled, multer, javascript]
   ai: *uploaded_content_guidance
-  provenance: &javascript_uploaded_content_provenance
+  provenance:
     note: Multer memory-storage buffers mapped to attacker-controlled file-content evidence.
     references:
       - https://cwe.mitre.org/data/definitions/434.html
       - https://github.com/expressjs/multer#file-information
-
-- id: typescript-uploaded-file-content
-  version: 1
-  title: Multer uploaded file content
-  language: typescript
-  kind: source
-  capability: uploaded_file_content
-  confidence: medium
-  cwe: [CWE-434]
-  match: *javascript_uploaded_content_match
-  tags: [http, upload, content, attacker-controlled, multer, typescript]
-  ai: *uploaded_content_guidance
-  provenance: *javascript_uploaded_content_provenance
-
-- id: tsx-uploaded-file-content
-  version: 1
-  title: Multer uploaded file content
-  language: tsx
-  kind: source
-  capability: uploaded_file_content
-  confidence: medium
-  cwe: [CWE-434]
-  match: *javascript_uploaded_content_match
-  tags: [http, upload, content, attacker-controlled, multer, tsx]
-  ai: *uploaded_content_guidance
-  provenance: *javascript_uploaded_content_provenance
+  variants:
+    - id: typescript-uploaded-file-content
+      language: typescript
+      tags: [http, upload, content, attacker-controlled, multer, typescript]
+    - id: tsx-uploaded-file-content
+      language: tsx
+      tags: [http, upload, content, attacker-controlled, multer, tsx]
 
 - id: python-uploaded-file-content
   version: 1

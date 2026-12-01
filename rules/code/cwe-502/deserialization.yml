@@ -44,32 +44,39 @@
   kind: sink
   capability: deserialization
   cwe: [CWE-502]
-  match: &javascript_deserialization_match
+  match:
     any:
       - pattern: yaml.load($PAYLOAD)
         captures: { payload: PAYLOAD }
-      - pattern: 'yaml.load($PAYLOAD, { schema: $SCHEMA })'
-        captures: { payload: PAYLOAD, type: SCHEMA }
-      - pattern: 'yaml.load($PAYLOAD, { schema: $SCHEMA, $$$OPTIONS })'
+      - patterns:
+          - 'yaml.load($PAYLOAD, { schema: $SCHEMA })'
+          - 'yaml.load($PAYLOAD, { schema: $SCHEMA, $$$OPTIONS })'
         captures: { payload: PAYLOAD, type: SCHEMA }
       - pattern: jsyaml.load($PAYLOAD)
         captures: { payload: PAYLOAD }
-      - pattern: 'jsyaml.load($PAYLOAD, { schema: $SCHEMA })'
+      - patterns:
+          - 'jsyaml.load($PAYLOAD, { schema: $SCHEMA })'
+          - 'jsyaml.load($PAYLOAD, { schema: $SCHEMA, $$$OPTIONS })'
         captures: { payload: PAYLOAD, type: SCHEMA }
-      - pattern: 'jsyaml.load($PAYLOAD, { schema: $SCHEMA, $$$OPTIONS })'
-        captures: { payload: PAYLOAD, type: SCHEMA }
-  symbols: &javascript_deserialization_symbols
+  symbols:
     - canonical: yaml.load
       captures: { payload: 0 }
     - canonical: js-yaml.load
       captures: { payload: 0 }
   tags: [deserialization, yaml, object-graph]
   ai: *deserialization_guidance
-  provenance: &javascript_deserialization_provenance
+  provenance:
     note: JavaScript YAML loading mapped to CWE-502 review.
     references:
       - https://cwe.mitre.org/data/definitions/502.html
       - https://github.com/nodeca/js-yaml#load-string---options-
+  variants:
+    - id: typescript-yaml-deserialization
+      language: typescript
+      title: TypeScript YAML deserialization
+    - id: tsx-yaml-deserialization
+      language: tsx
+      title: TSX YAML deserialization
 
 - id: javascript-node-serialize-deserialization
   version: 1
@@ -79,74 +86,25 @@
   capability: deserialization
   confidence: high
   cwe: [CWE-502]
-  match: &node_serialize_match
+  match:
     any:
       - pattern: serialize.unserialize($PAYLOAD)
         captures: { payload: PAYLOAD }
-  symbols: &node_serialize_symbols
+  symbols:
     - canonical: node-serialize.unserialize
       captures: { payload: 0 }
   tags: [deserialization, node-serialize, executable-functions, nodejs]
   ai: *deserialization_guidance
-  provenance: &node_serialize_provenance
+  provenance:
     note: node-serialize unserialize can reconstruct executable function payloads and is unsafe for attacker-controlled data.
     references:
       - https://cwe.mitre.org/data/definitions/502.html
       - https://github.com/luin/serialize#unserialize
-
-- id: typescript-node-serialize-deserialization
-  version: 1
-  title: Node.js executable object deserialization
-  language: typescript
-  kind: sink
-  capability: deserialization
-  confidence: high
-  cwe: [CWE-502]
-  match: *node_serialize_match
-  symbols: *node_serialize_symbols
-  tags: [deserialization, node-serialize, executable-functions, nodejs]
-  ai: *deserialization_guidance
-  provenance: *node_serialize_provenance
-
-- id: tsx-node-serialize-deserialization
-  version: 1
-  title: Node.js executable object deserialization
-  language: tsx
-  kind: sink
-  capability: deserialization
-  confidence: high
-  cwe: [CWE-502]
-  match: *node_serialize_match
-  symbols: *node_serialize_symbols
-  tags: [deserialization, node-serialize, executable-functions, nodejs]
-  ai: *deserialization_guidance
-  provenance: *node_serialize_provenance
-
-- id: typescript-yaml-deserialization
-  version: 1
-  title: TypeScript YAML deserialization
-  language: typescript
-  kind: sink
-  capability: deserialization
-  cwe: [CWE-502]
-  match: *javascript_deserialization_match
-  symbols: *javascript_deserialization_symbols
-  tags: [deserialization, yaml, object-graph]
-  ai: *deserialization_guidance
-  provenance: *javascript_deserialization_provenance
-
-- id: tsx-yaml-deserialization
-  version: 1
-  title: TSX YAML deserialization
-  language: tsx
-  kind: sink
-  capability: deserialization
-  cwe: [CWE-502]
-  match: *javascript_deserialization_match
-  symbols: *javascript_deserialization_symbols
-  tags: [deserialization, yaml, object-graph]
-  ai: *deserialization_guidance
-  provenance: *javascript_deserialization_provenance
+  variants:
+    - id: typescript-node-serialize-deserialization
+      language: typescript
+    - id: tsx-node-serialize-deserialization
+      language: tsx
 
 - id: python-pickle-deserialization
   version: 1
@@ -157,15 +115,12 @@
   cwe: [CWE-502]
   match:
     any:
-      - pattern: pickle.load($PAYLOAD)
-        captures: { payload: PAYLOAD }
-      - pattern: pickle.loads($PAYLOAD)
-        captures: { payload: PAYLOAD }
-      - pattern: dill.load($PAYLOAD)
-        captures: { payload: PAYLOAD }
-      - pattern: dill.loads($PAYLOAD)
-        captures: { payload: PAYLOAD }
-      - pattern: jsonpickle.decode($PAYLOAD)
+      - patterns:
+          - 'pickle.load($PAYLOAD)'
+          - 'pickle.loads($PAYLOAD)'
+          - 'dill.load($PAYLOAD)'
+          - 'dill.loads($PAYLOAD)'
+          - 'jsonpickle.decode($PAYLOAD)'
         captures: { payload: PAYLOAD }
   symbols:
     - canonical: pickle.load
@@ -197,11 +152,10 @@
   cwe: [CWE-502]
   match:
     any:
-      - pattern: yaml.load($PAYLOAD, yaml.Loader)
-        captures: { payload: PAYLOAD }
-      - pattern: yaml.load($PAYLOAD, Loader=yaml.Loader)
-        captures: { payload: PAYLOAD }
-      - pattern: yaml.load($PAYLOAD, Loader=yaml.UnsafeLoader)
+      - patterns:
+          - 'yaml.load($PAYLOAD, yaml.Loader)'
+          - 'yaml.load($PAYLOAD, Loader=yaml.Loader)'
+          - 'yaml.load($PAYLOAD, Loader=yaml.UnsafeLoader)'
         captures: { payload: PAYLOAD }
   tags: [deserialization, unsafe-yaml, executable-object, object-graph]
   ai: *deserialization_guidance
@@ -241,9 +195,9 @@
   cwe: [CWE-502]
   match:
     any:
-      - pattern: marshal.load($PAYLOAD)
-        captures: { payload: PAYLOAD }
-      - pattern: marshal.loads($PAYLOAD)
+      - patterns:
+          - 'marshal.load($PAYLOAD)'
+          - 'marshal.loads($PAYLOAD)'
         captures: { payload: PAYLOAD }
   symbols:
     - canonical: marshal.load
@@ -268,9 +222,9 @@
   cwe: [CWE-502]
   match:
     any:
-      - pattern: joblib.load($PAYLOAD)
-        captures: { payload: PAYLOAD }
-      - pattern: pandas.read_pickle($PAYLOAD)
+      - patterns:
+          - 'joblib.load($PAYLOAD)'
+          - 'pandas.read_pickle($PAYLOAD)'
         captures: { payload: PAYLOAD }
   symbols:
     - canonical: joblib.load
@@ -296,9 +250,9 @@
   cwe: [CWE-502]
   match:
     any:
-      - pattern: 'numpy.load($PAYLOAD, allow_pickle=True)'
-        captures: { payload: PAYLOAD }
-      - pattern: 'numpy.load($PAYLOAD, allow_pickle=True, $$$OPTIONS)'
+      - patterns:
+          - 'numpy.load($PAYLOAD, allow_pickle=True)'
+          - 'numpy.load($PAYLOAD, allow_pickle=True, $$$OPTIONS)'
         captures: { payload: PAYLOAD }
   symbols:
     - canonical: numpy.load
@@ -321,9 +275,9 @@
   cwe: [CWE-502]
   match:
     any:
-      - pattern: 'torch.load($PAYLOAD, weights_only=False)'
-        captures: { payload: PAYLOAD }
-      - pattern: 'torch.load($PAYLOAD, weights_only=False, $$$OPTIONS)'
+      - patterns:
+          - 'torch.load($PAYLOAD, weights_only=False)'
+          - 'torch.load($PAYLOAD, weights_only=False, $$$OPTIONS)'
         captures: { payload: PAYLOAD }
   symbols:
     - canonical: torch.load
@@ -369,15 +323,12 @@
   cwe: [CWE-502]
   match:
     any:
-      - pattern: serde_json::from_str($PAYLOAD)
-        captures: { payload: PAYLOAD }
-      - pattern: serde_json::from_slice($PAYLOAD)
-        captures: { payload: PAYLOAD }
-      - pattern: serde_yaml::from_str($PAYLOAD)
-        captures: { payload: PAYLOAD }
-      - pattern: toml::from_str($PAYLOAD)
-        captures: { payload: PAYLOAD }
-      - pattern: bincode::deserialize($PAYLOAD)
+      - patterns:
+          - 'serde_json::from_str($PAYLOAD)'
+          - 'serde_json::from_slice($PAYLOAD)'
+          - 'serde_yaml::from_str($PAYLOAD)'
+          - 'toml::from_str($PAYLOAD)'
+          - 'bincode::deserialize($PAYLOAD)'
         captures: { payload: PAYLOAD }
   tags: [deserialization, rust, structured-data]
   ai: *deserialization_guidance

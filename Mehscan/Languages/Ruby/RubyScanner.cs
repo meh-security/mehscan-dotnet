@@ -7,6 +7,8 @@ internal static class RubyScanner
 {
     internal static LanguageEvidence Scan(SourceFile[] files, ScanContext context)
     {
+        var selected = context.IsImpactScan ? files.Select(file => file.Relative).ToHashSet(StringComparer.Ordinal) : null;
+        if (selected != null) files = context.Discovered.Where(file => file.Language == Language.Ruby).ToArray();
         var documents = new RubySyntax?[files.Length];
         var reports = new FileEvidence<RubyEvidence>[files.Length];
         var workers = context.Workers;
@@ -35,6 +37,7 @@ internal static class RubyScanner
         var changes = context.Changes;
         Parallel.For(0, files.Length, workers, i =>
         {
+            if (selected != null && !selected.Contains(files[i].Relative)) return;
             if (documents[i] is not {} syntax) return;
             string path = files[i].Relative;
             List<RubyEvidence> evidence = [];
@@ -52,6 +55,6 @@ internal static class RubyScanner
             reports[i] = new(new(path, "ruby", "scanned", evidence.Count), evidence, paths);
             documents[i] = null;
         });
-        return new(reports, RubyOperations.RuleIds);
+        return new(selected == null ? reports : reports.Where((_, i) => selected.Contains(files[i].Relative)).ToArray(), RubyOperations.RuleIds);
     }
 }

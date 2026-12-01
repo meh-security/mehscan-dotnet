@@ -274,6 +274,8 @@ For a recognized HTTP or RPC input that reaches a supported output, file operati
 
 Run `mehscan scan . --format evidence` on a Ruby project. The scanner parses each selected Ruby file once and indexes class declarations, ancestors and method overrides before binding operations. It reads the application source directly.
 
+Impact scans index surrounding Ruby files for Rails ancestry and emit evidence for the selected files. Review bundles can cite a unique helper declared in the same class body when the reviewed operand calls it, including one nested helper call.
+
 | Operations | Evidence |
 | --- | --- |
 | Rails request access and controller actions | Fixed-key `params` access, raw HTML, inline templates, render-file and send-file paths, redirects and explicit cross-host redirect policy |

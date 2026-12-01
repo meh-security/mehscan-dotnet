@@ -287,7 +287,7 @@ internal sealed partial class PythonDocument
         return -1;
     }
 
-    private ResolvedSymbol? Resolve(int node, IReadOnlySet<string> localModules, bool allowProject = false)
+    private ResolvedSymbol? Resolve(int node, IReadOnlySet<string> localModules, bool allowProject = false, bool scalarBuiltins = false)
     {
         if (QualifiedName(node) is not { Length: > 0 } name || MemberWritten(node)) return null;
         string head = Head(name);
@@ -302,7 +302,8 @@ internal sealed partial class PythonDocument
                 !allowProject && (import.Canonical.StartsWith('.') || localModules.Contains(Head(import.Canonical)))) return null;
             return new(CanonicalName(import.Canonical + name[head.Length..]), name, import.Method, "high");
         }
-        return name is "eval" or "exec" or "compile" or "open" ? new(name, name, "unqualified", "high") : null;
+        return name is "eval" or "exec" or "compile" or "open" || scalarBuiltins && name is ("str" or "int" or "bool" or "float") ?
+            new(name, name, "unqualified", "high") : null;
     }
 
     private bool WildcardsLeave(int scope, string name, int binding) => !wildcardImports.Contains(scope) ||

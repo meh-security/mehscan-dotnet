@@ -34,6 +34,7 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
             var symbol = Resolve(function, localModules);
             AddPrimitiveBoundary(call, function, symbol, Emit);
             if (symbol == null) continue;
+            AddIdentityPolicy(call, symbol, evidence);
             if (mutations != null) AddFilesystemMutation(call, symbol.Canonical, localModules);
             if (!catalog.Contains(symbol.Canonical) || !Valid(call)) continue;
             var location = Locate(call);
@@ -52,8 +53,10 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
         }
         AddRoutes(route, evidence);
         AddDjangoHandlers(evidence);
+        AddFrameworkRuntimePolicy(project, evidence);
         AddSql(definitions, project, evidence, ingress, paths);
         AddDjangoQueries(project, definitions, evidence, ingress, paths);
+        AddNoSql(project, definitions, evidence, ingress, paths);
         linkedPaths = paths;
         evidence.Sort(static (left, right) => left.Location.Start.ByteOffset != right.Location.Start.ByteOffset
             ? left.Location.Start.ByteOffset.CompareTo(right.Location.Start.ByteOffset)

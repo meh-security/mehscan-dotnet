@@ -20,7 +20,7 @@ internal static partial class ReviewBundles
         private readonly int context;
         private readonly ILookup<(string, string), JsonObject> groups;
         private readonly Dictionary<string, SourceText> sources = [];
-        private readonly ILookup<string, JsonObject> secrets;
+        private readonly ILookup<string, Location> redactionLocations;
         private readonly Lazy<List<(string Scope, JsonObject Fact)>> frameworks;
         private readonly Lazy<RazorStoredModel> storedModel;
         private readonly Lazy<ReviewNameIndex> csharpNames;
@@ -41,11 +41,18 @@ internal static partial class ReviewBundles
             storedModel = new(() => new(input));
             csharpNames = new(() => new(input));
             javaScriptNames = new(() => new(input, javascript: true));
-            secrets = input.Evidence.Values.Where(e => V(e, "kind") == "secret").ToLookup(EvidencePath);
+            redactionLocations = input.Evidence.Values.Select(RedactionLocation).OfType<Location>().ToLookup(location => location.Path);
             groups = input.Evidence.Values.ToLookup(e => (EvidencePath(e), GroupSymbol(e)));
         }
 
         private static string V(JsonNode node, string field) => Str(node[field])!;
+        private static Location? RedactionLocation(JsonObject evidence)
+        {
+            var location = V(evidence, "kind") == "secret" ? evidence["location"] :
+                V(evidence, "rule_id") == PythonDocument.HardcodedSigningKey ? evidence["captures"]?["signing_key"]?["location"] : null;
+            return location?.Deserialize(OutputContext.Default.Location);
+        }
+
         private static string Capability(JsonNode e) => DebugLabel(V(e, "capability"));
         private static int Start(JsonNode e) => checked((int)Num(e["location"]!["start"]!["line"])!.Value);
         private static int End(JsonNode e) => checked((int)Num(e["location"]!["end"]!["line"])!.Value);
@@ -76,7 +83,7 @@ internal static partial class ReviewBundles
             cut |= clipped;
             var bytes = source.Bytes.AsSpan(range.Start.ByteOffset, range.End.ByteOffset - range.Start.ByteOffset);
             byte[]? redacted = null;
-            var redactions = secrets[anchor.Path].Select(s => s["location"]!.Deserialize(OutputContext.Default.Location)!);
+            var redactions = redactionLocations[anchor.Path];
             if (observation != null && V(observation, "rule_id").EndsWith("-nextauth-hardcoded-credentials", StringComparison.Ordinal) &&
                 observation["captures"]?["password_literal"]?["location"]?.Deserialize(OutputContext.Default.Location) is {} password)
                 redactions = redactions.Append(password);
@@ -230,7 +237,7 @@ internal static partial class ReviewBundles
                 var fact = facts[i];
                 string excerpt = V(fact, "excerpt"), path = EvidencePath(fact);
                 bool oversized = Encoding.UTF8.GetByteCount(excerpt) > 4096;
-                if (!oversized && !secrets.Contains(path)) continue;
+                if (!oversized && !redactionLocations.Contains(path)) continue;
                 var location = fact["location"]!.Deserialize(OutputContext.Default.Location)!;
                 if (!sources.TryGetValue(path, out var source)) sources.Add(path, source = new(input.Files[path]));
                 string role = V(fact, "role"), resolution = V(fact["provenance"]!, "resolution"), engine = V(fact["provenance"]!, "engine");
@@ -253,9 +260,8 @@ internal static partial class ReviewBundles
                     else { excerpt = ""; role = "source_locator_context"; resolution = "textual"; engine = "oversized transformed excerpt omitted; source locator retained 1"; }
                 }
                 bool redact = false;
-                foreach (var secret in secrets[path])
+                foreach (var covered in redactionLocations[path])
                 {
-                    var covered = secret["location"]!.Deserialize(OutputContext.Default.Location)!;
                     if (location.Start.ByteOffset < covered.End.ByteOffset && location.End.ByteOffset > covered.Start.ByteOffset) { redact = true; break; }
                 }
                 // Primary context already masks overlapping evidence while preserving its byte offsets.

@@ -125,3 +125,11 @@ The scanner identifies Django models from source-backed inheritance chains. It f
 The raw SQL pass recognizes `Model.objects.raw`, keeps fixed SQL and separately bound parameters in inventory, and traces supported request operands into dynamic SQL. A bound queryset write can contribute to the registered-handler mutation review. Django URLconf scanning now follows constant list concatenation and list unpacking. Recognized `include` calls preserve the registration even when the included handler is computed at runtime.
 
 On NetBox, Release Native AOT added 275 route registrations and 58 ORM observations. Value reached 48 reviews in 33 groups and Comprehensive reached 146 in 95 groups. Open WebUI and Flask kept their previous review counts and evidence. The median NetBox scan was 1,957.9 → 2,053.5 ms over seven fresh-process pairs after warm-up, with identical results across one and four workers. All 292 Release tests passed. Class dispatch through inherited and generated routes, framework settings, and SQLAlchemy session and model wrappers remain open.
+
+## Runtime policy and NoSQL
+
+The runtime pass records explicit Django and Flask settings and resolves PyJWT signing and verification calls through imports. Static settings flags and token policy questions feed Comprehensive deployment and identity review. A hardcoded signing key remains a Value question, with the literal redacted in reports and review excerpts. A mutated or unresolved options container cannot establish a signature control.
+
+The query pass binds PyMongo and Motor collections and boto3 DynamoDB clients and tables. Request data can reach whole filters, nested query values and DynamoDB expressions. Fixed MongoDB filters distinguish ordinary scalar values from untrusted document structure. Bound DynamoDB condition builders carry fixed attribute names and separate values. A mutated container is left for query-shape research. Supported writes can contribute to the registered-handler mutation review.
+
+All 294 Release tests passed. Release Native AOT kept Value at 5, 65 and 48 reviews in Flask, Open WebUI and NetBox respectively. Open WebUI added three Comprehensive reviews and NetBox added one. Median scan times were 101.7 ms, 933.0 ms and 2,000.3 ms respectively, with matching one-worker and four-worker reports.

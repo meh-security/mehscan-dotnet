@@ -234,7 +234,7 @@ internal static partial class ReviewBundles
         else if (kind == "observation" && (Tagged(anchor, JavaScriptDocument.SdkQueryResearchTag) || Tagged(anchor, JavaDocument.OperandResearchTag) ||
                  Tagged(anchor, CsharpDocument.SqlOperandResearchTag) || Tagged(anchor, GoDocument.SqlResearchTag) ||
                  Tagged(anchor, RustDocument.SqlResearchTag) || Tagged(anchor, NativeDocument.SqlResearchTag) ||
-                 Tagged(anchor, PythonDocument.SqlExpressionResearch)))
+                 Tagged(anchor, PythonDocument.SqlExpressionResearch) || Tagged(anchor, PythonDocument.NoSqlResearch)))
             entry["value_hint"] = new JsonObject { ["reason"] = "sdk_query_operand_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Trace the exact query operand through its caller, helper, or branch to determine whether input can alter query structure." };
         else if (kind == "observation" && Str(anchor["rule_id"]) == JavaDocument.UnresolvedUrlConnectionRule)
@@ -255,6 +255,9 @@ internal static partial class ReviewBundles
         else if (kind == "observation" && Str(anchor["rule_id"]) == PythonDocument.DjangoResource)
             entry["value_hint"] = new JsonObject { ["reason"] = "orm_selector_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Trace the queryset selector and verify the effective permission and owner or tenant policy." };
+        else if (Tagged(anchor, PythonDocument.RuntimePolicyResearch))
+            entry["value_hint"] = new JsonObject { ["reason"] = "runtime_policy_research", ["target"] = EvidencePath(anchor),
+                ["assumption"] = "Verify the effective runtime configuration and the application or deployment boundary that owns this control." };
         else if (MediumImpactHint(anchor) is {} hint) entry["value_hint"] = hint;
         else if (strength == "sink" && Str(anchor["rule_id"]) == "csharp-filesystem-read" &&
             Str(anchor["symbol_resolution"]?["canonical"]) is "System.IO.Directory.GetFiles" or "System.IO.Directory.GetDirectories" or "System.IO.Directory.EnumerateFiles")

@@ -17,7 +17,7 @@ internal static class PythonScanner
             definitions.Keys.Order(StringComparer.Ordinal).ToArray());
     });
 
-    private static bool Supports(string id) => PythonDocument.SupportsSql(id) || PythonDocument.SupportsDjangoQuery(id) ||
+    private static bool Supports(string id) => PythonDocument.SupportsSql(id) || PythonDocument.SupportsDjangoQuery(id) || PythonDocument.SupportsNoSql(id) ||
         PythonDocument.SupportsBoundary(id) || id is RequestRule or RouteRule or "python-process-execution" or "python-dynamic-code" or
         "python-outbound-http" or "python-pickle-deserialization" or "python-marshal-deserialization" or
         "python-pickle-artifact-deserialization" or "python-numpy-pickle-artifact-deserialization" or

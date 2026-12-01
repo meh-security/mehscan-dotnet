@@ -8,13 +8,14 @@ internal sealed record JavaScriptModule(string Path, Dictionary<string, JavaScri
 
 internal sealed partial class JavaScriptDocument
 {
-    internal JavaScriptModule ModuleInfo()
+    internal JavaScriptModule ModuleInfo(bool navigation = false)
     {
         if (HasUnsupportedSyntax) return new(path, [], [], [], false, false);
         var exports = new Dictionary<string, JavaScriptImportEdge>(StringComparer.Ordinal);
         var importedBindings = new Dictionary<string, JavaScriptImportEdge>(StringComparer.Ordinal);
         var imports = new HashSet<JavaScriptImportEdge>();
         var stars = new List<string>();
+        HashSet<string>? replaced = navigation ? new(StringComparer.Ordinal) : null;
         bool commonJs = false;
         for (int n = 1; n < tree.Count; n++)
         {
@@ -27,8 +28,18 @@ internal sealed partial class JavaScriptDocument
                 case "assignment_expression":
                     string target = Member(Field(n, "left"));
                     if (target == "module.exports" || target.StartsWith("module.exports.", StringComparison.Ordinal) || target.StartsWith("exports.", StringComparison.Ordinal)) commonJs = true;
+                    if (replaced != null && Scope(n) == 0)
+                    {
+                        if (Kind(Field(n, "left")) == "identifier") replaced.Add(target);
+                        else if (commonJs) NavigationCommonJsExport(target, Field(n, "right"), exports);
+                    }
+                    break;
+                case "augmented_assignment_expression" or "update_expression" when replaced != null && Scope(n) == 0:
+                    int changed = Field(n, Kind(n) == "update_expression" ? "argument" : "left");
+                    if (Kind(changed) == "identifier") replaced.Add(Text(changed));
                     break;
                 case "import_statement":
+                    if (navigation && tree[n].Parent != 0) break;
                     int sourceNode = Field(n, "source");
                     if (sourceNode < 0) break;
                     bool typeOnly = tree.Children(n).Any(i => Kind(i) == "type");
@@ -39,6 +50,10 @@ internal sealed partial class JavaScriptDocument
                         {
                             if (!typeOnly && Kind(part) == "identifier") imports.Add(new(module, "default"));
                             if (!typeOnly && Kind(part) == "namespace_import") imports.Add(new(module, null));
+                            if (navigation && Kind(part) == "identifier")
+                                importedBindings[Text(part)] = typeOnly ? new("", null) : new(module, "default");
+                            if (navigation && Kind(part) == "namespace_import")
+                                foreach (int local in Children(part).Where(i => Kind(i) == "identifier")) importedBindings[Text(local)] = new("", null);
                             if (Kind(part) == "named_imports")
                                 foreach (int spec in Children(part).Where(i => Kind(i) == "import_specifier"))
                                 {
@@ -52,6 +67,7 @@ internal sealed partial class JavaScriptDocument
                     }
                     break;
                 case "export_statement":
+                    if (navigation && tree[n].Parent != 0) break;
                     if (tree.Text(n).StartsWith("export type "u8)) break;
                     int src = Field(n, "source"), decl = Field(n, "declaration");
                     string from = src >= 0 ? Module(src) : "";
@@ -76,9 +92,33 @@ internal sealed partial class JavaScriptDocument
             }
         }
         foreach (var (name, edge) in exports.ToArray())
-            if (edge.Module.Length == 0 && edge.Name != null && importedBindings.TryGetValue(edge.Name, out var imported))
-                exports[name] = imported;
+        {
+            if (edge.Module.Length != 0 || edge.Name == null) continue;
+            if (replaced?.Contains(edge.Name) == true) exports[name] = new("", null);
+            else if (importedBindings.TryGetValue(edge.Name, out var imported)) exports[name] = imported;
+        }
         return new(path, exports, [.. stars], [.. imports], commonJs, true);
+    }
+
+    private void NavigationCommonJsExport(string target, int value, Dictionary<string, JavaScriptImportEdge> exports)
+    {
+        if (target == "module.exports")
+        {
+            exports["default"] = new("", Kind(value) == "identifier" ? Text(value) : null);
+            if (Kind(value) == "object")
+                foreach (int item in Children(value))
+                {
+                    if (Kind(item) == "shorthand_property_identifier") exports[Text(item)] = new("", Text(item));
+                    else if (Kind(item) == "pair" && Kind(Field(item, "key")) == "property_identifier")
+                        exports[Text(Field(item, "key"))] = new("", Kind(Field(item, "value")) == "identifier" ? Text(Field(item, "value")) : null);
+                }
+        }
+        else
+        {
+            string[] member = target.Split('.');
+            if (member is ["exports", _] or ["module", "exports", _])
+                exports[member[^1]] = new("", Kind(value) == "identifier" ? Text(value) : null);
+        }
     }
 }
 
@@ -87,7 +127,6 @@ internal sealed class JavaScriptModuleGraph
     private readonly JavaScriptImports resolver;
     private readonly Dictionary<string, JavaScriptModule> modules;
     private readonly ConcurrentDictionary<(string Path, string Name), (string Module, string Name)?> resolvedExports = new();
-    private static readonly string[] Extensions = [".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".mts", ".cts"];
 
     internal JavaScriptModuleGraph(JavaScriptImports resolver, IEnumerable<JavaScriptDocument> documents)
     {
@@ -95,22 +134,8 @@ internal sealed class JavaScriptModuleGraph
         modules = documents.Select(d => d.ModuleInfo()).ToDictionary(m => m.Path, StringComparer.Ordinal);
     }
 
-    private JavaScriptModule? Target(string from, string specifier, bool commonJs)
-    {
-        foreach (string path in resolver.Candidates(from, specifier, commonJs))
-        {
-            if (modules.TryGetValue(path, out var module)) return module;
-            foreach (string ext in Extensions)
-                if (modules.TryGetValue(path + ext, out module)) return module;
-            foreach (string ext in Extensions)
-                if (modules.TryGetValue(path + "/index" + ext, out module)) return module;
-            if (System.IO.Path.GetExtension(from) is not (".ts" or ".tsx" or ".mts" or ".cts")) continue;
-            string[] alternates = System.IO.Path.GetExtension(path) switch { ".js" => [".ts", ".tsx"], ".mjs" => [".mts"], ".cjs" => [".cts"], _ => [] };
-            foreach (string ext in alternates)
-                if (modules.TryGetValue(System.IO.Path.ChangeExtension(path, ext), out module)) return module;
-        }
-        return null;
-    }
+    private JavaScriptModule? Target(string from, string specifier, bool commonJs) =>
+        resolver.SourceTarget(from, specifier, commonJs, modules) is {} path ? modules[path] : null;
 
     private (string Module, string Name)? Resolve(JavaScriptModule owner, string name, HashSet<(string, string)> seen, ref int work, ref bool incomplete)
     {

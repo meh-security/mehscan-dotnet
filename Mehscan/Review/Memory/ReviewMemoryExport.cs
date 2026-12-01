@@ -8,11 +8,11 @@ namespace Mehscan;
 
 internal static partial class ReviewBundles
 {
-    internal static JsonObject ExportClosedMemory(string path) => ClosedPublication(path, false).Content;
+    internal static JsonObject ExportClosedMemory(string path, string? sourceRoot = null) => ClosedPublication(path, false, sourceRoot).Content;
 
     private sealed record PublicationInput(string Root, LocalSnapshot Snapshot, string Stream, string Batch, string? PreparedInventory, JsonObject Content);
 
-    private static PublicationInput ClosedPublication(string path, bool withIds)
+    private static PublicationInput ClosedPublication(string path, bool withIds, string? sourceRoot = null)
     {
         using var file = File.OpenRead(path);
         using var parsed = JsonDocument.Parse(file, new JsonDocumentOptions { AllowDuplicateProperties = false });
@@ -21,6 +21,8 @@ internal static partial class ReviewBundles
         var descriptor = ProjectReceipt.Resolve(projectPath);
         var project = ProjectReceipt.Open(projectPath, descriptor);
         string root = project.SourceRoot, stream = Str(descriptor["stream"])!, store = Str(descriptor["memory_store"])!;
+        if (sourceRoot != null)
+            Require(Path.GetRelativePath(BoundRoot(root), BoundRoot(sourceRoot)) == ".", "Publication checkout differs from the closed project");
         ProjectReceipt.Outside(root, Path.GetFullPath(path));
         Require(Num(project.Admitted?["generation"]) == generation && Str(project.Admitted?["findings_sha256"]) == digest, "Close receipt differs from the admitted project");
         string findings = Path.Combine(Path.GetDirectoryName(projectPath)!, "findings.json");

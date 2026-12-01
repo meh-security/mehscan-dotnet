@@ -50,6 +50,10 @@ public sealed class ReviewWorkflowTests
             new() { ["--close-receipt"] = receipt, ["--policy"] = "comprehensive", ["--attempt-id"] = attempt, ["--operation-key"] = attempt });
 
         string value = Close(owner, "value", [ids[0]]);
+        Assert.True(JsonNode.DeepEquals(ReviewBundles.ExportClosedMemory(value),
+            ReviewBundles.ExportClosedMemory(value, Path.Combine(source.Root, "."))));
+        var wrongCheckout = Assert.Throws<InvalidDataException>(() => ReviewBundles.ExportClosedMemory(value, artifacts.Root));
+        Assert.Equal("Publication checkout differs from the closed project", wrongCheckout.Message);
         var before = File.ReadAllBytes(value);
         var extension = Extend(value, "extend");
         Assert.True(JsonNode.DeepEquals(extension["result"], Extend(value, "extend")["result"]));

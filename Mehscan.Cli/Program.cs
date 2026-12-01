@@ -197,8 +197,9 @@ internal static partial class Program
             if (root != ".") throw new ArgumentException("Memory operations accept named options only");
             if (command == "memory-export" && options.TryGetValue("--close-receipt", out var close))
             {
-                if (options.Count != 1) throw new ArgumentException("The close receipt supplies all memory export inputs");
-                Write(ReviewBundles.ExportClosedMemory(close), OutputContext.Default.JsonObject);
+                if (options.Keys.Any(key => key is not ("--close-receipt" or "--source-root")))
+                    throw new ArgumentException("The close receipt supplies the inventory, stream, store and batch");
+                Write(ReviewBundles.ExportClosedMemory(close, options.GetValueOrDefault("--source-root")), OutputContext.Default.JsonObject);
                 return;
             }
             ReviewBundles.RetentionRequest? retention = null;
@@ -403,6 +404,10 @@ internal static partial class Program
         }
         else if (command == "outline")
             Emit(() => Symbols.File(repo, Required("--path")), OutputContext.Default.QueryFileOutline);
+        else if (command == "import-targets")
+            Emit(() => new JavaScriptNavigation(repo).ImportTargets(Required("--path")), OutputContext.Default.QueryListImportTarget);
+        else if (command == "export-target")
+            Emit(() => new JavaScriptNavigation(repo).ExportTarget(Required("--path"), Required("--name")), OutputContext.Default.QueryJsonObject);
         else if (command == "enclosing-at")
             Emit(() => Symbols.At(repo, Required("--path"), Number("--line")), OutputContext.Default.QueryEnclosing);
         else if (command is "imports" or "symbol")

@@ -239,7 +239,7 @@ internal sealed partial class JavaScriptDocument(string path, SyntaxTree tree, S
             }
             Dictionary<string, int> captures = [];
             foreach (var (role, variable) in hit.Rule.Captures)
-                if (hit.Matcher.CaptureFirstNode(variable) is int captured) captures.Add(role, captured);
+                if (hit.CaptureFirstNode(variable) is int captured) captures.Add(role, captured);
             Add(hit.Node, rule, captures, null, false);
         }
         foreach (int call in calls)

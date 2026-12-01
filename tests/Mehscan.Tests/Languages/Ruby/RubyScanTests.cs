@@ -39,6 +39,44 @@ public sealed class RubyScanTests
         Assert.Equal(sink.Id, path.SinkEvidenceId);
     }
 
+    [Fact]
+    public void RailsRequestPathsFollowLocalStringCompositionAndStopAtAmbiguousWrites()
+    {
+        using var repo = new TestRepository();
+        repo.Write("app/controllers/manuals_controller.rb", """
+            class ManualsController < ActionController::Base
+              def show
+                edition = params[:edition]
+                path = featured? ? "manuals/" + edition : "current.pdf"
+                send_file(path)
+              end
+
+              def changed
+                path = params[:edition]
+                path = "current.pdf" if featured?
+                send_file(path)
+              end
+
+              def shadowed(params)
+                edition = params[:edition]
+                send_file(edition)
+              end
+
+              def fixed
+                send_file("manuals/" + "current.pdf")
+              end
+            end
+            """);
+
+        var report = repo.Evidence();
+        var path = Assert.Single(report.SecurityPaths!);
+        Assert.Equal("propagated", path.State);
+        Assert.Equal(["source", "assignment", "alias", "sink"], path.Steps.Select(step => step.Kind));
+        var sink = Assert.Single(report.Evidence.OfType<RubyEvidence>(), e => e.RuleId == "ruby-rails-send-file");
+        Assert.Equal("show", sink.EnclosingSymbol);
+        Assert.Equal("path", sink.Captures["path"].Text);
+    }
+
     [Theory]
     [InlineData("require 'open3'\ncommand = 'ruby'\nOpen3.capture2(\"#{command} -v\")", true)]
     [InlineData("require 'open3'\nOpen3.capture2('ruby', '-v')", false)]

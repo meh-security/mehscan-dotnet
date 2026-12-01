@@ -1,6 +1,6 @@
 # Mehscan for .NET 11
 
-Mehscan’s .NET 11 CLI runs structural queries, declarative rules and evidence scans for C#, Razor, Blazor, Web Forms, Go, Rust, Java, JavaScript, JSX, TypeScript, TSX, EJS, Vue, Python, Ruby, C and C++. Python evidence currently covers a subset of the reference rules. Scans can target a directory, Git changes or a file list. The C# ast-grep matcher and its internal tree-sitter runtime parse C#, Go, HTML, Java, JavaScript, JSX, Python, Rust, TypeScript and TSX directly from UTF-8. The remaining structural-query languages use native tree-sitter. [Port status and verification](MIGRATION.md)
+Mehscan’s .NET 11 CLI runs structural queries, declarative rules and evidence scans for C#, Razor, Blazor, Web Forms, Go, Rust, Java, JavaScript, JSX, TypeScript, TSX, EJS, Vue, Python, Ruby, C and C++. Python evidence currently covers a subset of the reference rules. Scans can target a directory, Git changes or a file list. The C# ast-grep matcher and its internal tree-sitter runtime parse C#, Go, HTML, Java, JavaScript, JSX, Python, Ruby, Rust, TypeScript and TSX directly from UTF-8. The remaining structural-query languages use native tree-sitter. [Port status and verification](MIGRATION.md)
 
 ## Build and run
 
@@ -262,7 +262,7 @@ EF model analysis also follows a request-selected key into a resource lookup, re
 
 For a recognized HTTP or RPC input that reaches a supported output, file operation or serializer payload, `security_paths` records the parameter and each supported local alias or projection. A branch-dependent path carries an explicit uncertainty reason. Each report lists its implemented rules. Further C# operation and data-flow passes are tracked in the migration plan.
 
-## Ruby evidence and direct Rails paths
+## Ruby evidence and Rails paths
 
 Run `mehscan scan . --format evidence` on a Ruby project. The scanner parses each selected Ruby file once and indexes class declarations, ancestors and method overrides before binding operations. It reads the application source directly.
 
@@ -272,7 +272,7 @@ Run `mehscan scan . --format evidence` on a Ruby project. The scanner parses eac
 | Active Record and Arel | Interpolated query operands, including supported relation chains, with a source location establishing the framework binding |
 | Standard library and process calls | File reads and writes, Marshal loading, explicit YAML/Psych unsafe loading, Net::HTTP requests, and interpolated single-command Open3 and Kernel calls |
 
-When a controller action passes a recognized request parameter directly to an operation, `security_paths` links the exact source and sink evidence IDs. Each path records both source ranges and the uncertainty around runtime method dispatch. A local `params` binding, a method override, or ambiguous framework ancestry prevents that link. Library observations that require a load carry its source range.
+When a controller action passes a recognized request parameter to an operation, `security_paths` links the exact source and sink evidence IDs. The operand trace follows stable local assignments, interpolation, string concatenation, and conditional expressions. Each path records the source, sink, and any assignment ranges it traverses. A local `params` binding, a method override, or ambiguous framework ancestry prevents that link. Library observations that require a load carry its source range.
 
 Reports whose selected scope includes Ruby, C# or an ASP.NET template use `mehscan.source-evidence/v1`. They combine the selected language records in the `evidence` array and include `security_paths`, which can be empty. Other selections keep the existing `mehscan.native-call-evidence/v1` format. Check the report's `schema_version` when consuming mixed repositories. Each file's coverage count reflects the observations returned after change filtering.
 

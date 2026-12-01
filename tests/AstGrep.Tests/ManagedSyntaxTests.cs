@@ -92,6 +92,35 @@ public sealed class ManagedSyntaxTests
     }
 
     [Fact]
+    public void RubyPatternsPreserveRegexEscapesAndHeredocInterpolation()
+    {
+        const string source = """
+            def render(label, count)
+              return unless label =~ /\A#?(\d+)\z/
+              left, right = <<~TEXT, <<~'RAW'
+                café #{label} 🌱
+              TEXT
+                #{literal}
+              RAW
+              show(%Q{count #{count / 2}: #{left}})
+              show(right)
+            end
+            """;
+        var tree = new SyntaxTree(Language.Ruby, Encoding.UTF8.GetBytes(source));
+        Assert.False(tree[0].HasError);
+
+        var matcher = new Pattern(Language.Ruby, "show($VALUE)").ForTree(tree);
+        var captures = new List<string>();
+        foreach (int _ in matcher.FindAll())
+        {
+            var range = Assert.IsType<CaptureRange>(matcher.Capture("VALUE"));
+            captures.Add(Encoding.UTF8.GetString(tree.Source[range.Start..range.End]));
+        }
+        Assert.Equal(["%Q{count #{count / 2}: #{left}}", "right"], captures);
+        Assert.Equal(2, Enumerable.Range(0, tree.Count).Count(i => tree.KindName(i) == "heredoc_body"));
+    }
+
+    [Fact]
     public void FunctionFieldsAndAncestorsUseTheSameIndex()
     {
         var tree = new SyntaxTree(Language.Typescript, "function caption(name: string) { return name; }"u8.ToArray());

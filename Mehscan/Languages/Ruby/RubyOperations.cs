@@ -74,14 +74,14 @@ internal sealed partial class RubyOperations(RubySyntax syntax, RubyProject proj
     private bool Open3Call(int n, int receiver, int[] args)
     {
         if (open3Replaced || !IsOpen3(receiver) || Load("open3", n) < 0 ||
-            args is not [var operand] || !syntax.Interpolated(operand)) return false;
+            args is not [var operand] || !ConstructedString(operand)) return false;
         return Kind(receiver) != "constant" || !syntax.Ancestors(n).Any(i =>
             Kind(i) == "singleton_class" || Kind(i) == "class" && Field(i, "superclass") >= 0);
     }
 
     private Operation? RecordOperation(int receiver, string method, int operand, string? owner)
     {
-        if (!syntax.Interpolated(operand)) return null;
+        if (!ConstructedString(operand)) return null;
         if (method == "sql")
         {
             if (syntax.Constant(receiver) is not {} name || project.Resolve(name, owner) != "Arel" || project.Defines("Arel"))
@@ -139,7 +139,7 @@ internal sealed partial class RubyOperations(RubySyntax syntax, RubyProject proj
         if (project.Defines(name) || separator >= 0 && project.Defines(name[..separator])) return null;
         RubyRule? rule = (name, method) switch
         {
-            ("Kernel", "exec" or "spawn" or "system") when observed == "::Kernel" && args.Length == 1 && syntax.Interpolated(args[0]) => Kernel,
+            ("Kernel", "exec" or "spawn" or "system") when observed == "::Kernel" && args.Length == 1 && ConstructedString(args[0]) => Kernel,
             ("File", "read" or "binread") => FileRead,
             ("File", "write" or "binwrite") => FileWrite,
             ("Marshal", "load" or "restore") => MarshalLoad,

@@ -38,48 +38,47 @@ internal sealed partial class RubyOperations
             int receiver = Field(n, "receiver");
             int[] args = syntax.Arguments(n);
             if (args.Length == 0) continue;
-            if (family == CallFamily.Open3Capture)
-            {
-                if (Open3Call(n, receiver, args))
-                    evidence.Add(Observation(n, Open3, new()
-                    {
-                        ["command"] = syntax.Capture(args[0]), ["receiver"] = syntax.Capture(receiver),
-                        ["library_load"] = syntax.Capture(Load("open3", n))
-                    }, true));
-                continue;
-            }
-            if (Field(n, "block") >= 0) continue;
+            if (family != CallFamily.Open3Capture && Field(n, "block") >= 0) continue;
             string? owner = syntax.Owner(n);
             int scope = MethodScope(n);
             Operation? op = family switch
             {
+                CallFamily.Open3Capture when Open3Call(n, receiver, args) => new(Open3, args[0]),
                 CallFamily.Record => RecordOperation(receiver, method, args[0], owner),
                 CallFamily.Controller when Kind(scope) == "method" => ControllerOperation(receiver, method, args, owner),
                 CallFamily.Library => LibraryOperation(n, receiver, method, args, owner),
                 _ => null
             };
             if (op == null || Fixed(op.Operand)) continue;
-            int[] operands = RequestOperands(op.Operand);
-            var witness = operands.Length > 0 && Kind(scope) == "method" && !ShadowsParams(scope)
-                ? project.Witness(owner, true, "params") : null;
+            var witness = Kind(scope) == "method" ? project.Witness(owner, true, "params") : null;
+            var operands = witness != null && !ShadowsParams(scope)
+                ? RequestOperands(op.Operand).DistinctBy(origin => origin.Node).ToArray()
+                : [];
+            if (operands.Length == 0) witness = null;
             int policy = op.Rule == Redirect ? RedirectPolicy(args) : -1;
             if (witness == null && policy < 0 && op.Rule.Capability is "filesystem_read" or "filesystem_write" or "redirect"
-                && !syntax.Interpolated(op.Operand)) continue;
+                && !ConstructedString(op.Operand)) continue;
             var captures = new Dictionary<string, SourceMatch> { [op.Rule.Role] = syntax.Capture(op.Operand) };
+            if (op.Rule == Open3)
+            {
+                captures.Add("receiver", syntax.Capture(receiver));
+                captures.Add("library_load", syntax.Capture(Load("open3", n)));
+            }
             if (op.Binding != null) captures.Add("api_binding", op.Binding);
             if (policy >= 0) captures.Add("redirect_policy", syntax.Capture(policy));
             var sink = Observation(n, op.Rule, captures, witness != null || policy >= 0 || op.Rule == Kernel);
             evidence.Add(sink);
             if (witness == null) continue;
-            foreach (int parameter in operands)
+            foreach (var origin in operands)
             {
+                int parameter = origin.Node;
                 if (!sources.TryGetValue(parameter, out var source))
                 {
                     source = Observation(parameter, Request, new() { ["field"] = syntax.Capture(parameter), ["api_binding"] = witness }, false);
                     sources.Add(parameter, source);
                     evidence.Add(source);
                 }
-                paths.Add(Link(source, sink));
+                paths.Add(Link(source, sink, origin.Steps));
             }
         }
         evidence.Sort((a, b) => a.Location.Start.ByteOffset != b.Location.Start.ByteOffset
@@ -87,7 +86,7 @@ internal sealed partial class RubyOperations
     }
 
     private bool Fixed(int n) => Kind(n) is "integer" or "float" or "nil" or "true" or "false" or "simple_symbol" ||
-        Kind(n) == "string" && !syntax.Interpolated(n);
+        FixedString(n);
 
     private int RedirectPolicy(int[] args)
     {
@@ -137,16 +136,6 @@ internal sealed partial class RubyOperations
             syntax.Arguments(n) is [var arg] && FixedKey(arg);
     }
 
-    private int[] RequestOperands(int n)
-    {
-        if (RequestParameter(n)) return [n];
-        if (Kind(n) == "string")
-            return syntax.Children(n).Where(i => Kind(i) == "interpolation").SelectMany(syntax.Children).Where(RequestParameter).ToArray();
-        if (Kind(n) == "call" && !project.Defines("URI") && syntax.Constant(Field(n, "receiver")) == "::URI" &&
-            FieldText(n, "method") == "parse" && syntax.Arguments(n) is [var arg] && RequestParameter(arg)) return [arg];
-        return [];
-    }
-
     private RubyEvidence Observation(int n, RubyRule rule, Dictionary<string, SourceMatch> captures, bool direct)
     {
         var location = syntax.Location(n);
@@ -171,14 +160,16 @@ internal sealed partial class RubyOperations
             tags.ToArray(), "medium", new("ast", open3 ? "tree-sitter Ruby Open3 command string" : "tree-sitter Ruby operation binding", 1), context);
     }
 
-    private static DirectPath Link(RubyEvidence source, RubyEvidence sink)
+    private static DirectPath Link(RubyEvidence source, RubyEvidence sink, PathStep[] steps)
     {
         var s = source.Location;
         var t = sink.Location;
+        bool direct = steps.Length == 0;
+        string state = direct ? "Direct" : "Propagated";
         string key = string.Create(CultureInfo.InvariantCulture,
-            $"{source.Id}\0{sink.Id}\0Direct\0Source\0{s.Start.ByteOffset}\0{s.End.ByteOffset}\0Sink\0{t.Start.ByteOffset}\0{t.End.ByteOffset}");
-        return new(EvidenceId.Hash("path-", key), source.Id, sink.Id, sink.Capability, sink.CweCandidates!, "direct",
-            [new("source", s, source.Id), new("sink", t, sink.Id)],
+            $"{source.Id}\0{sink.Id}\0{state}\0Source\0{s.Start.ByteOffset}\0{s.End.ByteOffset}\0Sink\0{t.Start.ByteOffset}\0{t.End.ByteOffset}");
+        return new(EvidenceId.Hash("path-", key), source.Id, sink.Id, sink.Capability, sink.CweCandidates!, direct ? "direct" : "propagated",
+            [new("source", s, source.Id), .. steps, new("sink", t, sink.Id)],
             ["rails_parameter_binding_is_syntactic", "runtime_dispatch_unverified"], DirectProvenance);
     }
 }

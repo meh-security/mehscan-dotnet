@@ -168,7 +168,7 @@ internal static partial class ReviewBundles
                 bool sink = Str(anchor["kind"]) == "sink", covered = allUsed.Contains(id);
                 string path = EvidencePath(anchor);
                 bool exactQuerySite = Str(anchor["capability"]) == "database_query" &&
-                    (files[path].Language is AstGrep.Language.Java or AstGrep.Language.Python or AstGrep.Language.Go or AstGrep.Language.Rust or AstGrep.Language.C or AstGrep.Language.Cpp || Tagged(anchor, CsharpDocument.SqlOperandResearchTag) ||
+                    (files[path].Language is AstGrep.Language.Java or AstGrep.Language.Python or AstGrep.Language.Php or AstGrep.Language.Go or AstGrep.Language.Rust or AstGrep.Language.C or AstGrep.Language.Cpp || Tagged(anchor, CsharpDocument.SqlOperandResearchTag) ||
                      Tagged(anchor, JavaScriptDocument.SdkQueryResearchTag) && Words(anchor, "cwe_candidates").SequenceEqual(["CWE-89"]));
                 bool duplicate = covered || (sink && CoveredByPath(anchor, pathSinks[path], exactQuerySite)) || Superseded(anchor, local);
                 bool suppressed = duplicate || FixedOperand(anchor) || FixedJavaScriptOperand(anchor) || (Str(anchor["rule_id"]) == "csharp-cookie-httponly-flag" && CaptureText(anchor, "http_only") == "true");
@@ -237,24 +237,37 @@ internal static partial class ReviewBundles
         {
             string? type = Str(fact["kind"]), role = Str(fact["role"]);
             if (type is "immutable_filesystem_operand" or "shared_outbound_destination" or "shared_filesystem_producer" && Words(fact, "remaining_checks").Contains("partial_semantic_context")) continue;
-            operands.Add(type == "semantic_definition" || role is "resource_operation" or "resource_execution_context" or "outbound_operation" or "query_operation" ?
+            operands.Add(type == "semantic_definition" || type == "local_operand_origin" && Str(anchor["rule_id"]) == "php-html-output" ||
+                role is "resource_operation" or "resource_execution_context" or "outbound_operation" or "query_operation" or "template_operation" ?
                 Pick(fact, "kind", "value", "location", "role") : Pick(fact, "kind", "value"));
         }
         if (operands.Count > 0) entry["operand_facts"] = MapObjects(operands);
         if (Tagged(anchor, JavaScriptDocument.ConditionalNoSqlResearchTag))
             entry["value_hint"] = new JsonObject { ["reason"] = "conditional_nosql_operand_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Comprehensive follow-up needs to verify the values returned by each reachable branch and how the database API interprets the predicate." };
-        else if (Tagged(anchor, PhpDocument.EncodingContextResearch))
+        else if (Tagged(anchor, PhpDocument.EncodingContextResearch) &&
+            (kind == "observation" || !Tagged(anchor, PhpDocument.ContextSensitiveOutput)))
             entry["value_hint"] = new JsonObject { ["reason"] = "php_relationship_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Verify the encoding arguments and the final response context for this value." };
+        else if (kind == "observation" && Str(anchor["rule_id"]) == "php-file-inclusion" &&
+            (Tagged(anchor, PhpDocument.FixedInclude) || Tagged(anchor, PhpDocument.WritableInclude)))
+            entry["value_hint"] = new JsonObject { ["reason"] = "php_relationship_research", ["target"] = EvidencePath(anchor),
+                ["assumption"] = Tagged(anchor, PhpDocument.WritableInclude)
+                    ? "Verify the cited writer's authority, content provenance and ordering relative to this include."
+                    : "Review assumes the repository target remains trusted and matches the deployed code." };
         else if (kind == "observation" && (Tagged(anchor, PhpDocument.RelationshipResearch) ||
-            Str(anchor["rule_id"]) == "php-file-inclusion" || Str(anchor["rule_id"]) == "php-html-output" && !Tagged(anchor, PhpDocument.ContextSensitiveOutput)))
+            Str(anchor["rule_id"]) == "php-file-inclusion" || Str(anchor["rule_id"]) == "php-html-output" &&
+                (Tagged(anchor, PhpDocument.BladeOutput) || !Tagged(anchor, PhpDocument.ContextSensitiveOutput))))
             entry["value_hint"] = new JsonObject { ["reason"] = "php_relationship_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Verify the bound producer, relationship to request input and effective execution context." };
+        else if (Tagged(anchor, PhpDocument.SymfonyWriteResearch))
+            entry["value_hint"] = new JsonObject { ["reason"] = "mutation_authorization_research", ["target"] = EvidencePath(anchor),
+                ["assumption"] = "Verify the saved entity, the caller's authority, and the effective route and form controls." };
         else if (kind == "observation" && (Tagged(anchor, JavaScriptDocument.SdkQueryResearchTag) || Tagged(anchor, JavaDocument.OperandResearchTag) ||
                  Tagged(anchor, CsharpDocument.SqlOperandResearchTag) || Tagged(anchor, GoDocument.SqlResearchTag) ||
                  Tagged(anchor, RustDocument.SqlResearchTag) || Tagged(anchor, NativeDocument.SqlResearchTag) ||
-                 Tagged(anchor, PythonDocument.SqlExpressionResearch) || Tagged(anchor, PythonDocument.NoSqlResearch)))
+                 Tagged(anchor, PythonDocument.SqlExpressionResearch) || Tagged(anchor, PythonDocument.NoSqlResearch) ||
+                 Tagged(anchor, PhpDocument.SqlTextResearch)))
             entry["value_hint"] = new JsonObject { ["reason"] = "sdk_query_operand_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Trace the exact query operand through its caller, helper, or branch to determine whether input can alter query structure." };
         else if (kind == "observation" && Str(anchor["rule_id"]) == JavaDocument.UnresolvedUrlConnectionRule)

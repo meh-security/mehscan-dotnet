@@ -21,11 +21,9 @@ internal sealed partial class PhpDocument(SourceText source, SyntaxTree tree)
     private readonly Dictionary<int, List<int>> callsByScope = [];
     private readonly Dictionary<int, List<int>> includes = [];
     private readonly List<int> calls = [];
-    private readonly HashSet<string> functions = new(StringComparer.OrdinalIgnoreCase);
     private PhpProject project = null!;
 
     internal string Path { get; } = source.Locate(0, 0).Path;
-    internal IEnumerable<string> Functions => functions;
     internal List<(string Name, int Site, bool Function)> Symbols { get; } = [];
     private int First(int node) => Children(node).FirstOrDefault(-1);
     private string Kind(int node) => node < 0 ? "" : tree.KindName(node);
@@ -63,7 +61,6 @@ internal sealed partial class PhpDocument(SourceText source, SyntaxTree tree)
             {
                 case "function_definition":
                     string function = Qualified(namespaces[i].Name, FieldText(i, "name"));
-                    functions.Add(function);
                     Symbols.Add((function, i, true));
                     break;
                 case "class_declaration" or "interface_declaration" or "enum_declaration" or "trait_declaration":
@@ -88,6 +85,7 @@ internal sealed partial class PhpDocument(SourceText source, SyntaxTree tree)
                     break;
                 case "assignment_expression" or "augmented_assignment_expression" or "reference_assignment_expression":
                     TrackWrite(Field(i, "left"), i);
+                    if (kind == "reference_assignment_expression") TrackWrite(Field(i, "right"), i);
                     break;
                 case "function_call_expression" or "member_call_expression" or "scoped_call_expression" or "nullsafe_member_call_expression" or "object_creation_expression":
                     calls.Add(i);

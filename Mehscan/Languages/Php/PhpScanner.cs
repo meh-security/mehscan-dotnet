@@ -5,7 +5,7 @@ namespace Mehscan;
 internal static class PhpScanner
 {
     private static readonly Lazy<Dictionary<string, RuleDefinition>> Catalog = new(() =>
-        RuleCatalog.Definitions(Language.Php, _ => true).Concat([PhpDocument.FrameworkEntry, PhpDocument.ModelSelector, PhpDocument.ModelFill])
+        RuleCatalog.Definitions(Language.Php, _ => true).Concat([PhpDocument.FrameworkEntry, PhpDocument.ModelSelector, PhpDocument.ModelFill, PhpDocument.SymfonyWrite])
             .ToDictionary(rule => rule.Id, StringComparer.Ordinal));
 
     internal static LanguageEvidence Scan(SourceFile[] files, ScanContext context)
@@ -46,6 +46,8 @@ internal static class PhpScanner
         foreach (var document in parsed) document.Attach(project);
         using (context.Profile?.Measure("project_symbols"))
         {
+            foreach (var document in documents.Take(files.Length).OfType<PhpDocument>()) document.IndexCodeIncludes();
+            foreach (var document in parsed) document.IndexCodeWriters();
             foreach (var document in parsed) document.IndexMiddleware();
             foreach (var document in parsed) document.IndexRouteMounts();
             foreach (var document in parsed) document.IndexRoutes();

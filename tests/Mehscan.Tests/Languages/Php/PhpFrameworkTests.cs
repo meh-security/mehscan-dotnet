@@ -72,6 +72,7 @@ public sealed class PhpFrameworkTests
     public void MapsLiteralBladeCallsWithoutAnalyzingEscapedOrCommentedMarkers()
     {
         using var source = new TestRepository();
+        using var inventoryOutput = new TestRepository();
         source.Write("app/Read.php", """
             <?php
             use Illuminate\Support\Facades\Route;
@@ -87,17 +88,29 @@ public sealed class PhpFrameworkTests
             @endverbatim
             <p>@{!! $_GET['ignoredEscape'] !!}</p>
             <p>{{ $_GET['escapedDefault'] }}</p>
+            <script>const selected = '{!! $initialSelection !!}';</script>
+            <p {!! $hidden ? 'hidden' : '' !!}>Fixed attributes</p>
             """);
 
         var scan = source.Evidence();
         var rows = scan.Evidence.OfType<PhpEvidence>().ToArray();
-        var output = Assert.Single(rows, row => row.RuleId == "php-html-output");
+        var output = Assert.Single(rows, row => row.RuleId == "php-html-output" && row.Captures["content"].Text == "$message");
+        Assert.Equal(3, rows.Count(row => row.RuleId == "php-html-output"));
         Assert.Equal("$message", output.Captures["content"].Text);
         Assert.Equal(1, output.Location.Start.Line);
         Assert.Equal(15, output.Location.Start.Column);
         Assert.Contains(output.Context.OperandFacts!, fact => fact.Role == "template_caller" && fact.Location.Path == "app/Read.php");
         Assert.Contains(output.Context.OperandFacts!, fact => fact.Kind == "output_context" && fact.Value == "html_text");
         Assert.Single(scan.SecurityPaths!, path => path.SinkEvidenceId == output.Id);
+
+        string inventory = Path.Combine(inventoryOutput.Root, "inventory");
+        ReviewBundles.CreateInventory(source.Root, inventory, false, null, null, null, out _);
+        var value = ReviewBundles.InventoryList(inventory, new(Selection: "value", Capability: "html_output"));
+        var comprehensive = ReviewBundles.InventoryList(inventory,
+            new(Selection: "comprehensive", Capability: "html_output", Grouping: "implementation"));
+        Assert.Equal(1, (int)value["matching_count"]!);
+        Assert.Equal(2, (int)comprehensive["matching_review_count"]!);
+        Assert.Equal(1, (int)comprehensive["implementation_count"]!);
     }
 
     [Fact]
@@ -108,6 +121,7 @@ public sealed class PhpFrameworkTests
         source.Write("app/Notes.php", """
             <?php
             namespace Demo;
+            use Doctrine\ORM\EntityManagerInterface;
             use Symfony\Component\HttpFoundation\Request;
             use Symfony\Component\Routing\Attribute\Route as Endpoint;
             use Symfony\Component\Security\Http\Attribute\IsGranted;
@@ -121,12 +135,26 @@ public sealed class PhpFrameworkTests
                     echo (int) $slug;
                 }
             }
+
+            #[Endpoint('/notes/write', methods: ['POST'])]
+            final class SaveNote {
+                #[Endpoint('')]
+                public function write(EntityManagerInterface $manager, Note $note) {
+                    $manager->persist($note);
+                    $manager->flush();
+                }
+                #[Endpoint('/preview')]
+                public function preview(FakeManager $manager, Note $note) {
+                    $manager->persist($note);
+                    $manager->flush();
+                }
+            }
             """);
         source.Write("config/php.ini", "; defaults in this checkout\nallow_url_fopen = Off\nfile_uploads = On\n");
 
         var scan = source.Evidence();
         var evidence = scan.Evidence.OfType<PhpEvidence>().ToArray();
-        var handler = Assert.Single(evidence, row => row.RuleId == PhpDocument.FrameworkEntry.Id);
+        var handler = Assert.Single(evidence, row => row.RuleId == PhpDocument.FrameworkEntry.Id && row.EnclosingSymbol == "read");
         var route = Assert.Single(handler.Context.HttpRoutes!);
         Assert.Equal("GET", route.Method);
         Assert.Equal("/notes/{slug}", route.Path);
@@ -136,6 +164,9 @@ public sealed class PhpFrameworkTests
         Assert.Contains(scan.SecurityPaths!, path => path.SinkEvidenceId == stream.Id);
         var echo = Assert.Single(evidence, row => row.RuleId == "php-html-output");
         Assert.Contains(echo.Context.OperandFacts!, fact => fact.Kind == "numeric_output");
+        var write = Assert.Single(evidence, row => row.RuleId == PhpDocument.SymfonyWrite.Id);
+        Assert.Equal("write", write.EnclosingSymbol);
+        Assert.Contains(write.Context.OperandFacts!, fact => fact.Role == "mutation_producer");
 
         string inventory = Path.Combine(output.Root, "inventory");
         ReviewBundles.CreateInventory(source.Root, inventory, false, null, null, null, out _);

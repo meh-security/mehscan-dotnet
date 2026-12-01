@@ -17,10 +17,9 @@ internal sealed partial class PhpDocument
             bool enabled = Text(args[1]) == "CURLOPT_SSL_VERIFYPEER"
                 ? literal is BooleanLiteral { Value: true } or NumberLiteral { Value: "1" }
                 : literal is NumberLiteral { Value: "2" };
-            if (enabled) return;
             bool https = init.Length != 0 && FixedText(init[0])?.StartsWith("https://", StringComparison.OrdinalIgnoreCase) == true;
             Emit("php-curl-tls-validation", call, new() { ["handle"] = handle, ["option"] = args[1], ["value"] = args[2] },
-                function, disabled && https ? null : [RelationshipResearch]);
+                function, enabled ? [EnabledCurlVerification] : disabled && https ? null : [RelationshipResearch]);
             return;
         }
 
@@ -55,4 +54,6 @@ internal sealed partial class PhpDocument
         if (endpoint >= 0) operands.Add("endpoint", endpoint);
         Emit("php-curl-request", call, operands, function, endpoint < 0 ? [RelationshipResearch] : null);
     }
+
+    internal const string EnabledCurlVerification = "php-curl-verification-enabled-at-call";
 }

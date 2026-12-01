@@ -31,16 +31,17 @@ internal sealed partial class PhpDocument
     private IEnumerable<int> IncludesBetween(int prior, int use) => includes.TryGetValue(Scope(use), out var sites)
         ? sites.Where(site => site > prior && site < use) : [];
 
-    private bool PassedBetween(string variable, int prior, int use)
+    private bool PassedBetween(string variable, int prior, int use, bool includeNested = false)
     {
         if (!callsByScope.TryGetValue(Scope(use), out var sites)) return false;
         int index = sites.BinarySearch(prior);
         index = index >= 0 ? index + 1 : ~index;
         int budget = 64;
-        for (; index < sites.Count && sites[index] < use; index++)
+        int end = includeNested ? tree[use].Next : use;
+        for (; index < sites.Count && sites[index] < end; index++)
         {
             int site = sites[index];
-            if (prior != Scope(use) && site < tree[prior].Next || tree[site].Next > use) continue;
+            if (!includeNested && prior != Scope(use) && site < tree[prior].Next || tree[site].Next > end) continue;
             if (--budget == 0) return true;
             if (PassedTo(site, variable) && Resolve(Field(site, "function"), true) is not
                 ("parse_url" or "realpath" or "htmlspecialchars" or "htmlentities" or "escapeshellarg" or "json_decode" or "strlen" or "is_string") &&
@@ -95,7 +96,7 @@ internal sealed partial class PhpDocument
                 string? receiver = BoundType(Field(expression, "object"), expression, depth - 1);
                 return method switch
                 {
-                    "prepare" when receiver == "pdo" => "pdostatement",
+                    "prepare" or "query" when receiver == "pdo" && !project.IsClass(receiver) => "pdostatement",
                     "createserver" or "selectserver" when receiver == "mongodb\\driver\\manager" => "mongodb\\driver\\server",
                     "createquerybuilder" when receiver == "doctrine\\orm\\entitymanagerinterface" => "doctrine\\orm\\querybuilder",
                     "createquerybuilder" when receiver == "doctrine\\dbal\\connection" => "doctrine\\dbal\\query\\querybuilder",
@@ -182,16 +183,47 @@ internal sealed partial class PhpDocument
 
     private bool IsConcat(int node) => Kind(node) == "binary_expression" && FieldText(node, "operator") == ".";
 
-    private string? FixedText(int node, int depth = 8)
+    private string? FixedText(int node, int depth = 8, int at = -1)
     {
         node = Unwrap(node);
         if (depth == 0) return null;
         if (StringValue(node) is {} text) return text;
-        if (Kind(node) == "variable_name" && ValueAt(node, node, checkCalls: true) is >= 0 and var value)
-            return FixedText(value, depth - 1);
+        if (Kind(node) == "variable_name")
+        {
+            if (at < 0) at = node;
+            if (ValueAt(node, at, checkCalls: true) is >= 0 and var value) return FixedText(value, depth - 1);
+            if (LastWrite(node, at) is (>= 0 and var write, true) && StableAppend(node, write, at) &&
+                FixedText(node, depth - 1, write) is {} prefix && FixedText(Field(write, "right"), depth - 1) is {} tail &&
+                prefix.Length + tail.Length <= 16384) return prefix + tail;
+        }
         if (IsConcat(node) && FixedText(Field(node, "left"), depth - 1) is {} left && FixedText(Field(node, "right"), depth - 1) is {} right &&
             left.Length + right.Length <= 16384) return left + right;
         return null;
+    }
+
+    private bool StableAppend(int node, int write, int at)
+    {
+        if (Kind(write) != "augmented_assignment_expression" || FieldText(write, "operator") != ".=" ||
+            Kind(Field(write, "left")) != "variable_name" || !MandatoryBefore(write, at) || IncludesBetween(write, at).Any()) return false;
+        string variable = Text(node);
+        int right = Field(write, "right");
+        return right >= 0 && !PassedBetween(variable, write, at) && !PassedBetween(variable, write, right, includeNested: true);
+    }
+
+    private bool FixedTextAlternatives(int node, int depth)
+    {
+        if (depth == 0) return false;
+        node = Unwrap(node);
+        return Kind(node) switch
+        {
+            "string" or "encapsed_string" => StringValue(node) != null,
+            "variable_name" when ValueAt(node, node, checkCalls: true) is >= 0 and var value => FixedTextAlternatives(value, depth - 1),
+            "conditional_expression" => FixedTextAlternatives(Field(node, "body"), depth - 1) &&
+                FixedTextAlternatives(Field(node, "alternative"), depth - 1),
+            "binary_expression" when IsConcat(node) => FixedTextAlternatives(Field(node, "left"), depth - 1) &&
+                FixedTextAlternatives(Field(node, "right"), depth - 1),
+            _ => false
+        };
     }
 
     private LiteralFact Literal(int node)

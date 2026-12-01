@@ -3,6 +3,8 @@ namespace Mehscan;
 internal sealed partial class PhpDocument
 {
     internal const string NumericOutputProof = "php_native_numeric_output";
+    internal const string FixedOutputProof = "php_fixed_output_text_alternatives";
+    internal const string BladeOutput = "blade";
 
     private void CollectOutput(int output, bool shortEcho = false)
     {
@@ -22,16 +24,22 @@ internal sealed partial class PhpDocument
             }
             if (operands.Length == 1 && IsNumericOutput(value))
                 facts.Add(new("content", "numeric_output", Locate(operand), Capture(operand).Text, [NumericOutputProof]));
+            else if (FixedTextAlternatives(value, 8))
+                facts.Add(new("content", "operand_boundary", Locate(operand), Capture(operand).Text, [FixedOutputProof]));
+            else if (OutputOrigin(operand) is {} producer)
+                facts.Add(producer);
             int tag = shortEcho ? outputTags[output] : output;
             if (MarkupContext(tag) is {} context)
             {
                 facts.Add(new("content", "output_context", Locate(operand), context, ["rendering_context", "encoding_contract"]));
-                if (context != "html_text" && tags == null) tags = [ContextSensitiveOutput];
+                if (context is "html_script" or "html_style" or "html_tag" || context.StartsWith("active_attribute:", StringComparison.Ordinal))
+                    tags = [.. tags ?? [], ContextSensitiveOutput];
             }
             if (shortEcho && bladeOutputs?.Contains(tree[tag].Start) == true)
             {
                 facts.AddRange(BladeCallers());
-                tags = [.. tags ?? [], "blade", "raw-output"];
+                facts.Add(new("template_operation", "query_structure", source.Locate(0, source.Bytes.Length), "local_callable_context", []));
+                tags = [.. tags ?? [], BladeOutput, "raw-output"];
             }
             Emit("php-html-output", operand, new() { ["content"] = operand }, tags: tags,
                 facts: facts.Count == 0 ? null : [.. facts]);
@@ -50,7 +58,10 @@ internal sealed partial class PhpDocument
             pendingShortEcho = tree.Text(node).SequenceEqual("<?="u8) ? node : -1;
             return;
         }
-        if (pendingShortEcho < 0 || !tree[node].Named || tree[node].Extra || Parent(node) != Parent(pendingShortEcho)) return;
+        if (pendingShortEcho < 0 || !tree[node].Named || tree[node].Extra) return;
+        int block = Parent(pendingShortEcho);
+        if (Kind(block) == "text_interpolation") block = Parent(block);
+        if (Parent(node) != block) return;
         if (kind == "expression_statement") outputTags[node] = pendingShortEcho;
         pendingShortEcho = -1;
     }
@@ -84,10 +95,11 @@ internal sealed partial class PhpDocument
         private bool inTag;
         private bool inComment;
         private byte quote;
+        private string? activeAttribute;
         private string? rawElement;
         private string? openingRawElement;
 
-        internal string? Current => inComment ? "html_comment" : inTag ? (quote == 0 ? "html_tag" : "html_quoted_attribute") :
+        internal string? Current => inComment ? "html_comment" : inTag ? (quote == 0 ? "html_tag" : activeAttribute ?? "html_quoted_attribute") :
             rawElement != null ? rawElement : seenTag ? "html_text" : null;
 
         internal void Read(ReadOnlySpan<byte> text)
@@ -105,12 +117,18 @@ internal sealed partial class PhpDocument
                 {
                     if (quote != 0)
                     {
-                        if (ch == quote) quote = 0;
+                        if (ch == quote)
+                        {
+                            quote = 0;
+                            activeAttribute = null;
+                        }
                     }
                     else if (ch is (byte)'"' or (byte)'\'') quote = ch;
+                    else if (ch == '=') activeAttribute = AttributeContext(text[..i]);
                     else if (ch == '>')
                     {
                         inTag = false;
+                        activeAttribute = null;
                         rawElement = openingRawElement;
                         openingRawElement = null;
                     }
@@ -126,6 +144,19 @@ internal sealed partial class PhpDocument
                     openingRawElement = Tag(tail, "<script"u8) ? "html_script" : Tag(tail, "<style"u8) ? "html_style" : null;
                 }
             }
+        }
+
+        private static string? AttributeContext(ReadOnlySpan<byte> text)
+        {
+            int end = text.Length;
+            while (end > 0 && (text[end - 1] is (byte)' ' or >= (byte)'\t' and <= (byte)'\r')) end--;
+            int start = end;
+            while (start > 0 && (char.IsAsciiLetterOrDigit((char)text[start - 1]) || text[start - 1] is (byte)'-' or (byte)'_' or (byte)':')) start--;
+            if (end - start is < 2 or > 32) return null;
+            string name = System.Text.Encoding.ASCII.GetString(text[start..end]).ToLowerInvariant();
+            return name is "href" or "src" or "srcdoc" or "style" or "action" or "formaction" or "data" or "xlink:href" or "srcset" or
+                "poster" or "background" or "ping" or "manifest" ||
+                name.StartsWith("on", StringComparison.Ordinal) ? "active_attribute:" + name : null;
         }
 
         private static bool Tag(ReadOnlySpan<byte> input, ReadOnlySpan<byte> name)

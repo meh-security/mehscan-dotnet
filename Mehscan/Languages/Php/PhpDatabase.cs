@@ -3,6 +3,8 @@ namespace Mehscan;
 internal sealed partial class PhpDocument
 {
     private const string LaravelDb = "illuminate\\support\\facades\\db";
+    internal const string SqlTextResearch = "php-unlinked-query-text";
+    internal const string FixedSqlProof = "php-fixed-sql-text-alternatives";
 
     private static bool QueryBuilder(string? type) => type is
         "doctrine\\dbal\\query\\querybuilder" or "doctrine\\orm\\querybuilder" or "illuminate\\database\\query\\builder" or EloquentBuilder;
@@ -64,7 +66,12 @@ internal sealed partial class PhpDocument
         var operands = new Dictionary<string, int> { ["query"] = text };
         if (parameters >= 0) operands.Add("parameters", parameters);
         if (receiver >= 0) operands.Add("database", receiver);
-        Emit(rule, call, operands, symbol, ["query-role:sql-text"], fixedRole: FixedText(text) is {} fixedSql ? ("query", fixedSql) : null);
+        string? fixedText = FixedText(text);
+        OperandFact[]? facts = fixedText != null || FixedTextAlternatives(text, 8)
+            ? [new("query", "query_structure", Locate(text), Capture(text).Text, [FixedSqlProof])]
+            : null;
+        Emit(rule, call, operands, symbol, facts == null ? ["query-role:sql-text", SqlTextResearch] : ["query-role:sql-text"], facts,
+            fixedRole: fixedText == null ? null : ("query", fixedText));
     }
 
     private void Parameterization(string rule, int call, int text, int values, string? symbol, int producer = -1)

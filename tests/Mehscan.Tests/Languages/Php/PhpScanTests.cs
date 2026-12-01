@@ -76,6 +76,7 @@ public sealed class PhpScanTests
             function replaced() {
                 $client = curl_init($_GET['target']);
                 curl_setopt($client, CURLOPT_URL, 'https://example.test/');
+                curl_setopt($client, CURLOPT_SSL_VERIFYHOST, 2);
                 curl_exec($client);
             }
 
@@ -91,6 +92,8 @@ public sealed class PhpScanTests
         Assert.Equal("stage_outbound", evidence[request.SinkEvidenceId].EnclosingSymbol);
         Assert.Contains(evidence.Values, row => row.RuleId == "php-filesystem-copy-write");
         Assert.Contains(evidence.Values, row => row.RuleId == "php-http-json-field");
+        var verification = Assert.Single(evidence.Values, row => row.RuleId == "php-curl-tls-validation");
+        Assert.Contains(PhpDocument.EnabledCurlVerification, verification.Tags);
     }
 
     [Fact]

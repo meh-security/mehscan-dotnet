@@ -100,6 +100,7 @@ internal sealed partial class PhpDocument
                 tags: [.. bindings.SelectMany(binding => binding.Facts).Where(fact => fact.Role == "route_registration")
                     .Select(fact => fact.Value.StartsWith("Symfony", StringComparison.Ordinal) ? "symfony" : "laravel").Distinct()],
                 facts: [.. bindings.SelectMany(binding => binding.Facts).Distinct().Take(32)], routeOwner: handler);
+            CollectSymfonyWrite(handler, bindings);
         }
     }
 

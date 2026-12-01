@@ -37,7 +37,12 @@ internal sealed partial class PhpDocument
                 break;
             case "file_put_contents" or "rename" or "unlink" or "rmdir" or "touch":
                 var operands = new Dictionary<string, int> { ["path"] = function == "rename" && args.Length >= 2 ? args[1] : first };
-                if (function == "rename" && args.Length >= 2) operands["source"] = first;
+                if (function == "rename" && args.Length >= 2)
+                {
+                    operands["source"] = first;
+                    operands["filesystem_source"] = first;
+                }
+                if (function == "file_put_contents" && args.Length >= 2) operands["content"] = args[1];
                 Emit("php-filesystem-write", call, operands, function);
                 break;
             case "copy" when args.Length >= 2:

@@ -14,7 +14,6 @@ internal sealed partial class PhpDocument
     private static readonly Availability UnknownAvailability = new("unknown");
     internal const string RelationshipResearch = "php-relationship-research";
     internal const string EncodingContextResearch = "php-encoding-context-research";
-    internal const string FixedInclude = "php-fixed-code-relative-include";
 
     private readonly List<PhpEvidence> evidence = [];
     private readonly List<DirectPath> paths = [];
@@ -59,11 +58,7 @@ internal sealed partial class PhpDocument
                     Emit("php-shell-command-operator", node, new() { ["command"] = node });
                     break;
                 case "include_expression" or "include_once_expression" or "require_expression" or "require_once_expression":
-                    int path = Children(node).FirstOrDefault(-1);
-                    string? target = IncludeTarget(path);
-                    bool exists = target != null && project.File(target) != null && !target.Split('/').Any(segment => segment is "uploads" or "cache" or "storage" or "generated");
-                    Emit("php-file-inclusion", node, new() { ["path"] = path }, tags: exists ? [FixedInclude] : null,
-                        fixedRole: target == null ? null : ("path", target));
+                    CollectInclude(node);
                     break;
             }
         }
@@ -131,6 +126,7 @@ internal sealed partial class PhpDocument
         foreach (string role in relation.Inputs)
         {
             if (!operands.TryGetValue(role, out int operand)) continue;
+            if (role == "content" && sink.RuleId == "php-filesystem-write") continue;
             if (sink.Tags.Contains("process-invocation:direct-api") && role == "arguments") continue;
             int budget = 72;
             foreach (var (origin, trace) in Origins(operand, operand, 10, ref budget))
@@ -155,9 +151,7 @@ internal sealed partial class PhpDocument
         if (node < 0) return [];
         List<(PhpEvidence Source, PathStep[] Trace)>? results = null;
         if (Kind(node) == "variable_name" && LastWrite(node, at) is (>= 0 and var write, true) &&
-            Kind(write) == "augmented_assignment_expression" && FieldText(write, "operator") == ".=" &&
-            Kind(Field(write, "left")) == "variable_name" && MandatoryBefore(write, at) &&
-            !IncludesBetween(write, at).Any() && !PassedBetween(Text(node), write, at))
+            StableAppend(node, write, at))
         {
             int right = Field(write, "right");
             foreach (var (origin, trace) in Origins(node, write, depth - 1, ref budget).Concat(Origins(right, right, depth - 1, ref budget)))
@@ -192,6 +186,7 @@ internal sealed partial class PhpDocument
     private bool EncodedOutput(int operand)
     {
         int expression = StableValue(operand);
-        return Kind(expression) == "function_call_expression" && Resolve(Field(expression, "function"), true) is "htmlspecialchars" or "htmlentities";
+        return Kind(expression) == "function_call_expression" && ExactBuiltin(expression) is "htmlspecialchars" or "htmlentities" &&
+            Arguments(expression) is { Length: > 0 };
     }
 }

@@ -5,16 +5,25 @@ namespace Mehscan;
 
 internal static partial class ReviewBundles
 {
-    public static JsonObject ReviewFacts(string directory, string sourceRoot, string? notes, string? saved, string? output, string? contract)
+    public static JsonObject ReviewFacts(string directory, string sourceRoot, string? notes, string? saved, string? output, string? contract,
+        string? runtime = null)
     {
-        Require((notes == null) != (saved == null) && (notes == null || output != null), "Use --notes INPUT --output FILE to record, or --facts FILE to reuse");
+        Require(new[] { notes, saved, runtime }.Count(path => path != null) == 1 && (saved != null || output != null),
+            "Use --notes INPUT or --runtime INPUT with --output FILE to record, or --facts FILE to reuse");
         string root = BoundRoot(sourceRoot);
         var cache = ReadInventoryCache(directory, root, out var fingerprint);
         var summary = Read(Path.Combine(directory, "inventory.json"));
         Require(Text(summary, "source_fingerprint") == Str(cache["source_fingerprint"]) && Text(summary, "input_fingerprint") == fingerprint,
             "Inventory summary and source cache disagree");
         var known = Array(summary, "entries").SelectMany(e => Contracts(JsonObject.Create(e)!)).Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
-        var data = Read(notes ?? saved!);
+        JsonObject? runtimeBinding = null;
+        JsonElement data;
+        if (runtime != null)
+        {
+            var observations = KotlinRuntimeNotes(runtime, root, cache, summary, out runtimeBinding);
+            data = JsonSerializer.SerializeToElement(observations, OutputContext.Default.JsonObject);
+        }
+        else data = Read(notes ?? saved!);
         if (saved != null)
             Require(Text(data, "source_fingerprint") == Str(cache["source_fingerprint"]) && Text(data, "input_fingerprint") == fingerprint,
                 "Review facts have stale source or scanner inputs");
@@ -52,8 +61,13 @@ internal static partial class ReviewBundles
             if (contract == null || selected == contract)
                 facts.Add((JsonNode)new JsonObject { ["contract"] = selected, ["statement"] = statement, ["citations"] = citations, ["remaining_checks"] = JsonStrings(checks) });
         }
+        if (saved != null && data.TryGetProperty("runtime", out var savedRuntime)) runtimeBinding = JsonObject.Create(savedRuntime);
         var result = new JsonObject { ["source_fingerprint"] = Copy(cache["source_fingerprint"]), ["input_fingerprint"] = fingerprint,
-            ["origin"] = "reviewer_source_note", ["notice"] = "Source binding validates reuse, not the reviewer's reasoning. Compare each caller and effect; no verdict transfers.", ["facts"] = facts };
+            ["origin"] = runtimeBinding == null ? "reviewer_source_note" : "supplied_kotlin_runtime_observation",
+            ["notice"] = runtimeBinding == null ? "Source binding validates reuse, not the reviewer's reasoning. Compare each caller and effect; no verdict transfers." :
+                "The supplied observation is bound to the reviewed source. Confirm the collector and deployment identity before relying on it. No verdict transfers.",
+            ["facts"] = facts };
+        if (runtimeBinding != null) result["runtime"] = runtimeBinding;
         if (output != null)
         {
             byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(result, OutputContext.Default.JsonObject);

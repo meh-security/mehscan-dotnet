@@ -97,6 +97,10 @@ Fineract scan medians were 1,097 ms at `33383ae` and 1,068 ms with fixed-SQL eva
 
 The [Java parity audit](docs/java-parity-audit.md) follows up on JDBC receiver narrowing, URLConnection consumers and fluent Spring Security, and records the remaining differences.
 
+## Kotlin
+
+The Kotlin evidence pass uses the existing native tree-sitter grammar and the shared catalog. It resolves Kotlin API ownership, follows bounded Spring MVC and Ktor request operands, and supplies source context to review inventory and packets. The port audit records reference and Native AOT comparisons, review admission differences and the remaining framework limits. [Kotlin parity audit](docs/kotlin-parity-audit.md)
+
 ## C#, Java and JS/TS parity recheck
 
 Rust v0.19.0 and Release Native AOT were compared across 131 distinct upstream fixture directories and five application workloads. The family counts overlap on mixed-language fixtures. File coverage and parse status matched by path for all three families. The 51 rule and relation YAML files still match the Rust source pin `da94021` byte for byte. [Audit procedure](docs/language-port-checklist.md#establish-the-reference-baseline-before-porting)

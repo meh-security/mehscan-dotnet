@@ -31,28 +31,16 @@ internal static class JavaScanner
         var documents = new JavaDocument?[files.Length];
         Parallel.For(0, files.Length, context.Workers, i =>
         {
-            var file = files[i];
             using var time = context.Profile?.Measure("analysis");
-            try
-            {
-                var source = new SourceText(file, scanInput: true, context.Profile);
-                SyntaxTree tree;
-                using (context.Profile?.Measure("parse_context")) tree = new(Language.Java, source.Bytes);
-                var document = new JavaDocument(file.Relative, tree, source);
-                documents[i] = document;
-                bool damaged = ParseErrors.HasUnsupported(tree);
-                entries[i] = new(new(file.Relative, "java", damaged ? "parse_failed" : "scanned", 0,
-                    damaged ? "parser produced ERROR or missing nodes; retained evidence outside invalid syntax ranges" : null),
-                    document.Evidence, document.Paths);
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
-            {
-                entries[i] = new(new(file.Relative, "java", "unreadable", 0, error.Message), [], []);
-            }
+            var (document, coverage) = Parse(files[i], context.Profile);
+            documents[i] = document;
+            entries[i] = new(coverage, document?.Evidence ?? [], document?.Paths ?? []);
         });
 
         JavaProject project;
         using (context.Profile?.Measure("java_project_context")) project = new(documents.OfType<JavaDocument>());
+        if (files.Length == context.Discovered.Count(file => file.Language == Language.Java))
+            context.JavaTypes = project;
         Parallel.For(0, files.Length, context.Workers, i =>
         {
             if (documents[i] is not {} doc) return;
@@ -81,5 +69,33 @@ internal static class JavaScanner
         var rules = catalog.Items.Select(p => p.Definition.Id).Concat(documents.OfType<JavaDocument>().SelectMany(d => d.ObservedRules))
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         return new(selected == null ? entries : entries.Where(r => selected.Contains(r.Coverage.Path)).ToArray(), rules);
+    }
+
+    internal static JavaProject ProjectTypes(ScanContext context)
+    {
+        if (context.JavaTypes is {} complete) return complete;
+        var files = context.Discovered.Where(file => file.Language == Language.Java).ToArray();
+        if (files.Length == 0) return JavaProject.Empty;
+        var documents = new JavaDocument?[files.Length];
+        Parallel.For(0, files.Length, context.Workers, i => documents[i] = Parse(files[i], context.Profile).Document);
+        return context.JavaTypes = new(documents.OfType<JavaDocument>());
+    }
+
+    private static (JavaDocument? Document, EvidenceCoverage Coverage) Parse(SourceFile file, ScanProfile? profile)
+    {
+        try
+        {
+            var source = new SourceText(file, scanInput: true, profile);
+            SyntaxTree tree;
+            using (profile?.Measure("parse_context")) tree = new(Language.Java, source.Bytes);
+            var document = new JavaDocument(file.Relative, tree, source);
+            bool damaged = ParseErrors.HasUnsupported(tree);
+            return (document, new(file.Relative, "java", damaged ? "parse_failed" : "scanned", 0,
+                damaged ? "parser produced ERROR or missing nodes; retained evidence outside invalid syntax ranges" : null));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return (null, new(file.Relative, "java", "unreadable", 0, error.Message));
+        }
     }
 }

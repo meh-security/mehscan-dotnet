@@ -42,3 +42,4 @@ jobs:
         run: |
           "$RUNNER_TEMP/mehscan/mehscan" --version
           "$RUNNER_TEMP/mehscan/mehscan" catalog explain php-http-request-data
+          "$RUNNER_TEMP/mehscan/mehscan" catalog explain kotlin-jdbc-prepare-query

@@ -118,6 +118,20 @@ internal sealed partial class JavaDocument
             Field(m, "body") >= 0 && FieldText(m, "name") == name && Parameters(m).Count() == arity);
     internal int ParameterName(int method, int slot) => Field(Parameters(method).Skip(slot).FirstOrDefault(-1), "name");
 
+    private bool DeclaresMethod(int owner, string name) => Named(Field(owner, "body"))
+        .Any(n => Kind(n) == "method_declaration" && FieldText(n, "name") == name);
+
+    internal bool FinalClass(int owner) => Kind(owner) == "class_declaration" &&
+        tree.Children(Named(owner).FirstOrDefault(n => Kind(n) == "modifiers", -1)).Any(n => Text(n) == "final");
+
+    internal bool InheritanceOf(int owner, string method, out Location location, out string superclass)
+    {
+        int declaration = Named(owner).FirstOrDefault(n => Kind(n) == "superclass", -1);
+        location = declaration < 0 ? null! : Location(declaration);
+        superclass = TypeReference(Text(Named(declaration).FirstOrDefault(-1)));
+        return Kind(owner) == "class_declaration" && superclass.Length != 0 && !DeclaresMethod(owner, method);
+    }
+
     internal IEnumerable<ForwardedInput> ControllerCalls()
     {
         if (parameterSources.Count == 0) yield break;

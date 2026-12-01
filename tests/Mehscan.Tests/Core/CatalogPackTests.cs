@@ -173,7 +173,7 @@ public sealed class CatalogPackTests
             (string?)r!["id"] == "cwe-915-php-request-to-model-attributes" && (string?)r["role"] == "source");
         Assert.Equal("assigned_fields", (string?)RuleCatalog.Explain("cwe-915-php-request-to-model-attributes")
             ["relation"]!["sink"]!["input_roles"]![0]);
-        Assert.Null(RuleCatalog.Explain("kotlin-exposed-sql-exec")["registered_language_pass"]);
+        Assert.Equal("KotlinScanner", (string?)RuleCatalog.Explain("kotlin-exposed-sql-exec")["registered_language_pass"]);
         Assert.Throws<ArgumentException>(() => RuleCatalog.Explain("missing-rule-or-relationship"));
     }
 

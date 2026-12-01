@@ -26,6 +26,7 @@ internal sealed record EvidenceReport(string SchemaVersion, string Root, string[
 [JsonDerivedType(typeof(PhpEvidence))]
 [JsonDerivedType(typeof(JavaScriptEvidence))]
 [JsonDerivedType(typeof(JavaEvidence))]
+[JsonDerivedType(typeof(KotlinEvidence))]
 [JsonDerivedType(typeof(GoEvidence))]
 [JsonDerivedType(typeof(RustEvidence))]
 [JsonDerivedType(typeof(DotnetEvidence))]

@@ -18,6 +18,7 @@ The solution uses xUnit v3 on Microsoft.Testing.Platform. The coverage command w
 | `Mehscan.Tests/Languages/Dotnet` | ASP.NET request binding, WCF signatures, API ownership, SQL parameters, process arguments, C# recovery, Razor, Blazor and Web Forms |
 | `Mehscan.Tests/Languages/JavaScript` | Express paths, TypeScript aliases and workspace exports, scoped output, React callers, Angular templates, Vue and EJS offsets |
 | `Mehscan.Tests/Languages/Java` | Managed AST matches, Servlet and JDBC paths, Spring handoffs and security policies, archive containment, XML controls, and review admission |
+| `Mehscan.Tests/Languages/Kotlin` | Package and lexical shadowing, Spring MVC and Ktor request paths, exact JDBC operands and prepared-statement context, scripts, impact scope, and mutation review admission |
 | `Mehscan.Tests/Languages/Go` | Import and receiver binding, request paths, SQL proof and review grouping, and module-scoped summaries |
 | `Mehscan.Tests/Languages/Rust` | Imported extractors and SQL, Cargo modules and path dependencies, cross-crate input paths, local length proofs, and source-bound buffer, shared-state and credential reviews |
 | `Mehscan.Tests/Languages/Cpp` | Native call navigation, local buffer evidence, preprocessor availability and reachability |

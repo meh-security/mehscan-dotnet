@@ -38,9 +38,12 @@ internal static partial class ReviewBundles
         var cache = new JsonObject { ["identity_catalog"] = catalog, ["schema_version"] = "38", ["portable_input_fingerprint"] = true,
             ["source_fingerprint"] = fingerprint, ["include_review_material"] = material, ["scan"] = scan };
         if (CatalogPack.Bundled.Revision != CatalogPack.LegacyRevision) cache["rule_catalog_revision"] = CatalogPack.Bundled.Revision;
-        if (HasAnalyzedRust(scan["coverage"]!["languages"]!["rust"]))
+        var languages = scan["coverage"]!["languages"]!;
+        if (HasAnalyzedLanguage(languages["rust"]))
             cache["rust_configuration_revision"] = RustSourceScanner.ReviewRevision;
-        if (scan["coverage"]!["languages"]!["cpp"] != null)
+        if (HasAnalyzedLanguage(languages["kotlin"]))
+            cache["kotlin_effect_revision"] = KotlinScanner.ReviewRevision;
+        if (languages["cpp"] != null)
             cache["cpp_effect_revision"] = NativeEvidence.ReviewRevision;
         job?.Profile?.Finish("source_load");
         BuildReviewEntries(files, scan, catalog, cache, material, job);
@@ -61,9 +64,11 @@ internal static partial class ReviewBundles
         var byId = observations.ToDictionary(e => Str(e["id"])!);
         var groups = observations.Where(e => Str(e["kind"]) != "secret").ToLookup(e => (EvidencePath(e), GroupSymbol(e)));
         var candidates = Objects(ScanCandidates.Build(scan)["candidates"]).ToArray();
+        var kotlin = ReviewKotlinProject(files.Values, material);
         if (job != null)
         {
             job.Files = files;
+            job.Kotlin = kotlin;
             foreach (var file in Objects(scan["coverage"]?["files"]))
                 if (Str(file["path"]) is {} path && (VueSfc.Supports(path) || EjsScripts.Supports(path)) && Str(file["language"]) is {} language)
                     job.EmbeddedLanguages[path] = language;
@@ -169,7 +174,7 @@ internal static partial class ReviewBundles
                 bool sink = Str(anchor["kind"]) == "sink", covered = allUsed.Contains(id);
                 string path = EvidencePath(anchor);
                 bool exactQuerySite = Str(anchor["capability"]) == "database_query" &&
-                    (files[path].Language is AstGrep.Language.Java or AstGrep.Language.Python or AstGrep.Language.Php or AstGrep.Language.Go or AstGrep.Language.Rust or AstGrep.Language.C or AstGrep.Language.Cpp || Tagged(anchor, CsharpDocument.SqlOperandResearchTag) ||
+                    (files[path].Language is AstGrep.Language.Java or AstGrep.Language.Kotlin or AstGrep.Language.Python or AstGrep.Language.Php or AstGrep.Language.Go or AstGrep.Language.Rust or AstGrep.Language.C or AstGrep.Language.Cpp || Tagged(anchor, CsharpDocument.SqlOperandResearchTag) ||
                      Tagged(anchor, JavaScriptDocument.SdkQueryResearchTag) && Words(anchor, "cwe_candidates").SequenceEqual(["CWE-89"]));
                 bool duplicate = covered || (sink && CoveredByPath(anchor, pathSinks[path], exactQuerySite)) || Superseded(anchor, local);
                 bool suppressed = duplicate || FixedOperand(anchor) || FixedJavaScriptOperand(anchor) || (Str(anchor["rule_id"]) == "csharp-cookie-httponly-flag" && CaptureText(anchor, "http_only") == "true");
@@ -197,7 +202,7 @@ internal static partial class ReviewBundles
             }
         }
 
-        var (markers, accounting) = MutationPage(files.Values, scan, markerPage, material);
+        var (markers, accounting) = MutationPage(files.Values, scan, markerPage, material, kotlin);
         if (job != null)
         {
             foreach (var marker in markers) job.Evidence.TryAdd(Str(marker["id"])!, marker);
@@ -268,7 +273,7 @@ internal static partial class ReviewBundles
                  Tagged(anchor, CsharpDocument.SqlOperandResearchTag) || Tagged(anchor, GoDocument.SqlResearchTag) ||
                  Tagged(anchor, RustDocument.SqlResearchTag) || Tagged(anchor, NativeDocument.SqlResearchTag) ||
                  Tagged(anchor, PythonDocument.SqlExpressionResearch) || Tagged(anchor, PythonDocument.NoSqlResearch) ||
-                 Tagged(anchor, PhpDocument.SqlTextResearch)))
+                 Tagged(anchor, PhpDocument.SqlTextResearch) || Tagged(anchor, KotlinDocument.OperandResearch)))
             entry["value_hint"] = new JsonObject { ["reason"] = "sdk_query_operand_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Trace the exact query operand through its caller, helper, or branch to determine whether input can alter query structure." };
         else if (kind == "observation" && Str(anchor["rule_id"]) == JavaDocument.UnresolvedUrlConnectionRule)

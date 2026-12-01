@@ -22,11 +22,16 @@ internal static partial class ReviewBundles
             "Rule catalog changed; rebuild the review inventory");
         var scan = cache["scan"]!.AsObject();
         if (scan["impact_scope"] is JsonObject scope) CheckSnapshot(scope, root);
-        var languages = scan["coverage"]!["languages"]!;
+        var coverage = scan["coverage"]!;
+        var languages = coverage["languages"]!;
+        Require(!Objects(coverage["files"]).Any(f => Str(f["language"]) == "kotlin" &&
+            Str(f["reason"]) == "source analysis unavailable for this language") &&
+            (!HasAnalyzedLanguage(languages["kotlin"]) || Str(cache["kotlin_effect_revision"]) == KotlinScanner.ReviewRevision),
+            "Kotlin evidence coverage changed; rebuild the review inventory");
         Require(languages["cpp"] == null || Str(cache["cpp_effect_revision"]) is NativeEvidence.ReviewRevision or "exceptional-collection-cleanup-v3",
             "C++ inventory configuration changed");
         string? rustRevision = Str(cache["rust_configuration_revision"]);
-        Require(!HasAnalyzedRust(languages["rust"]) || rustRevision is "typed-source-and-raw-memory-v22" or
+        Require(!HasAnalyzedLanguage(languages["rust"]) || rustRevision is "typed-source-and-raw-memory-v22" or
             "managed-rust-source-v1" or "managed-rust-source-v2" or "managed-rust-source-v3" or RustSourceScanner.ReviewRevision,
             "Source inventory configuration changed");
         Require(RepositoryFingerprint(root) == Str(cache["source_fingerprint"]), "Review inventory is stale: source files changed");
@@ -35,8 +40,8 @@ internal static partial class ReviewBundles
         return cache;
     }
 
-    private static bool HasAnalyzedRust(JsonNode? rust) =>
-        Num(rust?["scanned"]) > 0 || Num(rust?["parse_failed"]) > 0 || Num(rust?["evidence"]) > 0;
+    private static bool HasAnalyzedLanguage(JsonNode? language) =>
+        Num(language?["scanned"]) > 0 || Num(language?["parse_failed"]) > 0 || Num(language?["evidence"]) > 0;
 
     private static string InventoryFingerprint(JsonObject cache)
     {

@@ -65,7 +65,8 @@ internal static partial class ReviewBundles
             return result;
         }
 
-        private JsonObject SourceFact(string role, string symbol, JsonNode location, int first, int last, string? evidenceId, string engine, ref bool cut, JsonObject? observation = null, int? margin = null)
+        private JsonObject SourceFact(string role, string symbol, JsonNode location, int first, int last, string? evidenceId, string engine, ref bool cut,
+            JsonObject? observation = null, int? margin = null, bool exact = false, string? note = null)
         {
             var anchor = location.Deserialize(OutputContext.Default.Location)!;
             if (!sources.TryGetValue(anchor.Path, out var source)) sources.Add(anchor.Path, source = new(input.Files[anchor.Path]));
@@ -76,7 +77,7 @@ internal static partial class ReviewBundles
                     .Select(f => f["location"]?.Deserialize(OutputContext.Default.Location)).FirstOrDefault(l => l != null && l.Path == anchor.Path &&
                         l.Start.ByteOffset <= anchor.Start.ByteOffset && l.End.ByteOffset >= anchor.End.ByteOffset && l.End.ByteOffset - l.Start.ByteOffset <= 1536);
             bool clipped = false;
-            var range = owner ?? source.ReviewWindow(Math.Max(1, first - (margin ?? context)), last + (margin ?? context), anchor, out clipped);
+            var range = exact ? anchor : owner ?? source.ReviewWindow(Math.Max(1, first - (margin ?? context)), last + (margin ?? context), anchor, out clipped);
             cut |= clipped;
             var bytes = source.Bytes.AsSpan(range.Start.ByteOffset, range.End.ByteOffset - range.Start.ByteOffset);
             byte[]? redacted = null;
@@ -93,7 +94,7 @@ internal static partial class ReviewBundles
             }
             string excerpt = Encoding.UTF8.GetString(redacted == null ? bytes : redacted);
             var point = JsonSerializer.SerializeToNode(range, OutputContext.Default.Location)!;
-            return NeighborhoodFact(role, symbol, point, excerpt, "textual", engine, evidenceId);
+            return NeighborhoodFact(role, symbol, point, note == null ? excerpt : note + "\n" + excerpt, exact ? "ast" : "textual", engine, evidenceId);
         }
 
         private static JsonObject Basis(JsonObject evidence)

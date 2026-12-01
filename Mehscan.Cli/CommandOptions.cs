@@ -37,7 +37,7 @@ internal static partial class Program
         "source-review-admit" => ["--inventory", "--input", "--source-plan", "--output"],
         "source-review-check" => ["--inventory", "--input", "--source-plan"],
         "source-review-plan" => ["--close-receipt", "--inventory", "--review-ids", "--include-supporting-source"],
-        "review-facts" => ["--inventory", "--notes", "--facts", "--output", "--contract"],
+        "review-facts" => ["--inventory", "--notes", "--facts", "--output", "--contract", "--runtime"],
         "review-inventory" => ["--changed-from", "--files-from", "--diff-mode", "--target", "--merge-base", "--continue-from", "--marker-page", "--output", "--repository-key", "--source-repository-key", "--include-review-material", "--timings"],
         "state-work" => ["--project-run", "--claim", "--store", "--stream", "--inventory", "--source-root", "--generation", "--owner", "--review-ids", "--resume-only", "--assignment", "--read-completed-assignment", "--skill-root", "--provider-contract", "--memory-mode", "--memory-store"],
         "state-allocate" => ["--project-run", "--claim", "--store", "--stream", "--inventory", "--source-root", "--generation", "--owner", "--work-package", "--worker", "--reserve-calls", "--operation-key", "--skill-root", "--provider-contract", "--memory-mode", "--memory-store"],

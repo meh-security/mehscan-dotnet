@@ -11,8 +11,13 @@ internal static partial class ReviewBundles
     private static readonly string[] MutationVerbs = ["update", "delete", "remove", "destroy", "save", "persist", "assign", "invite", "revoke", "cancel", "edit", "create", "approve", "publish", "archive", "enable", "disable", "transfer", "reset"];
     private static readonly string[] MutationAttributes = ["HttpPost", "HttpPut", "HttpPatch", "HttpDelete"];
 
-    private static (List<JsonObject> Evidence, JsonObject Accounting) MutationPage(IEnumerable<SourceFile> files, JsonObject scan, int page, bool material)
+    private static Lazy<KotlinDocument.ReviewProject> ReviewKotlinProject(IEnumerable<SourceFile> files, bool material) =>
+        new(() => new(files.Where(file => material || !IsReviewMaterial(file.Relative))));
+
+    private static (List<JsonObject> Evidence, JsonObject Accounting) MutationPage(IEnumerable<SourceFile> files, JsonObject scan, int page, bool material,
+        Lazy<KotlinDocument.ReviewProject>? kotlin = null)
     {
+        kotlin ??= ReviewKotlinProject(files, material);
         var order = ChangedSnapshot.PathOrder;
         var groups = new List<JsonObject>();
         var existing = Objects(scan["evidence"]).ToLookup(e => Str(e["location"]!["path"])!);
@@ -22,12 +27,12 @@ internal static partial class ReviewBundles
         var included = Objects(scope?["included_files"]).Select(e => Str(e["path"])!).ToHashSet(StringComparer.Ordinal);
         groups.AddRange(existing.SelectMany(file => file).Where(e => Tagged(e, PythonDocument.MutationTag) &&
             (material || !IsReviewMaterial(EvidencePath(e)))));
-        foreach (var file in files.Where(f => f.Language is Language.Csharp or Language.Java || JavaScriptAnalysis.Supports(f.Language)).OrderBy(f => f.Relative, order))
+        foreach (var file in files.Where(f => f.Language is Language.Csharp or Language.Java or Language.Kotlin || JavaScriptAnalysis.Supports(f.Language)).OrderBy(f => f.Relative, order))
         {
             if ((!material && IsReviewMaterial(file.Relative)) || new FileInfo(file.FullPath).Length > 512 * 1024 ||
                 (policy is "changed_files" or "impact_scope" && !included.Contains(file.Relative)) ||
                 (policy == "changed_locations" && !changed.ContainsKey(file.Relative))) continue;
-            foreach (var fact in MutationMarkers(file, existing[file.Relative]))
+            foreach (var fact in MutationMarkers(file, existing[file.Relative], kotlin))
             {
                 if (policy == "changed_locations" && changed[file.Relative]["changed_lines"] is JsonArray { Count: > 0 } ranges &&
                     !ranges.Any(r => Num(r!["start"]) <= Num(fact["location"]!["end"]!["line"]) && Num(r["end"]) >= Num(fact["location"]!["start"]!["line"]))) continue;
@@ -66,9 +71,34 @@ internal static partial class ReviewBundles
             ["admitted"] = selected.Count, ["budget_deferred"] = recognized - previous - selected.Count });
     }
 
-    private static List<JsonObject> MutationMarkers(SourceFile file, IEnumerable<JsonObject> known)
+    private static List<JsonObject> MutationMarkers(SourceFile file, IEnumerable<JsonObject> known, Lazy<KotlinDocument.ReviewProject> kotlin)
     {
         var results = new SortedDictionary<int, JsonObject>();
+        if (file.Language == Language.Kotlin)
+        {
+            if (kotlin.Value.Find(file.Relative) is not {} document) return [];
+            var kotlinSource = document.ReviewSource;
+            foreach (var (lo, hi, symbol, effect, handlers, facts) in document.MutationSites(kotlin.Value))
+            {
+                if (symbol.Length == 0 || Bootstrap(symbol)) continue;
+                string excerpt = Encoding.UTF8.GetString(kotlinSource.Bytes.AsSpan(lo, hi - lo));
+                if (MutationEvidence(file, kotlinSource, known, lo, hi, excerpt, symbol, effect, handlers) is {} marker)
+                {
+                    var policy = known.Where(e => Str(e["rule_id"]) == "kotlin-method-authorization" &&
+                            Str(e["enclosing_symbol"]) == symbol && Num(e["location"]?["start"]?["byte_offset"]) >= (ulong)lo &&
+                            Num(e["location"]?["end"]?["byte_offset"]) <= (ulong)hi)
+                        .SelectMany(e => Objects(e["context"]?["operand_facts"]))
+                        .Where(e => Str(e["role"])?.StartsWith("kotlin_spring_method_security", StringComparison.Ordinal) == true)
+                        .DistinctBy(WireJson).Select(e => e.DeepClone()).ToList();
+                    policy.AddRange(facts.Select(f => new JsonObject {
+                        ["role"] = f.Role, ["kind"] = f.Kind, ["location"] = JsonSerializer.SerializeToNode(f.Location, OutputContext.Default.Location),
+                        ["value"] = f.Value, ["remaining_checks"] = ScanReport.Strings(f.RemainingChecks) }));
+                    if (policy.Count != 0) marker["context"]!["operand_facts"] = new JsonArray([.. policy]);
+                    results[lo] = marker;
+                }
+            }
+            return [.. results.Values];
+        }
         SourceText source;
         try { source = new(file); } catch (InvalidDataException) { return []; }
         if (JavaScriptAnalysis.Supports(file.Language)) return JavaScriptMutationMarkers(file, source, known);

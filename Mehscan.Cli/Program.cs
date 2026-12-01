@@ -121,7 +121,7 @@ internal static partial class Program
         if (command == "review-facts")
         {
             Write(ReviewBundles.ReviewFacts(Required("--inventory"), root, options.GetValueOrDefault("--notes"), options.GetValueOrDefault("--facts"),
-                options.GetValueOrDefault("--output"), options.GetValueOrDefault("--contract")), OutputContext.Default.JsonObject);
+                options.GetValueOrDefault("--output"), options.GetValueOrDefault("--contract"), options.GetValueOrDefault("--runtime")), OutputContext.Default.JsonObject);
             return;
         }
         if (command is "state-work" or "state-allocate" or "state-release" or "state-pending" or "state-pending-batch" or "state-fact" or "state-plan" or "state-claim" or "state-record" or "state-end" or "state-history" or "state-status")

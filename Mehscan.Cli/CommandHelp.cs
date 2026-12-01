@@ -78,7 +78,7 @@ internal static partial class Program
         mehscan investigate source-review-check [ROOT] --inventory DIR --input FILE [--source-plan FILE]
         mehscan investigate source-review-plan --close-receipt FILE [--include-supporting-source true|false]
         mehscan investigate source-review-plan [ROOT] --inventory DIR [--review-ids ID,ID] [--include-supporting-source true|false]
-        mehscan investigate review-facts [ROOT] --inventory DIR (--notes INPUT --output FILE | --facts FILE) [--contract KEY]
+        mehscan investigate review-facts [ROOT] --inventory DIR (--notes INPUT --output FILE | --runtime INPUT --output FILE | --facts FILE) [--contract KEY]
         mehscan investigate review-inventory [ROOT] --output DIR [--changed-from REF | --files-from FILE] [--diff-mode files|impact|full]
         mehscan investigate review-inventory [ROOT] --continue-from DIR --marker-page N --output DIR
         mehscan investigate review-bundles [ROOT] --output DIR [--max-bytes N] [--max-reviews N] [--max-total-reviews N]

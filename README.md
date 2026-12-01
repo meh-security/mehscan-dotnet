@@ -1,6 +1,6 @@
 # Mehscan for .NET 11
 
-Mehscan’s .NET 11 CLI runs structural queries, declarative rules and evidence scans for C#, Razor, Blazor, Web Forms, Go, Rust, Java, JavaScript, JSX, TypeScript, TSX, EJS, Vue, Python, Ruby, PHP, Blade, C and C++. Python evidence currently covers a subset of the reference rules. Scans can target a directory, Git changes or a file list. The C# ast-grep matcher and its internal tree-sitter runtime parse C#, Go, HTML, Java, JavaScript, JSX, PHP, Python, Rust, TypeScript and TSX directly from UTF-8. The remaining structural-query languages use native tree-sitter. [Port status and verification](MIGRATION.md)
+Mehscan’s .NET 11 CLI runs structural queries, declarative rules and evidence scans for C#, Razor, Blazor, Web Forms, Go, Rust, Java, Kotlin, JavaScript, JSX, TypeScript, TSX, EJS, Vue, Python, Ruby, PHP, Blade, C and C++. Python evidence currently covers a subset of the reference rules. Scans can target a directory, Git changes or a file list. The C# ast-grep matcher and its internal tree-sitter runtime parse C#, Go, HTML, Java, JavaScript, JSX, PHP, Python, Rust, TypeScript and TSX directly from UTF-8. The remaining structural-query languages use native tree-sitter. [Port status and verification](MIGRATION.md)
 
 For rule syntax, relationships and the catalog inspection command, see the [catalog authoring guide](docs/rule-catalog.md).
 
@@ -73,6 +73,10 @@ The source analysis resolves ES imports, CommonJS bindings, package re-exports, 
 
 Run `mehscan scan ./service --format json` for Java evidence and bounded source paths. The scanner reads checked-in `.java` files and resolves imports, local types and unique Spring controller-to-service handoffs from source. It covers Servlet and Spring input, JDBC and Spring Data, filesystem and archive operations, HTTP clients, XML and deserialization, output encoding, and security configuration. `investigate review-inventory` exposes the same evidence through Value and Comprehensive selection. [Java verification](MIGRATION.md#java)
 
+## Scanning Kotlin
+
+Run `mehscan scan ./service --format json` for `.kt` and `.kts` evidence. The scanner applies the shared Kotlin catalog, resolves supported JVM receivers, and links Spring MVC and Ktor request operands through bounded helper returns and Spring Data property writes and reads. `investigate review-inventory` exposes Value and Comprehensive selection with source context for Spring method security and configured Ktor modules. Rebuild a saved inventory if the scanner reports a Kotlin analysis revision change. [Kotlin port audit](docs/kotlin-parity-audit.md)
+
 ## Scanning Go
 
 Run `mehscan scan ./service --format json` for Go evidence and paths. The Go pass resolves import aliases, receiver types, struct fields, and unique helpers within a package or across scanned packages in a `go.mod` module. It also resolves supported methods promoted through embedded types. It covers HTTP and gRPC inputs, `database/sql`, pgx, sqlx, GORM, XORM, MongoDB, LDAP, process launches, filesystem operations, templates, cookies and transport policy. Fixed SQL stays in evidence and its proof is available in the review inventory audit. Traced SQL inputs enter Value and unresolved query observations enter Comprehensive. [Go verification](MIGRATION.md#go)
@@ -129,6 +133,8 @@ Create a review inventory with `mehscan investigate review-inventory ROOT --outp
 Use `investigate source-review-plan ROOT --inventory DIR` to prepare byte-bounded source assignments from a saved inventory. The plan records exclusions for supporting code, including schema-only EF migrations and passive C# data shapes. `--include-supporting-source true` expands the assignment scope. A project close receipt supplies the comprehensive review selection. Use `investigate source-review-check ROOT --inventory DIR --input admission.json` to validate a proposal and its citations against the assigned source. To save those questions for review, run `investigate source-review-admit ROOT --inventory DIR --input admission.json --output NEW_DIR`. The output directory contains the derived inventory, coverage overview and source-bound scan cache. The command returns a review ID for each proposal. Both commands also accept a separate plan file with `--source-plan FILE`.
 
 Use `investigate review-facts ROOT --inventory DIR --notes notes.json --output facts.json` to attach reviewer notes to an inventory. Each note supplies a contract, a statement, source line citations and remaining checks. Reopen it with `--facts facts.json` to verify the citations against the current source. An optional `--contract` selects one set of notes.
+
+Use `--runtime observations.json` in place of `--notes` to record a supplied Kotlin deployment observation. Ktor module and Spring method-security observations bind to the exact review, scan fingerprint and cited source hashes. [Kotlin runtime observation format](docs/kotlin-parity-audit.md#kotlin-runtime-observations)
 
 For a large ASP.NET review, `investigate review-inventory ROOT --continue-from DIR --marker-page N --output NEXT_DIR` opens the next page of mutation-handler questions. The inventory overview records how many markers were recognized, admitted and deferred.
 
@@ -276,7 +282,7 @@ Run `mehscan scan . --format evidence` on a Ruby project. The scanner parses eac
 
 When a controller action passes a recognized request parameter directly to an operation, `security_paths` links the exact source and sink evidence IDs. Each path records both source ranges and the uncertainty around runtime method dispatch. A local `params` binding, a method override, or ambiguous framework ancestry prevents that link. Library observations that require a load carry its source range.
 
-Reports whose selected scope includes Ruby, PHP, C# or an ASP.NET template use `mehscan.source-evidence/v1`. They combine the selected language records in the `evidence` array and include `security_paths`, which can be empty. Other selections keep the existing `mehscan.native-call-evidence/v1` format. Check the report's `schema_version` when consuming mixed repositories. Each file's coverage count reflects the observations returned after change filtering.
+Evidence reports whose selected scope includes Ruby, PHP, Kotlin, C# or an ASP.NET template use `mehscan.source-evidence/v1`. They combine the selected language records in the `evidence` array and include `security_paths`, which can be empty. The native call-only evidence format is `mehscan.native-call-evidence/v1`. Check the report's `schema_version` when consuming mixed repositories. Each file's coverage count reflects the observations returned after change filtering.
 
 ## C and C++ call evidence
 

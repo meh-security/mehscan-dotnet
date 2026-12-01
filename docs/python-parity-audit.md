@@ -133,3 +133,13 @@ The runtime pass records explicit Django and Flask settings and resolves PyJWT s
 The query pass binds PyMongo and Motor collections and boto3 DynamoDB clients and tables. Request data can reach whole filters, nested query values and DynamoDB expressions. Fixed MongoDB filters distinguish ordinary scalar values from untrusted document structure. Bound DynamoDB condition builders carry fixed attribute names and separate values. A mutated container is left for query-shape research. Supported writes can contribute to the registered-handler mutation review.
 
 All 294 Release tests passed. Release Native AOT kept Value at 5, 65 and 48 reviews in Flask, Open WebUI and NetBox respectively. Open WebUI added three Comprehensive reviews and NetBox added one. Median scan times were 101.7 ms, 933.0 ms and 2,000.3 ms respectively, with matching one-worker and four-worker reports.
+
+## OpenAPI, templates, uploads, and credential logs
+
+OpenAPI operation IDs can bind to source-owned Connexion handlers. Explicit contract parameters and JSON body names supply request inputs and cite the contract location. Static contracts retain declared route metadata and do not establish deployment. The two pinned OpenAPI fixtures recovered all four reference paths, including a local Jinja render and cross-file producer calls.
+
+Django and Flask rendering can bind named context values to a unique repository template. Evidence cites explicit raw output, disabled autoescaping, or supported inline script interpolation at the actual slot. An ordinary escaped slot or an ambiguous template name remains outside this evidence. Review sweeps retain the template excerpt. The reference Django template fixture now produces four paths. The remaining path requires a proved HTML formatting control.
+
+The upload pass distinguishes a bound multipart filename from byte content and a server-generated temporary path. Source-file writes use the bound handle, write mode and destination suffix, and preserve content exposure independently of path selection. Credential logging requires an exact logger and a request-backed credential field. Bounded prefix output, length-only logging and unrelated receivers remain outside that finding.
+
+All 298 Release tests passed. Native AOT kept the three pinned apps at their previous Value and Comprehensive review counts. Open WebUI gained 12 upload observations. Median scan times were 97.6 ms for Flask, 947.9 ms for Open WebUI and 1,934.3 ms for NetBox over seven alternating fresh-process pairs after warm-up. One-worker and four-worker reports matched.

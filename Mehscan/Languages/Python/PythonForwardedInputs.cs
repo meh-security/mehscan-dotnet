@@ -119,7 +119,7 @@ internal sealed partial class PythonDocument
         return Kind(parent) == "await";
     }
 
-    private ArgumentSlot[]? Signature(int function)
+    private ArgumentSlot[]? Signature(int function, bool allowVariadic = false)
     {
         List<ArgumentSlot> parameters = [];
         bool positional = true;
@@ -132,6 +132,13 @@ internal sealed partial class PythonDocument
                 continue;
             }
             if (kind == "keyword_separator")
+            {
+                positional = false;
+                continue;
+            }
+            if (allowVariadic && (kind is "list_splat_pattern" or "dictionary_splat_pattern" ||
+                kind == "typed_parameter" && Children(node).FirstOrDefault(-1) is >= 0 and var declarator &&
+                Kind(declarator) is "list_splat_pattern" or "dictionary_splat_pattern"))
             {
                 positional = false;
                 continue;

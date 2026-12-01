@@ -25,6 +25,7 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
         var localModules = project.LocalModules;
         bindingModules = localModules;
         var ingress = RequestReads(request, localModules);
+        AddUploadInputs(definitions, ingress);
         requestInputs = ingress;
         List<PythonEvidence> evidence = [.. ingress.Values];
         List<DirectPath> paths = [];
@@ -35,6 +36,7 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
             AddPrimitiveBoundary(call, function, symbol, Emit);
             if (symbol == null) continue;
             AddIdentityPolicy(call, symbol, evidence);
+            AddTemplateOutput(call, symbol, project.Templates, evidence, ingress, paths);
             if (mutations != null) AddFilesystemMutation(call, symbol.Canonical, localModules);
             if (!catalog.Contains(symbol.Canonical) || !Valid(call)) continue;
             var location = Locate(call);
@@ -52,8 +54,10 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
             }
         }
         AddRoutes(route, evidence);
-        AddDjangoHandlers(evidence);
+        AddResolvedHandlers(evidence);
         AddFrameworkRuntimePolicy(project, evidence);
+        AddSourceContentWrites(evidence, ingress, paths);
+        AddCredentialLogging(ingress, evidence);
         AddSql(definitions, project, evidence, ingress, paths);
         AddDjangoQueries(project, definitions, evidence, ingress, paths);
         AddNoSql(project, definitions, evidence, ingress, paths);
@@ -76,7 +80,7 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
             evidence.Add(observation);
             if (rule.Kind != "sink") return;
             bool composition = rule.Capability is "dynamic_code_execution" or "process_execution" or "html_output" or "redirect" or
-                "outbound_network_request" or "filesystem_read" or "filesystem_write" or "deserialization" or "xml_parsing";
+                "outbound_network_request" or "filesystem_read" or "filesystem_write" or "deserialization" or "xml_parsing" or "template_evaluation";
             AddForwardedSink(site, observation, operands, composition);
             if (ingress.Count != 0) LinkDirectInputs(observation, operands, ingress, paths, composition);
         }

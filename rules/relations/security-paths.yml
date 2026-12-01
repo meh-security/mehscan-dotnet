@@ -42,7 +42,7 @@
 
 - id: cwe-94-remote-request-to-dynamic-code
   version: 3
-  source: { capabilities: [http_request_data, rpc_request_data, external_input] }
+  source: { capabilities: [http_request_data, rpc_request_data, external_input, uploaded_file_content] }
   sink:
     capability: dynamic_code_execution
     input_roles: [code]
@@ -268,7 +268,7 @@
 
 - id: cwe-94-remote-request-to-python-source-content-write
   version: 1
-  source: { capabilities: [http_request_data, rpc_request_data, external_input] }
+  source: { capabilities: [http_request_data, rpc_request_data, external_input, uploaded_file_content] }
   sink:
     capability: filesystem_write
     input_roles: [content]

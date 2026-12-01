@@ -195,6 +195,12 @@ internal sealed partial class PythonDocument
         if (Kind(function) == "attribute" && Name(function, "attribute") == "format" &&
             String(Field(function, "object")) is { Length: <= 4096 } format)
             return FormatInputs(format, Args(call));
+        if (objectBodyParameters.Count != 0 && Kind(function) == "attribute" && Name(function, "attribute") == "get")
+        {
+            int receiver = Field(function, "object");
+            if (objectBodyParameters.Contains(RouteParameterSource(StableValue(receiver))) && Args(call).Operand(0, null) >= 0)
+                return [receiver];
+        }
         return [];
     }
 

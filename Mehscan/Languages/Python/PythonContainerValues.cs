@@ -8,9 +8,10 @@ internal sealed partial class PythonDocument
     {
         int value = StableValue(expression);
         if (Kind(value) is not ("dictionary" or "list" or "set")) return value;
-        changedContainers ??= ContainerWrites();
-        return changedContainers.Contains(value) ? -1 : value;
+        return ContainerChanged(value) ? -1 : value;
     }
+
+    private bool ContainerChanged(int value) => (changedContainers ??= ContainerWrites()).Contains(value);
 
     private HashSet<int> ContainerWrites()
     {
@@ -33,7 +34,7 @@ internal sealed partial class PythonDocument
         void Mark(int receiver)
         {
             int origin = StableValue(receiver);
-            if (Kind(origin) is "dictionary" or "list" or "set") changed.Add(origin);
+            if (origin >= 0) changed.Add(origin);
         }
     }
 

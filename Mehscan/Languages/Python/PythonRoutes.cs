@@ -10,7 +10,8 @@ internal sealed partial class PythonDocument
     private readonly Dictionary<int, List<RouteBinding>> routedHandlers = [];
     private sealed record RouteEntry(int Site, int Template, int Reference, PythonHttpRoute[] Routes, Location[] Mounts, OperandFact[] Facts,
         int LocalHandler = -1);
-    private sealed record RouteBinding(string Framework, string Template, Location Registration, PythonHttpRoute[] Routes, bool Regex, Location[] Mounts);
+    private sealed record RouteBinding(string Framework, string Template, Location Registration, PythonHttpRoute[] Routes, bool Regex, Location[] Mounts,
+        string[]? DeclaredParameters, string[]? ObjectBodies);
     private static readonly HashSet<string> HttpMethods = new(StringComparer.Ordinal)
         { "get", "post", "put", "patch", "delete", "head", "options", "trace" };
 
@@ -215,11 +216,11 @@ internal sealed partial class PythonDocument
             .DistinctBy(route => (route.Method, route.Path))];
 
     private void RegisterHandler(int handler, string framework, string template, Location registration, PythonHttpRoute[] routes,
-        Location[] mounts, bool regex = false)
+        Location[] mounts, bool regex = false, string[]? declaredParameters = null, string[]? objectBodies = null)
     {
         if (!Valid(handler)) return;
         if (!routedHandlers.TryGetValue(handler, out var registrations)) routedHandlers[handler] = registrations = [];
-        if (registrations.Count < 16) registrations.Add(new(framework, template, registration, routes, regex, mounts));
+        if (registrations.Count < 16) registrations.Add(new(framework, template, registration, routes, regex, mounts, declaredParameters, objectBodies));
     }
 
     private void AddRoutes(RuleDefinition rule, List<PythonEvidence> output)

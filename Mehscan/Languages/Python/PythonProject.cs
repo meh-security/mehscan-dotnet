@@ -10,10 +10,12 @@ internal sealed class PythonProject
     private readonly Dictionary<RouteObject, List<Mount>> mounts = [];
     private readonly HashSet<string> moduleRoots = new(StringComparer.Ordinal);
     internal IReadOnlySet<string> LocalModules { get; }
+    internal PythonTemplates Templates { get; }
 
-    internal PythonProject(PythonDocument[] documents, IReadOnlySet<string> localModules)
+    internal PythonProject(PythonDocument[] documents, IReadOnlySet<string> localModules, List<SourceFile> discovered)
     {
         LocalModules = localModules;
+        Templates = new(discovered);
         foreach (var document in documents)
         {
             string module = ModuleName(document.Path);
@@ -31,6 +33,8 @@ internal sealed class PythonProject
         foreach (var document in documents) document.IndexRouteObjects(this);
         foreach (var document in documents) document.IndexRouteMounts(this);
         foreach (var document in documents) document.IndexRouteEntries(this);
+        if (documents.FirstOrDefault(document => document.UsesConnexion) is {} connector)
+            connector.IndexOpenApi(this, [.. discovered.Where(PythonDocument.OpenApiFile)]);
     }
 
     private static void Add(Dictionary<string, PythonDocument?> index, string name, PythonDocument document)

@@ -171,6 +171,16 @@ internal sealed partial class PythonDocument
     private void AddMemberBoundary(int call, int function, Action<string, int, Dictionary<string, int>, ResolvedSymbol?> emit)
     {
         string method = Name(function, "attribute");
+        if (method is "render" or "render_async")
+        {
+            if (method == "render_async" && !Awaited(call)) return;
+            int template = StableValue(Field(function, "object"));
+            if (Kind(template) == "call" && Resolve(Field(template, "function"), bindingModules) is
+                { Canonical: "jinja2.Template" or "jinja2.environment.Template" } templateCtor &&
+                Args(template).Operand(0, "source") is >= 0 and var templateSource)
+                emit(JinjaEvaluation.Id, call, new() { ["template"] = templateSource }, MemberSymbol(function, templateCtor, method));
+            return;
+        }
         if (method is not ("read_text" or "read_bytes" or "write_text" or "write_bytes" or "unlink" or "open" or "resolve" or "absolute" or "xpath"))
             return;
         int receiver = Field(function, "object");
@@ -201,18 +211,28 @@ internal sealed partial class PythonDocument
             if (!args.OpaqueKeywords && args.FixedPositionalCount && !args.HasKeyword("mode")) emit(FilesystemRead, call, new() { ["path"] = path }, symbol);
             return;
         }
-        if (String(StableValue(mode)) is not { Length: > 0 and <= 4 } literal) return;
+        if (!TryFileMode(mode, out bool reads, out bool writes)) return;
+        var operands = new Dictionary<string, int> { ["path"] = path, ["mode"] = mode };
+        if (reads) emit(FilesystemRead, call, operands, symbol);
+        if (writes) emit(FilesystemWrite, call, operands, symbol);
+    }
+
+    private bool TryFileMode(int mode, out bool reads, out bool writes)
+    {
+        reads = writes = false;
+        if (String(StableValue(mode)) is not { Length: > 0 and <= 4 } literal) return false;
         int accesses = 0;
         char access = 'r';
         foreach (char flag in literal)
         {
             if (flag is 'r' or 'w' or 'a' or 'x') { access = flag; accesses++; }
-            else if (flag is not ('b' or 't' or '+')) return;
+            else if (flag is not ('b' or 't' or '+')) return false;
         }
-        if (accesses != 1 || literal.Distinct().Count() != literal.Length || literal.Contains('b') && literal.Contains('t')) return;
-        var operands = new Dictionary<string, int> { ["path"] = path, ["mode"] = mode };
-        if (access == 'r' || literal.Contains('+')) emit(FilesystemRead, call, operands, symbol);
-        if (access != 'r' || literal.Contains('+')) emit(FilesystemWrite, call, operands, symbol);
+        if (accesses != 1 || literal.Distinct().Count() != literal.Length || literal.Contains('b') && literal.Contains('t')) return false;
+        bool update = literal.Contains('+');
+        reads = access == 'r' || update;
+        writes = access != 'r' || update;
+        return true;
     }
 
     private (int Path, ResolvedSymbol Constructor)? PathObject(int node)

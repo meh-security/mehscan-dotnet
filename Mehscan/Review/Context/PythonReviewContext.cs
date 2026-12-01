@@ -11,7 +11,8 @@ internal static partial class ReviewBundles
             bool truncated = false;
             foreach (var fact in Objects(anchor["context"]?["operand_facts"]).Where(f => V(f, "kind") == "semantic_definition")
                 .Where(f => V(f, "role") is "query_producer" or "database_receiver" or "mutation_effect" or "mutation_handoff" or
-                    "mutation_registration" or "route_registration" or "route_guard" or "route_dependency" or "orm_model" or "queryset_producer")
+                    "mutation_registration" or "route_registration" or "route_guard" or "route_dependency" or "orm_model" or "queryset_producer" or
+                    "html_template_binding" or "credential_source")
                 .OrderBy(f => V(f, "role") == "mutation_registration").Take(8))
             {
                 if (fact["location"] is not {} location || Str(location["path"]) is not {} path || !input.Files.ContainsKey(path)) continue;
@@ -24,6 +25,8 @@ internal static partial class ReviewBundles
                     "route_registration" or "route_guard" or "route_dependency" => "python_route_registration_context",
                     "orm_model" => "python_orm_model_context",
                     "queryset_producer" => "python_queryset_producer_context",
+                    "html_template_binding" => "python_template_context",
+                    "credential_source" => "python_credential_source_context",
                     _ => "python_mutation_registration_context"
                 };
                 string? evidenceId = role == "python_route_registration_context" ? null : Str(anchor["id"]);

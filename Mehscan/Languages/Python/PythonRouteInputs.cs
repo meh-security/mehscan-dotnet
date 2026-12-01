@@ -14,7 +14,7 @@ internal sealed partial class PythonDocument
             var frameworks = registrations.Select(route => route.Framework).Distinct(StringComparer.Ordinal).ToArray();
             if (frameworks.Length != 1) continue;
             string framework = frameworks[0];
-            var signature = Signature(handler);
+            var signature = Signature(handler, allowVariadic: true);
             if (signature == null) continue;
             var request = framework switch
             {
@@ -28,13 +28,16 @@ internal sealed partial class PythonDocument
             if (requestParameter >= 0) routeRequests[handler] = (requestParameter, request!);
 
             string routeFamily = request != null ? "django" : framework;
-            var sourceRule = rule with { Id = "python-" + routeFamily + "-route-parameter", Version = 1, Tags = [.. rule.Tags, "route-parameter"] };
+            var sourceRule = rule with { Id = framework == "connexion" ? "python-openapi-operation-parameter" : "python-" + routeFamily + "-route-parameter",
+                Version = 1, Tags = [.. rule.Tags, "route-parameter"] };
             foreach (var parameter in signature)
             {
                 if (parameter.Declaration == requestParameter || !StableParameter(handler, parameter)) continue;
                 var bindings = registrations.Where(registration => RouteBindsParameter(registration, parameter.Name)).ToArray();
                 if (bindings.Length == 0) continue;
                 routeParameters.Add((handler, parameter.Name), parameter.Declaration);
+                if (bindings.All(binding => binding.ObjectBodies?.Contains(parameter.Name) == true))
+                    objectBodyParameters.Add(parameter.Declaration);
                 var evidence = Observe(sourceRule, parameter.Declaration, Locate(parameter.Declaration), new() { ["name"] = parameter.Declaration },
                     sourceRule.Tags, RouteBindingFacts(bindings), null);
                 output.Add(parameter.Declaration, WithRouteContext(evidence, handler));
@@ -45,17 +48,19 @@ internal sealed partial class PythonDocument
     private bool StableParameter(int handler, ArgumentSlot parameter) =>
         flowParameters.GetValueOrDefault((handler, parameter.Name), -1) == parameter.Declaration;
 
-    private void AddDjangoHandlers(List<PythonEvidence> output)
+    private void AddResolvedHandlers(List<PythonEvidence> output)
     {
         foreach (var (handler, registrations) in routedHandlers)
         {
-            if (!registrations.Any(registration => registration.Framework is "django" or "django-class" or "drf" or "drf-class")) continue;
+            bool django = registrations.Any(registration => registration.Framework is "django" or "django-class" or "drf" or "drf-class");
+            if (!django && !registrations.Any(registration => registration.Framework == "connexion")) continue;
             int name = Field(handler, "name");
-            var definition = Observe(DjangoHandler, name, Locate(name), new() { ["handler"] = name },
-                DjangoHandler.Tags, RouteBindingFacts(registrations), null);
+            var rule = django ? DjangoHandler : OpenApiHandler;
+            var definition = Observe(rule, name, Locate(name), new() { ["handler"] = name },
+                rule.Tags, RouteBindingFacts(registrations), null);
             output.Add(WithRouteContext(definition with { EnclosingSymbol = Text(name) }, handler));
             if (mutations != null)
-                foreach (var registration in registrations.Where(registration => registration.Routes.Any(IsMutationRoute)))
+                foreach (var registration in registrations.Where(registration => registration.Framework != "connexion" && registration.Routes.Any(IsMutationRoute)))
                     mutations.Registrations.Add(new(handler, name, -1, registration.Registration, registration.Routes, registration.Mounts));
         }
     }
@@ -66,6 +71,7 @@ internal sealed partial class PythonDocument
 
     private static bool RouteBindsParameter(RouteBinding route, string name)
     {
+        if (route.DeclaredParameters != null) return route.DeclaredParameters.Contains(name);
         if (RouteBindsParameter(route.Template, name, route.Framework == "fastapi", route.Regex)) return true;
         return !route.Regex && route.Routes.Any(candidate => RouteBindsParameter(candidate.Path, name, route.Framework == "fastapi", false));
     }

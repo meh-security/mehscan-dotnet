@@ -258,6 +258,9 @@ internal static partial class ReviewBundles
         else if (Tagged(anchor, PythonDocument.RuntimePolicyResearch))
             entry["value_hint"] = new JsonObject { ["reason"] = "runtime_policy_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Verify the effective runtime configuration and the application or deployment boundary that owns this control." };
+        else if (kind == "observation" && Tagged(anchor, PythonDocument.TemplateContextResearch))
+            entry["value_hint"] = new JsonObject { ["reason"] = "frontend_html_producer_research", ["target"] = EvidencePath(anchor),
+                ["assumption"] = "Trace the template context value to its producer and verify the effective template, escaping, and output context." };
         else if (MediumImpactHint(anchor) is {} hint) entry["value_hint"] = hint;
         else if (strength == "sink" && Str(anchor["rule_id"]) == "csharp-filesystem-read" &&
             Str(anchor["symbol_resolution"]?["canonical"]) is "System.IO.Directory.GetFiles" or "System.IO.Directory.GetDirectories" or "System.IO.Directory.EnumerateFiles")

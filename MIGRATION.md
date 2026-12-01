@@ -1,6 +1,6 @@
 # Migration to C# on .NET 11
 
-The goal is to build, scan, resume existing reviews, and publish reports using the C# CLI and managed ast-grep matcher. The build uses the .NET SDK, CMake, and a C compiler. Ast-grep uses a managed tree-sitter runtime and grammar code for C# (tree-sitter-c-sharp 0.23.5), Go (tree-sitter-go 0.25.0), JavaScript and JSX (tree-sitter-javascript 0.25.0), TypeScript and TSX (tree-sitter-typescript 0.23.2), HTML (tree-sitter-html 0.23.2), Java (tree-sitter-java 0.23.5), and Python (tree-sitter-python 0.25.0). Other structural-query languages use the native tree-sitter runtime.
+The goal is to build, scan, resume existing reviews, and publish reports using the C# CLI and managed ast-grep matcher. The build uses the .NET SDK, CMake, and a C compiler. Ast-grep uses a managed tree-sitter runtime and grammar code for C# (tree-sitter-c-sharp 0.23.5), Go (tree-sitter-go 0.25.0), JavaScript and JSX (tree-sitter-javascript 0.25.0), TypeScript and TSX (tree-sitter-typescript 0.23.2), HTML (tree-sitter-html 0.23.2), Java (tree-sitter-java 0.23.5), PHP (tree-sitter-php 0.24.2), and Python (tree-sitter-python 0.25.0). Other structural-query languages use the native tree-sitter runtime.
 
 The managed runtime under `AstGrep/Parsing/` comes from upstream revision `d34a61e763ffafa550a699750001f70d1dc9b261`. Its error costs, recovery ordering and missing-token states follow tree-sitter 0.26.12 to preserve scan behavior on incomplete files. The C# grammar lexer and compressed tables can be regenerated with `TreeSitter.Managed.Generator` 1.0.0 (`ts2cs`) on the PATH and `python3 AstGrep/Grammars/generate.py`. The external scanner in `AstGrep/Grammars/CSharpScanner.cs` implements the same grammar revision’s interpolation and raw-string tokens.
 
@@ -326,3 +326,7 @@ Publication interoperability was checked against v0.19.0 on Linux x64 with a loc
 Offline evaluation was compared with v0.19.0 on 148 C# source files from the .NET fixtures. All 444 matched trials and their pack ID agreed. A separate manifest selected 509 distinct reviews by language, location and rule ID. Both CLIs produced the same review pack and score report. The 542 packets above describe general investigation coverage. Evaluation requires each manifest selector to identify exactly one packet with a language field.
 
 Keep the existing command as the entry point for each slice. Add a public output format once the underlying analysis and its coverage can support the format's promises. This lets integrations adopt the C# CLI one workflow at a time.
+
+## PHP
+
+The managed mixed PHP grammar and external scanner serve structural queries and source evidence. The PHP pass covers the 35 reference rules, Laravel route and middleware binding, Eloquent query and attribute handoffs, literal Symfony attributes, and raw Blade echoes with original UTF-8 spans. [PHP parity audit](docs/php-parity-audit.md)

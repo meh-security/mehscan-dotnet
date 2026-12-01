@@ -104,6 +104,7 @@ public sealed class SyntaxTree
             Language.Typescript => TypeScriptGrammar.Language,
             Language.Tsx => TsxGrammar.Language,
             Language.Html => HtmlGrammar.Language,
+            Language.Php => PhpGrammar.Language,
             Language.Python => PythonGrammar.Language,
             Language.Ruby => RubyGrammar.Language,
             _ => null
@@ -156,7 +157,7 @@ public sealed class SyntaxTree
             Handle = language switch
             {
                 Language.Kotlin => tree_sitter_kotlin(),
-                Language.Php => tree_sitter_php(), _ => throw new ArgumentOutOfRangeException(nameof(language))
+                _ => throw new ArgumentOutOfRangeException(nameof(language))
             };
             kinds = new string?[ts_language_symbol_count(Handle)];
             fields = new string?[ts_language_field_count(Handle) + 1];

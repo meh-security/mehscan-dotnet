@@ -116,6 +116,7 @@ def main():
         ('Html', 'html', 'src/parser.c'),
         ('Java', 'java', 'src/parser.c'),
         ('JavaScript', 'javascript', 'src/parser.c'),
+        ('Php', 'php', 'php/src/parser.c'),
         ('Python', 'python', 'src/parser.c'),
         ('Ruby', 'ruby', 'src/parser.c'),
         ('Rust', 'rust', 'src/parser.c'),

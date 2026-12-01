@@ -121,6 +121,36 @@ public sealed class ManagedSyntaxTests
     }
 
     [Fact]
+    public void PhpPatternsCaptureHeredocAndNowdocAcrossMixedMarkup()
+    {
+        const string source = """
+            <p><?= $title ?></p>
+            <?php
+            render(<<<LABEL
+                Résumé $title
+                LABEL);
+            render(<<<'PLAIN'
+                $title literally
+                PLAIN);
+            ?>
+            """;
+        var tree = new SyntaxTree(Language.Php, Encoding.UTF8.GetBytes(source));
+        Assert.False(tree[0].HasError);
+        var matcher = new Pattern(Language.Php, "<?php render($CONTENT);", "function_call_expression").ForTree(tree);
+        var captures = new List<string>();
+        foreach (int _ in matcher.FindAll())
+        {
+            var capture = Assert.IsType<CaptureRange>(matcher.Capture("CONTENT"));
+            captures.Add(Encoding.UTF8.GetString(tree.Source[capture.Start..capture.End]));
+        }
+        Assert.Equal(2, captures.Count);
+        Assert.StartsWith("<<<LABEL", captures[0]);
+        Assert.Contains("Résumé $title", captures[0]);
+        Assert.StartsWith("<<<'PLAIN'", captures[1]);
+        Assert.Contains("$title literally", captures[1]);
+    }
+
+    [Fact]
     public void FunctionFieldsAndAncestorsUseTheSameIndex()
     {
         var tree = new SyntaxTree(Language.Typescript, "function caption(name: string) { return name; }"u8.ToArray());

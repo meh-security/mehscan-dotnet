@@ -17,7 +17,7 @@ internal static partial class ReviewBundles
         string? capability = Str(e["capability"]), rule = Str(e["rule_id"]);
         if (Str(e["kind"]) != "sink") return null;
         string role;
-        if (capability == "html_output" && rule is "csharp-aspnet-explicit-html-output" or "csharp-html-output" && Words(e,"cwe_candidates").SequenceEqual(["CWE-79"])) role = "content";
+        if (capability == "html_output" && rule is "csharp-aspnet-explicit-html-output" or "csharp-html-output" or "php-html-output" && Words(e,"cwe_candidates").SequenceEqual(["CWE-79"])) role = "content";
         else if (capability is "filesystem_read" or "filesystem_write" && Words(e,"cwe_candidates").SequenceEqual(["CWE-22"]) &&
             !Tagged(e,"file-root:unresolved-options") && e["captures"]?["filesystem_source"] == null) role = "path";
         else if (capability == "database_query" && Words(e,"cwe_candidates").SequenceEqual(["CWE-89"])) role = "query";
@@ -28,11 +28,14 @@ internal static partial class ReviewBundles
             {
                 "encoded_html_operand" => role == "content" && Words(f,"remaining_checks").SequenceEqual(["html_text_context_only"]),
                 "non_html_response" => role == "content" && Words(f,"remaining_checks").SequenceEqual(["explicit_non_html_response"]),
+                "numeric_output" => rule == "php-html-output" && Words(f,"remaining_checks").SequenceEqual([PhpDocument.NumericOutputProof]),
+                "operand_boundary" => rule == "php-html-output" && Words(f,"remaining_checks").SequenceEqual([PhpDocument.FixedOutputProof]),
                 "query_structure" => role == "query" && (Words(f,"remaining_checks").SequenceEqual([JavaDocument.FixedSqlTextProof]) ||
                     Words(f,"remaining_checks").SequenceEqual([CsharpDocument.FixedSqlTextProof]) ||
                     Words(f,"remaining_checks").SequenceEqual([JavaScriptDocument.FixedSqlTextProof]) ||
                     Words(f,"remaining_checks").SequenceEqual([GoDocument.FixedSqlProof]) ||
                     Words(f,"remaining_checks").SequenceEqual([RustDocument.FixedSqlProof]) ||
+                    Words(f,"remaining_checks").SequenceEqual([PhpDocument.FixedSqlProof]) ||
                     Words(f,"remaining_checks").SequenceEqual([PythonDocument.FixedSqlProof])),
                 "fixed_filesystem_path" or "temporary_filesystem_path" => role == "path" && !Words(f,"remaining_checks").Contains("partial_semantic_context"),
                 _ => false
@@ -73,8 +76,8 @@ internal static partial class ReviewBundles
         string? cap = Str(e["capability"]);
         if (Tagged(e,"file-root:unresolved-options") || e["captures"]?["root"] != null && !KnownString(e,"root") || cap == "outbound_network_request" &&
             (Tagged(e,"outbound-request:unresolved-proxy-policy") || Tagged(e,"outbound-request:unresolved-client-options"))) return false;
-        if (Str(e["kind"]) != "sink") return false;
         if (ClosedOperand(e) != null) return true;
+        if (Str(e["kind"]) != "sink" || Str(e["rule_id"]) == "php-file-inclusion") return false;
         if (cap == "process_execution")
             return e["captures"]?["command"] != null && !Words(e,"tags").Any(t => t is "process-invocation:unresolved-builder-state" or "process-invocation:unresolved-shell" or "process-invocation:unresolved-execution") &&
                 !Objects(e["context"]?["operand_facts"]).Any(f => Str(f["role"]) == "process_options" && (Str(f["kind"]) == "operand_boundary" || Str(f["value"]) == "unresolved")) &&
@@ -155,6 +158,7 @@ internal static partial class ReviewBundles
         }
         if (cap == "tls_configuration" &&
             (rule == "csharp-tls-certificate-validation" && string.Equals(CaptureText(e,"decision"),"false",StringComparison.OrdinalIgnoreCase) ||
+             rule == "php-curl-tls-validation" && Tagged(e, PhpDocument.EnabledCurlVerification) ||
              rule == "rust-reqwest-tls-verification" && e["context"]?["literals"]?["verification"]?["value"]?["value"]
                  is JsonValue flag && flag.TryGetValue<bool>(out bool disabled) && !disabled)) return true;
         string Text(bool line)

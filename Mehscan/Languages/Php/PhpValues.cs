@@ -43,7 +43,8 @@ internal sealed partial class PhpDocument
             if (prior != Scope(use) && site < tree[prior].Next || tree[site].Next > use) continue;
             if (--budget == 0) return true;
             if (PassedTo(site, variable) && Resolve(Field(site, "function"), true) is not
-                ("parse_url" or "realpath" or "htmlspecialchars" or "htmlentities" or "escapeshellarg" or "json_decode" or "strlen" or "is_string")) return true;
+                ("parse_url" or "realpath" or "htmlspecialchars" or "htmlentities" or "escapeshellarg" or "json_decode" or "strlen" or "is_string") &&
+                !PassedByValue(site, variable)) return true;
         }
         return false;
     }
@@ -65,14 +66,17 @@ internal sealed partial class PhpDocument
                 if (found)
                     return ValueAt(expression, use, checkCalls: true) is >= 0 and var value ? BoundType(value, value, depth - 1) : null;
                 string variable = Text(expression);
+                if (variable == "$this" && classes[expression] != 0) return ClassName(classes[expression]);
                 if (types.TryGetValue((Scope(use), variable), out int annotation) && !PassedBetween(variable, Scope(use), use))
-                    return Resolve(annotation, function: false);
+                    return Resolve(annotation, function: false, allowOwned: true);
+                if (CapturesValue(Scope(use), variable))
+                    return BoundType(expression, executedClosures[Scope(use)], depth - 1);
                 return IncludedType(variable, use, depth - 1);
             case "object_creation_expression":
-                return Resolve(Children(expression).FirstOrDefault(n => Kind(n) != "arguments", -1), function: false);
+                return Resolve(Children(expression).FirstOrDefault(n => Kind(n) != "arguments", -1), function: false, allowOwned: true);
             case "member_access_expression" when FieldText(expression, "object") == "$this":
                 return propertyTypes.TryGetValue((classes[expression], FieldText(expression, "name")), out int property)
-                    ? Resolve(property, function: false) : null;
+                    ? Resolve(property, function: false, allowOwned: true) : null;
             case "function_call_expression" when Resolve(Field(expression, "function"), true) is "mysqli_connect":
                 return "mysqli";
             case "scoped_call_expression" when Resolve(Field(expression, "scope"), false) == "illuminate\\support\\facades\\db":
@@ -82,6 +86,10 @@ internal sealed partial class PhpDocument
                     "connection" => "illuminate\\database\\connection",
                     _ => null
                 };
+            case "scoped_call_expression":
+                return Resolve(Field(expression, "scope"), false, allowOwned: true) is {} model && IsModel(model) &&
+                    FieldText(expression, "name").ToLowerInvariant() is "query" or "where" or "wherekey" or "wherein" ? EloquentBuilder :
+                    ReturnType(OwnedInvocation(expression, depth - 1));
             case "member_call_expression" or "nullsafe_member_call_expression":
                 string method = FieldText(expression, "name").ToLowerInvariant();
                 string? receiver = BoundType(Field(expression, "object"), expression, depth - 1);
@@ -94,12 +102,16 @@ internal sealed partial class PhpDocument
                     "table" when receiver == "illuminate\\database\\connection" => "illuminate\\database\\query\\builder",
                     "select" or "addselect" or "where" or "orwhere" or "wherein" or "wherenull" or "from" or "join" or "leftjoin" or
                     "limit" or "orderby" or "groupby" or "selectraw" or "whereraw" when QueryBuilder(receiver) => receiver,
-                    _ => null
+                    "with" or "scopes" or "wherehas" or "orwherehas" or "wherekey" or "lockforupdate" when receiver == EloquentBuilder => receiver,
+                    _ => ReturnType(OwnedInvocation(receiver, expression))
                 };
             default:
                 return null;
         }
     }
+
+    private static string? ReturnType(Reference? method) => method is {} target
+        ? target.Document.Resolve(target.Document.Field(target.Node, "return_type"), false, allowOwned: true) : null;
 
     private string? IncludedType(string variable, int use, int depth)
     {
@@ -116,7 +128,8 @@ internal sealed partial class PhpDocument
     private string? IncludeTarget(int operand)
     {
         operand = StableValue(operand);
-        if (!CodePath(operand, 6, out string? target, out bool rooted) || !rooted || target == null || target.Contains(':')) return null;
+        if (!CodePath(operand, 6, out string? target, out bool rooted) || !rooted || target == null ||
+            target.AsSpan().IndexOfAny(':', '\\', '\0') >= 0) return null;
         var output = new List<string>();
         foreach (string part in target.Split('/', StringSplitOptions.RemoveEmptyEntries))
         {
@@ -142,7 +155,7 @@ internal sealed partial class PhpDocument
             value = literal;
             return true;
         }
-        if (Kind(node) == "name" && Text(node).Equals("__DIR__", StringComparison.OrdinalIgnoreCase))
+        if (IsCodeDirectory(node))
         {
             rooted = true;
             int last = Path.LastIndexOf('/');
@@ -150,12 +163,21 @@ internal sealed partial class PhpDocument
             return true;
         }
         if (IsConcat(node) && CodePath(Field(node, "left"), depth - 1, out string? left, out rooted) &&
-            CodePath(Field(node, "right"), depth - 1, out string? right, out bool rightRooted) && !rightRooted)
+            CodePath(Field(node, "right"), depth - 1, out string? right, out bool rightRooted) && !rightRooted &&
+            (!rooted || !IsCodeDirectory(Field(node, "left")) || right!.StartsWith('/')))
         {
             value = left + right;
             return true;
         }
         return false;
+    }
+
+    private bool IsCodeDirectory(int node)
+    {
+        node = Unwrap(node);
+        return Kind(node) == "name" && Text(node).Equals("__DIR__", StringComparison.OrdinalIgnoreCase) ||
+            Kind(node) == "function_call_expression" && ExactBuiltin(node) == "dirname" &&
+            Arguments(node) is [var file] && Kind(file) == "name" && Text(file).Equals("__FILE__", StringComparison.OrdinalIgnoreCase);
     }
 
     private bool IsConcat(int node) => Kind(node) == "binary_expression" && FieldText(node, "operator") == ".";

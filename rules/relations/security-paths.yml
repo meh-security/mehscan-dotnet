@@ -551,3 +551,12 @@
     input_roles: [operation]
   cwe_candidates: [CWE-20]
   strategy: bounded_local_value
+
+- id: cwe-915-php-request-to-model-attributes
+  version: 1
+  source: { capability: http_request_data }
+  sink:
+    capability: resource_access
+    input_roles: [assigned_fields]
+  cwe_candidates: [CWE-915]
+  strategy: bounded_local_value

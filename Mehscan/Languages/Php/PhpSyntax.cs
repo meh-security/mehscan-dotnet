@@ -57,6 +57,7 @@ internal sealed partial class PhpDocument(SourceText source, SyntaxTree tree)
                 if (Field(i, "body") < 0) current = namespaces[i];
             }
             else namespaces[i] = parent == 0 ? current : namespaces[parent];
+            IndexOutput(i, kind);
 
             switch (kind)
             {
@@ -189,6 +190,15 @@ internal sealed partial class PhpDocument(SourceText source, SyntaxTree tree)
     {
         while (Kind(node) is "argument" or "parenthesized_expression") node = Children(node).FirstOrDefault(-1);
         return node;
+    }
+
+    private string? ExactBuiltin(int call)
+    {
+        int function = Field(call, "function");
+        string? name = Resolve(function, true);
+        if (name == null) return null;
+        var scope = namespaces[function];
+        return scope.Name.Length == 0 || Kind(function) == "qualified_name" || scope.Functions.ContainsKey(Text(function)) ? name : null;
     }
 
     private int[]? Arguments(int call)

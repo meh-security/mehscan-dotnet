@@ -7,9 +7,11 @@ internal sealed class PhpProject
     private readonly Dictionary<string, PhpDocument.Reference?> classes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<(string Parent, PhpRouteSettings Settings)>> routeMounts = new(StringComparer.Ordinal);
     internal PhpDocument.MiddlewareIndex Middleware { get; } = new();
+    internal Dictionary<string, List<OperandFact>> Configuration { get; }
 
-    internal PhpProject(PhpDocument[] documents)
+    internal PhpProject(PhpDocument[] documents, IEnumerable<SourceFile> discovered)
     {
+        Configuration = PhpConfiguration.Read(discovered);
         files = documents.ToDictionary(doc => doc.Path, StringComparer.Ordinal);
         functions = documents.SelectMany(doc => doc.Functions).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var doc in documents)

@@ -5,7 +5,7 @@ internal sealed partial class PhpDocument
     private const string LaravelDb = "illuminate\\support\\facades\\db";
 
     private static bool QueryBuilder(string? type) => type is
-        "doctrine\\dbal\\query\\querybuilder" or "doctrine\\orm\\querybuilder" or "illuminate\\database\\query\\builder";
+        "doctrine\\dbal\\query\\querybuilder" or "doctrine\\orm\\querybuilder" or "illuminate\\database\\query\\builder" or EloquentBuilder;
 
     private void CollectDatabase(int call)
     {
@@ -33,6 +33,7 @@ internal sealed partial class PhpDocument
         }
         int receiver = Field(call, "object");
         string? type = BoundType(receiver, call);
+        if (type != null && project.IsClass(type)) return;
         string? symbol = type == null ? null : type + "::" + method;
         if (type == "pdo" && method is "query" or "exec" or "prepare")
             Query("php-pdo-query", call, args[0], -1, symbol, receiver);

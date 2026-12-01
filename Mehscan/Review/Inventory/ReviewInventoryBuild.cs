@@ -140,6 +140,12 @@ internal static partial class ReviewBundles
             subjects[id] = PathSubject(catalog, candidate, Index);
             var entry = InventoryEntry(anchor, id, "path", Str(candidate["state"])!, Str(anchor["enclosing_symbol"]));
             entry["cwe_candidates"] = Copy(candidate["cwe_candidates"]);
+            if (Tagged(anchor, PhpDocument.QuerySelectorResearch))
+                entry["value_hint"] = new JsonObject { ["reason"] = "php_structured_selector_context", ["target"] = EvidencePath(anchor),
+                    ["assumption"] = "Verify the full Eloquent predicate, actor scope and authorization for this structured selector." };
+            else if (Str(anchor["rule_id"]) == PhpDocument.ModelFill.Id && Tagged(byId[producer], PhpDocument.ValidatedRequestInput))
+                entry["value_hint"] = new JsonObject { ["reason"] = "php_validated_attribute_context", ["target"] = EvidencePath(anchor),
+                    ["assumption"] = "Verify the request validation rules, model fillable fields and field-level authorization." };
             entries.Add(entry);
         }
 
@@ -234,7 +240,7 @@ internal static partial class ReviewBundles
             entry["value_hint"] = new JsonObject { ["reason"] = "php_relationship_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Verify the encoding arguments and the final response context for this value." };
         else if (kind == "observation" && (Tagged(anchor, PhpDocument.RelationshipResearch) ||
-            Str(anchor["rule_id"]) is "php-html-output" or "php-file-inclusion"))
+            Str(anchor["rule_id"]) == "php-file-inclusion" || Str(anchor["rule_id"]) == "php-html-output" && !Tagged(anchor, PhpDocument.ContextSensitiveOutput)))
             entry["value_hint"] = new JsonObject { ["reason"] = "php_relationship_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Verify the bound producer, relationship to request input and effective execution context." };
         else if (kind == "observation" && (Tagged(anchor, JavaScriptDocument.SdkQueryResearchTag) || Tagged(anchor, JavaDocument.OperandResearchTag) ||

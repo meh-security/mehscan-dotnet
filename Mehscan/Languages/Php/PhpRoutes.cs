@@ -7,7 +7,7 @@ internal sealed partial class PhpDocument
     private sealed record RouteBinding(PhpHttpRoute Route, OperandFact[] Facts);
     private readonly Dictionary<int, List<RouteBinding>> routes = [];
     internal static readonly RuleDefinition FrameworkEntry = new("php-framework-handler-entrypoint", "entrypoint",
-        "http_request_handling", "high", 1, [], ["php", "laravel", "bound-route"], []);
+        "http_request_handling", "high", 1, [], ["php", "bound-route"], []);
 
     private string ClassName(int type) => Qualified(namespaces[type].Name, FieldText(type, "name")).ToLowerInvariant();
 
@@ -97,6 +97,8 @@ internal sealed partial class PhpDocument
             int name = Field(handler, "name");
             int anchor = name >= 0 ? name : handler;
             Emit(FrameworkEntry.Id, anchor, new() { ["handler"] = anchor },
+                tags: [.. bindings.SelectMany(binding => binding.Facts).Where(fact => fact.Role == "route_registration")
+                    .Select(fact => fact.Value.StartsWith("Symfony", StringComparison.Ordinal) ? "symfony" : "laravel").Distinct()],
                 facts: [.. bindings.SelectMany(binding => binding.Facts).Distinct().Take(32)], routeOwner: handler);
         }
     }
@@ -105,23 +107,25 @@ internal sealed partial class PhpDocument
     {
         capture = -1;
         int owner = Scope(node);
-        if (routes.Count == 0 || !routes.TryGetValue(owner, out var registrations) || IsWriteTarget(node)) return null;
-        if (Kind(node) == "variable_name" && !LastWrite(node, node).Found &&
-            Children(Field(owner, "parameters")).Any(param => FieldText(param, "name") == Text(node)))
+        if (Kind(node) is not ("variable_name" or "member_call_expression") || EffectiveRoutes(owner) == null) return null;
+        if (Kind(node) == "variable_name" && routes.TryGetValue(owner, out var registrations) && !LastWrite(node, node).Found &&
+            Parameter(owner, Text(node), out _) is >= 0 and var parameter && node >= tree[parameter].Next && !IsWriteTarget(node))
         {
             string name = Text(node).TrimStart('$');
             if (registrations.Any(registration => registration.Route.Path.Contains("{" + name + "}", StringComparison.Ordinal) ||
+                registration.Route.Path.Contains("{" + name + ":", StringComparison.Ordinal) ||
                 registration.Route.Path.Contains("{" + name + "?}", StringComparison.Ordinal)))
             {
                 capture = node;
                 return "php-http-request-data";
             }
         }
-        if (Kind(node) != "member_call_expression" ||
-            FieldText(node, "name") is not ("input" or "query" or "post" or "get" or "route" or "cookie" or "header" or "file") ||
-            BoundType(Field(node, "object"), node) is not ("illuminate\\http\\request" or "symfony\\component\\httpfoundation\\request") ||
-            Arguments(node) is not { Length: > 0 } args) return null;
-        capture = args[0];
+        if (Kind(node) != "member_call_expression" || FieldText(node, "name") is not
+            ("input" or "query" or "post" or "get" or "route" or "cookie" or "header" or "file" or "all" or "only" or "except" or "validated" or "safe") ||
+            Arguments(node) is not {} args) return null;
+        int receiver = Field(node, "object");
+        if (!RouteRequest(receiver, node, 6) && !(FieldText(node, "name") == "get" && SymfonyRequestBag(receiver, node))) return null;
+        capture = args.Length == 0 ? node : args[0];
         return "php-http-request-data";
     }
 }

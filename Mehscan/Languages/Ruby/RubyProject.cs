@@ -1,6 +1,6 @@
 namespace Mehscan;
 
-// Only declarations in the current scan scope participate in Rails constant lookup.
+// Rails constant lookup uses the declarations indexed from the scan's source scope.
 internal sealed class RubyProject
 {
     private sealed record ClassBinding(SourceMatch Base, string Parent, HashSet<string> Overrides);

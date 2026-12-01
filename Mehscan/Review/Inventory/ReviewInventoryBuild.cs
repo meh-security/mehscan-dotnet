@@ -141,6 +141,13 @@ internal static partial class ReviewBundles
             subjects[id] = PathSubject(catalog, candidate, Index);
             var entry = InventoryEntry(anchor, id, "path", Str(candidate["state"])!, Str(anchor["enclosing_symbol"]));
             entry["cwe_candidates"] = Copy(candidate["cwe_candidates"]);
+            if (Str(candidate["state"]) == "protected" && files[EvidencePath(anchor)].Language == AstGrep.Language.Python)
+                entry["value_hint"] = new JsonObject { ["reason"] = "bound_control_context_research", ["target"] = EvidencePath(anchor),
+                    ["assumption"] = "Verify the bound control and the effective runtime context for this operand." };
+            else if (Str(anchor["rule_id"]) is PythonDocument.DjangoResource or PythonDocument.AlchemyResource &&
+                !Words(anchor, "tags").Any(tag => tag is "operation:update" or "operation:delete" or "operation:aupdate" or "operation:adelete"))
+                entry["value_hint"] = new JsonObject { ["reason"] = "orm_selector_research", ["target"] = EvidencePath(anchor),
+                    ["assumption"] = "Trace the looked-up resource to its response or write and verify the caller's applicable policy." };
             entries.Add(entry);
         }
 
@@ -252,7 +259,7 @@ internal static partial class ReviewBundles
         else if (kind == "observation" && PythonDocument.FilesystemProducerResearch(Str(anchor["rule_id"]), Str(anchor["symbol_resolution"]?["canonical"])))
             entry["value_hint"] = new JsonObject { ["reason"] = "filesystem_path_producer_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Trace the path to its producer and verify the configured root, caller control, and containment." };
-        else if (kind == "observation" && Str(anchor["rule_id"]) == PythonDocument.DjangoResource)
+        else if (kind == "observation" && Str(anchor["rule_id"]) is PythonDocument.DjangoResource or PythonDocument.AlchemyResource)
             entry["value_hint"] = new JsonObject { ["reason"] = "orm_selector_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Trace the queryset selector and verify the effective permission and owner or tenant policy." };
         else if (Tagged(anchor, PythonDocument.RuntimePolicyResearch))

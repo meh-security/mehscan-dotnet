@@ -38,6 +38,7 @@ internal sealed partial class PythonDocument
                 "fastapi.APIRouter" or "fastapi.routing.APIRouter" => ("fastapi", false),
                 "flask.Flask" or "flask.app.Flask" => ("flask", true),
                 "flask.Blueprint" or "flask.blueprints.Blueprint" => ("flask", false),
+                _ when DrfRouterConstructor(canonical) || project.HasDrfRouterTypes && DrfRouterClass(Field(node, "function"), project, 8) => ("drf-router", false),
                 _ => ("", false)
             };
             if (framework.Length == 0) continue;
@@ -45,6 +46,10 @@ internal sealed partial class PythonDocument
             string? prefix = root ? "" : RouteSetting(args, framework == "fastapi" ? "prefix" : "url_prefix");
             routeObjects.Add(node, new(this, node, framework, root, prefix));
         }
+        if (initializers.TryGetValue((0, "urlpatterns"), out var exported) && AtModuleTop(exported.Site) &&
+            Kind(exported.Value) == "attribute" && Name(exported.Value, "attribute") == "urls" && !MemberWritten(exported.Value) &&
+            RouteReceiver(Field(exported.Value, "object"), project) is { Framework: "drf-router" } router)
+            routeObjects.TryAdd(exported.Value, router);
     }
 
     private void IndexDjangoPatterns(int node, PythonProject.RouteObject urlconf, int depth)
@@ -102,8 +107,9 @@ internal sealed partial class PythonDocument
         int include = args.Operand(1, "view");
         if (!DjangoInclude(include, project)) return;
         var target = new PythonArguments(this, Field(include, "arguments")).Operand(0, "arg");
+        if (Kind(target) == "attribute" && Name(target, "attribute") == "urls" && !MemberWritten(target)) target = Field(target, "object");
         var child = String(target) is {} module ? project.ExportedRouter(this, module + ".urlpatterns", 8) : RouteReceiver(target, project);
-        if (child?.Framework == "django") project.MountRouter(child, new(parent, prefix, false, Locate(call)));
+        if (child?.Framework is "django" or "drf-router") project.MountRouter(child, new(parent, prefix, false, Locate(call)));
     }
 
     private bool DjangoInclude(int node, PythonProject project) => Kind(node) == "call" &&
@@ -140,6 +146,11 @@ internal sealed partial class PythonDocument
         {
             int parent = tree[call].Parent;
             int function = Field(call, "function");
+            if (Kind(function) == "attribute" && Name(function, "attribute") == "register" && !MemberWritten(function))
+            {
+                IndexDrfRegistration(call, function, project);
+                continue;
+            }
             if (Kind(parent) == "decorator" && Kind(function) == "attribute" && !MemberWritten(function))
             {
                 string method = Name(function, "attribute");
@@ -190,11 +201,13 @@ internal sealed partial class PythonDocument
                 (literal.Length > 0 && !literal.StartsWith('/'))) return;
             string[] verbs = method is "route" or "api_route" ? Methods(args) : [method.ToUpperInvariant()];
             var bases = project.Bases(router, Locate(decorator));
+            (string Access, string[] Guards, OperandFact[] Facts) policy = router.Framework == "flask"
+                ? DjangoDecorators(handler, project.LocalModules) : ("unknown", [], []);
             var routes = bases.SelectMany(prefix => verbs.Select(verb =>
-                new PythonHttpRoute(verb, PythonProject.Join(prefix.Prefix, literal), "unknown", [])))
+                new PythonHttpRoute(verb, PythonProject.Join(prefix.Prefix, literal), policy.Access, policy.Guards)))
                 .DistinctBy(route => (route.Method, route.Path)).ToArray();
             var sites = bases.SelectMany(item => item.Sites).Distinct().ToArray();
-            var facts = router.Framework == "fastapi" ? FastApiDependencies(handler, args, project.LocalModules) : [];
+            var facts = router.Framework == "fastapi" ? FastApiDependencies(handler, args, project.LocalModules) : policy.Facts;
             if (!Valid(decorator)) return;
             routeEntries.Add(new(decorator, path, Field(handler, "name"), routes, sites, facts, handler));
             RegisterHandler(handler, router.Framework, literal, Locate(decorator), routes, sites);

@@ -105,7 +105,11 @@ internal sealed partial class PythonDocument
                 if (wildcardImports.Contains(scope)) return null;
                 if (!names.ContainsKey((scope, name))) continue;
                 if (parameterTypes.TryGetValue((scope, name), out int annotation))
-                    return Resolve(annotation, localModules)?.Canonical;
+                    return Resolve(annotation, localModules)?.Canonical switch
+                    {
+                        "flask.Request" or "flask.wrappers.Request" => "flask.request",
+                        var canonical => canonical
+                    };
                 if (routeRequests.TryGetValue(scope, out var request) && flowParameters.GetValueOrDefault((scope, name), -1) == request.Parameter)
                     return request.Framework;
                 break;
@@ -124,22 +128,40 @@ internal sealed partial class PythonDocument
     private void LinkDirectInputs(PythonEvidence sink, Dictionary<string, int> operands,
         Dictionary<int, PythonEvidence> ingress, List<DirectPath> paths, bool composition = false)
     {
-        var linked = new HashSet<string>(StringComparer.Ordinal);
+        Dictionary<string, DirectPath>? linked = null;
         foreach (var relation in RuleCatalog.Relations.Value[sink.Capability])
         foreach (string role in relation.Inputs)
         {
             if (!operands.TryGetValue(role, out int operand)) continue;
             int budget = FlowBudget;
-            foreach (var (origin, steps) in LocalOrigins(operand, ingress, composition, 8, ref budget))
+            var (flowValue, protection) = InputFlow(sink, operand, role, relation.Protection);
+            foreach (var (origin, steps) in LocalOrigins(flowValue, ingress, composition, 8, ref budget))
             {
                 if (!relation.Sources.Contains(origin.Capability)) continue;
                 string id = EvidenceId.Hash("path-", origin.Id + "\\0" + sink.Id + "\\0" + string.Join(',', relation.Cwes));
-                if (!linked.Add(id)) continue;
-                paths.Add(new(id, origin.Id, sink.Id, sink.Capability, relation.Cwes, steps.Length == 0 ? "direct" : "propagated",
-                    [new("source", origin.Location, origin.Id), .. steps, new("sink", sink.Location, sink.Id)], null,
-                    new(steps.Length == 0 ? "mehscan Python direct operand 1" : "mehscan Python local operand 1", steps.Length)));
+                linked ??= new(StringComparer.Ordinal);
+                if (linked.TryGetValue(id, out var previous) && (previous.State != "protected" || protection != null)) continue;
+                string state = protection != null ? "protected" : steps.Length == 0 ? "direct" : "propagated";
+                PathStep[] chain = [new("source", origin.Location, origin.Id), .. steps];
+                if (protection != null) chain = [.. chain, protection];
+                linked[id] = new(id, origin.Id, sink.Id, sink.Capability, relation.Cwes, state,
+                    [.. chain, new("sink", sink.Location, sink.Id)], null,
+                    new(steps.Length == 0 ? "mehscan Python direct operand 1" : "mehscan Python local operand 1", steps.Length),
+                    protection == null ? null : [protection.EvidenceId!]);
             }
         }
+        if (linked != null) paths.AddRange(linked.Values);
+    }
+
+    private (int Value, PathStep? Protection) InputFlow(PythonEvidence sink, int operand, string role, string? capability)
+    {
+        if (sink.RuleId == HtmlOutput && role == "content" && HtmlEncoder(StableValue(operand)) is {} encoding)
+        {
+            var location = Locate(StableValue(operand));
+            return (encoding.Value, new("protection", location, EvidenceId.For(location.Path, HtmlEncoding, location.Start.ByteOffset, location.End.ByteOffset)));
+        }
+        var guard = GuardFor(sink, operand, capability);
+        return (operand, guard == null ? null : new("protection", guard.Location, guard.Id));
     }
 
     private IReadOnlyList<(PythonEvidence Source, PathStep[] Steps)> LocalOrigins(int node, Dictionary<int, PythonEvidence> ingress,

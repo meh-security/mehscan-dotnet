@@ -38,11 +38,23 @@ public sealed class PythonPrimitiveTests
                 obj.open("r")
                 obj.redirect("somewhere")
                 obj.get(verify=False)
+
+            def read(path, encoding):
+                return open(path, "r" if encoding else "rb")
+
+            def guarded(path, mode):
+                if mode not in {"r", "rt", "rb"}:
+                    raise ValueError(mode)
+                return open(path, mode)
+
+            def unchecked(path, mode, other):
+                if other not in {"r", "rb"}:
+                    raise ValueError(other)
+                return open(path, mode)
             """);
         var report = source.Evidence();
         var evidence = report.Evidence.OfType<PythonEvidence>().ToArray();
-        Assert.Equal(["python-filesystem-read", "python-filesystem-write"], evidence.Where(e => e.Capability is "filesystem_read" or "filesystem_write")
-            .Select(e => e.RuleId));
+        Assert.Equal(["asset", "read", "guarded"], evidence.Where(e => e.Capability == "filesystem_read").Select(e => e.EnclosingSymbol));
         Assert.Equal("r+", ((StringLiteral)Assert.Single(evidence, e => e.Capability == "filesystem_write").Context.Literals!["mode"].Value!).Value);
         Assert.Equal("html", Assert.Single(evidence, e => e.RuleId == "python-html-output").EnclosingSymbol);
         Assert.Equal("httpx.Client", Assert.Single(evidence, e => e.Capability == "tls_configuration").SymbolResolution!.Canonical);

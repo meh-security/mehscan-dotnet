@@ -14,7 +14,7 @@ internal sealed partial class PythonDocument
 
     private enum DatabaseType
     {
-        None, DbConnection, DbCursor, DbPool, SqliteConnection, SqliteCursor, Psycopg2Connection, Psycopg2Cursor,
+        None, DbConnection, DbCursor, DbPool, DjangoConnection, DjangoCursor, SqliteConnection, SqliteCursor, Psycopg2Connection, Psycopg2Cursor,
         AsyncPgPool, AsyncPg, AlchemySession, AlchemyConnection, AlchemyEngine, AlchemyFactory
     }
     private sealed record SqlCall(int Call, int Query, int Parameters, string Rule, bool Consumer);
@@ -52,12 +52,12 @@ internal sealed partial class PythonDocument
             if (rule == null || !Valid(call)) continue;
             var operands = new PythonArguments(this, Field(call, "arguments"));
             string? queryName = rule == ProcedureCall ? "name" : type is DatabaseType.AlchemySession or DatabaseType.AlchemyConnection ? "statement" :
-                type == DatabaseType.AsyncPg ? "query" : null;
+                type == DatabaseType.AsyncPg ? "query" : type == DatabaseType.DjangoCursor ? "sql" : null;
             int argument = operands.Operand(0, queryName);
             if (argument < 0) continue;
             int parameters = method is ("executescript" or "prepare" or "callproc" or "mogrify") ? -1 :
                 operands.Operand(1, method == "exec_driver_sql" ? "parameters" :
-                    type is DatabaseType.AlchemySession or DatabaseType.AlchemyConnection ? "params" : "parameters");
+                    type is DatabaseType.AlchemySession or DatabaseType.AlchemyConnection or DatabaseType.DjangoCursor ? "params" : "parameters");
             consumers.Add(call, new(call, argument, parameters, rule, true));
         }
 
@@ -153,12 +153,12 @@ internal sealed partial class PythonDocument
 
     private static string? SqlOperation(string method, DatabaseType type) => method switch
     {
-        "execute" when type is DatabaseType.DbCursor or DatabaseType.DbConnection or DatabaseType.SqliteConnection or DatabaseType.SqliteCursor or
+        "execute" when type is DatabaseType.DbCursor or DatabaseType.DbConnection or DatabaseType.DjangoCursor or DatabaseType.SqliteConnection or DatabaseType.SqliteCursor or
             DatabaseType.Psycopg2Cursor or DatabaseType.AlchemyConnection or DatabaseType.AlchemySession or DatabaseType.AsyncPg => DatabaseQuery,
-        "executemany" when type is DatabaseType.DbCursor or DatabaseType.SqliteConnection or DatabaseType.SqliteCursor or
+        "executemany" when type is DatabaseType.DbCursor or DatabaseType.DjangoCursor or DatabaseType.SqliteConnection or DatabaseType.SqliteCursor or
             DatabaseType.Psycopg2Cursor or DatabaseType.AsyncPg => DatabaseQuery,
         "executescript" when type is DatabaseType.SqliteCursor or DatabaseType.SqliteConnection => DatabaseQuery,
-        "callproc" when type is DatabaseType.DbCursor or DatabaseType.Psycopg2Cursor => ProcedureCall,
+        "callproc" when type is DatabaseType.DbCursor or DatabaseType.DjangoCursor or DatabaseType.Psycopg2Cursor => ProcedureCall,
         "fetch" or "fetchrow" or "fetchval" or "prepare" when type == DatabaseType.AsyncPg => ExtendedQuery,
         "mogrify" when type == DatabaseType.Psycopg2Cursor => ExtendedQuery,
         "exec_driver_sql" when type == DatabaseType.AlchemyConnection => ExtendedQuery,
@@ -178,13 +178,22 @@ internal sealed partial class PythonDocument
     {
         if (Kind(node) == "identifier")
         {
+            if (Resolve(node, localModules)?.Canonical == "django.db.connection") return DatabaseType.DjangoConnection;
             if (parameterTypes.TryGetValue((scopes[node], Text(node)), out int annotation))
                 return TypedDatabase(Resolve(annotation, localModules)?.Canonical);
             if (CallbackParameter(node)) return DatabaseType.DbConnection;
             if (MethodInputType(node, localModules, depth - 1) is not DatabaseType.None and var forwarded) return forwarded;
             return DatabaseReceiver(Initializer(node), localModules, depth - 1);
         }
-        if (Kind(node) == "attribute") return InstanceFieldType(node, localModules, depth - 1);
+        if (Kind(node) == "attribute")
+        {
+            if (Name(node, "attribute") == "connection" && Resolve(node, localModules)?.Canonical == "django.db.connection") return DatabaseType.DjangoConnection;
+            if (Name(node, "attribute") == "session" && bindingProject is {} project && !MemberWritten(node) &&
+                FlaskAlchemyExtension(Field(node, "object"), project, 8)) return DatabaseType.AlchemySession;
+            return InstanceFieldType(node, localModules, depth - 1);
+        }
+        if (Kind(node) == "subscript" && Resolve(StableValue(Field(node, "value")), localModules)?.Canonical == "django.db.connections")
+            return DatabaseType.DjangoConnection;
         if (Kind(node) != "call") return DatabaseType.None;
         int function = Field(node, "function");
         var canonical = Resolve(function, localModules)?.Canonical;
@@ -213,6 +222,7 @@ internal sealed partial class PythonDocument
             var child = (method, owner) switch
             {
                 ("cursor", DatabaseType.DbConnection) => DatabaseType.DbCursor,
+                ("cursor", DatabaseType.DjangoConnection) => DatabaseType.DjangoCursor,
                 ("cursor", DatabaseType.SqliteConnection) => DatabaseType.SqliteCursor,
                 ("cursor", DatabaseType.Psycopg2Connection) => DatabaseType.Psycopg2Cursor,
                 ("connect" or "begin", DatabaseType.AlchemyEngine) => DatabaseType.AlchemyConnection,
@@ -262,7 +272,7 @@ internal sealed partial class PythonDocument
             case "string":
                 foreach (int child in Children(node))
                 {
-                    if (Kind(child) == "interpolation") return false;
+                    if (Kind(child) == "interpolation" && (Children(child).ToArray() is not [var value] || !FixedSqlText(value, ref budget))) return false;
                     if (Kind(child) != "string_start") continue;
                     foreach (char ch in Text(child))
                     {

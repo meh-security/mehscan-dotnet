@@ -45,6 +45,16 @@ internal sealed partial class PythonDocument
             case "yaml.load" or "yaml.load_all" or "yaml.safe_load" or "yaml.safe_load_all" or "yaml.unsafe_load" or "yaml.unsafe_load_all":
                 AddYamlBoundary(call, symbol, emit);
                 return;
+            case "django.utils.html.format_html":
+                if (HtmlEncoder(call) is {} formatter) emit(HtmlEncoding, call, new() { ["value"] = formatter.Value }, symbol);
+                return;
+            case "eval":
+                var eval = Args(call);
+                int body = eval.Operand(0, "source");
+                if (body >= 0 && DictionaryItems(eval.Operand(1, "globals")) is {} globals &&
+                    globals.TryGetValue("__builtins__", out int builtins) && DictionaryItems(builtins) is { Count: 0 })
+                    emit(DynamicRestriction, call, new() { ["code"] = body }, symbol);
+                return;
             case "django.http.HttpResponse" or "django.http.response.HttpResponse" or "flask.Response" or "flask.wrappers.Response" or
                  "starlette.responses.HTMLResponse" or "fastapi.responses.HTMLResponse":
                 AddHtmlResponse(call, symbol, emit);
@@ -56,6 +66,15 @@ internal sealed partial class PythonDocument
             case "xml.dom.pulldom.parseString" or "xml.dom.pulldom.parse":
                 AddXmlBoundary(call, symbol, emit);
                 return;
+        }
+        if (Subprocess(canonical))
+        {
+            var process = Args(call);
+            int sequence = StableContainer(process.Operand(0, "args"));
+            if (!process.OpaqueKeywords && process.FixedPositionalCount && Kind(sequence) is ("list" or "tuple") &&
+                (!process.HasKeyword("shell") || Kind(StableValue(process.Keyword("shell"))) == "false") &&
+                Children(sequence).FirstOrDefault(-1) is >= 0 and var executable && String(StableValue(executable)) != null)
+                emit(ArgumentSeparation, call, new() { ["command"] = executable, ["arguments"] = sequence }, symbol);
         }
         if (VerificationOption(canonical) && Args(call).Keyword("verify") is >= 0 and var verify && Kind(StableValue(verify)) == "false")
             emit(HttpTls.Id, verify, new() { ["verification"] = verify, ["operation"] = function }, symbol);
@@ -211,16 +230,55 @@ internal sealed partial class PythonDocument
             if (!args.OpaqueKeywords && args.FixedPositionalCount && !args.HasKeyword("mode")) emit(FilesystemRead, call, new() { ["path"] = path }, symbol);
             return;
         }
-        if (!TryFileMode(mode, out bool reads, out bool writes)) return;
+        if (!TryFileMode(mode, out bool reads, out bool writes) && !GuardedFileMode(mode, call, out reads, out writes)) return;
         var operands = new Dictionary<string, int> { ["path"] = path, ["mode"] = mode };
         if (reads) emit(FilesystemRead, call, operands, symbol);
         if (writes) emit(FilesystemWrite, call, operands, symbol);
     }
 
-    private bool TryFileMode(int mode, out bool reads, out bool writes)
+    private bool TryFileMode(int mode, out bool reads, out bool writes, int depth = 3)
     {
         reads = writes = false;
-        if (String(StableValue(mode)) is not { Length: > 0 and <= 4 } literal) return false;
+        mode = StableValue(mode);
+        if (depth > 0 && Kind(mode) == "conditional_expression" && Children(mode).ToArray() is [var yes, _, var no])
+        {
+            if (!TryFileMode(yes, out bool firstRead, out bool firstWrite, depth - 1) ||
+                !TryFileMode(no, out bool secondRead, out bool secondWrite, depth - 1)) return false;
+            reads = firstRead || secondRead;
+            writes = firstWrite || secondWrite;
+            return true;
+        }
+        return ParseFileMode(String(mode), out reads, out writes);
+    }
+
+    private bool GuardedFileMode(int mode, int call, out bool reads, out bool writes)
+    {
+        reads = writes = false;
+        int function = scopes[call];
+        if (Kind(function) != "function_definition" || Kind(StableValue(mode)) != "identifier") return false;
+        foreach (int statement in Children(Field(function, "body")).TakeWhile(statement => tree[statement].Next <= call).Take(16))
+        {
+            if (Kind(statement) != "if_statement" || Field(statement, "alternative") >= 0 ||
+                Children(Field(statement, "consequence")).ToArray() is not [var exit] || Kind(exit) is not ("raise_statement" or "return_statement")) continue;
+            int comparison = UnwrapSql(Field(statement, "condition"));
+            if (Kind(comparison) != "comparison_operator" || Children(comparison).ToArray() is not [var candidate, var allowed] ||
+                !tree.Children(comparison).Any(child => Kind(child) == "not in") || !SameValue(candidate, mode) ||
+                LiteralStrings(allowed) is not { Length: > 0 and <= 12 } modes) continue;
+            foreach (string literal in modes)
+            {
+                if (!ParseFileMode(literal, out bool read, out bool write)) return false;
+                reads |= read;
+                writes |= write;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private static bool ParseFileMode(string? literal, out bool reads, out bool writes)
+    {
+        reads = writes = false;
+        if (literal is not { Length: > 0 and <= 4 }) return false;
         int accesses = 0;
         char access = 'r';
         foreach (char flag in literal)

@@ -27,6 +27,7 @@ internal sealed partial class PythonDocument
     private static readonly RuleDefinition FlaskDebug = Policy("python-flask-debug-server-review", "http_request_handling", "CWE-489");
     private static readonly RuleDefinition FlaskCookieControl = Policy("python-flask-session-cookie-control", "cookie_configuration");
     private static readonly RuleDefinition FlaskCookieDisabled = Policy("python-flask-session-cookie-flags-review", "cookie_configuration", "CWE-614");
+    private static readonly RuleDefinition CsrfExemption = Policy("python-django-csrf-exempt-handler", "authorization", "CWE-352");
 
     private static RuleDefinition Policy(string id, string capability, string? cwe = null, bool reviewRuntime = true) =>
         new(id, cwe == null ? "validation" : "security_configuration", capability, "high", 1,
@@ -105,6 +106,32 @@ internal sealed partial class PythonDocument
                 RouteReceiver(Field(config, "object"), project) is not { Framework: "flask", Root: true }) continue;
             if (setting is "SESSION_COOKIE_SECURE" or "SESSION_COOKIE_HTTPONLY")
                 AddCookieSetting(assignment, value, setting, FlaskCookieControl, FlaskCookieDisabled, evidence);
+        }
+    }
+
+    private void AddDecoratorEvidence(IReadOnlyDictionary<string, RuleDefinition> definitions, List<PythonEvidence> evidence)
+    {
+        foreach (var (handler, registrations) in routedHandlers)
+        foreach (int decorator in Decorators(handler))
+        {
+            var (canonical, value) = DecoratorIdentity(decorator, bindingModules);
+            if (!Valid(decorator)) continue;
+            string? id = canonical switch
+            {
+                "django.contrib.auth.decorators.login_required" or "flask_login.login_required" or "flask_login.utils.login_required" =>
+                    "python-login-required-authentication",
+                "django.contrib.auth.decorators.permission_required" or "rest_framework.decorators.permission_classes" =>
+                    "python-permission-required-authorization",
+                _ => null
+            };
+            if (id == null && canonical != "django.views.decorators.csrf.csrf_exempt") continue;
+            var rule = id == null ? CsrfExemption : definitions[id];
+            Dictionary<string, int> operands = [];
+            if (Kind(value) == "call" && Args(value).Operand(0, null) is >= 0 and var policy) operands["policy"] = policy;
+            evidence.Add(Observe(rule, decorator, Locate(decorator), operands, rule.Tags, RouteBindingFacts(registrations), null) with
+            {
+                EnclosingSymbol = Name(handler, "name"),
+            });
         }
     }
 

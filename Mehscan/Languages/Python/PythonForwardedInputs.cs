@@ -12,8 +12,10 @@ internal sealed partial class PythonDocument
     private Dictionary<int, PythonEvidence>? requestInputs;
     private List<DirectPath>? linkedPaths;
 
-    private sealed record ForwardedSink(PythonEvidence Evidence, int Operand, RuleCatalog.Relation Relation, bool FollowComposition);
+    private sealed record ForwardedSink(PythonEvidence Evidence, int Operand, RuleCatalog.Relation Relation, bool FollowComposition, PathStep? Protection);
     private sealed record IncomingCall(PythonDocument Caller, int Site, Dictionary<int, int> Operands, bool Thread);
+    private sealed record ReturnedValue(Callable Target, int Expression, Dictionary<int, int> Operands, bool Thread);
+    private sealed record ReturnFrame(PythonDocument Caller, ReturnedValue Value, ReturnFrame? Parent);
     private readonly record struct Callable(PythonDocument Document, int Node);
     private readonly record struct ArgumentSlot(int Declaration, string Name, bool Positional, bool Keyword, bool Defaulted);
     private sealed record FlowOrigin(PythonEvidence Source, PathStep[] Steps, Location[] Calls);
@@ -21,11 +23,14 @@ internal sealed partial class PythonDocument
     private void AddForwardedSink(int call, PythonEvidence evidence, Dictionary<string, int> operands, bool followComposition)
     {
         int scope = scopes[call];
-        if (Kind(scope) != "function_definition" || !(ModuleFunction(scope) || OwnedMethod(scope)) || HasDecorator(scope)) return;
+        if (Kind(scope) != "function_definition") return;
         foreach (var relation in RuleCatalog.Relations.Value[evidence.Capability])
         foreach (string role in relation.Inputs)
             if (operands.TryGetValue(role, out int operand))
-                forwardedSinks.Add(new(evidence, operand, relation, followComposition));
+            {
+                var input = InputFlow(evidence, operand, role, relation.Protection);
+                forwardedSinks.Add(new(evidence, input.Value, relation, followComposition, input.Protection));
+            }
     }
 
     internal static void LinkForwardedInputs(PythonProject project, PythonDocument[] documents)
@@ -33,15 +38,18 @@ internal sealed partial class PythonDocument
         if (!documents.Any(document => document.requestInputs is { Count: > 0 }) || !documents.Any(document => document.forwardedSinks.Count != 0)) return;
         var incoming = new Dictionary<Callable, List<IncomingCall>>();
         var signatures = new Dictionary<Callable, ArgumentSlot[]?>();
-        foreach (var document in documents) document.IndexForwardingCalls(project, signatures, incoming);
-        if (incoming.Count == 0) return;
+        var returnExpressions = new Dictionary<Callable, int>();
+        var returns = new Dictionary<(PythonDocument Document, int Site), ReturnedValue>();
+        foreach (var document in documents) document.IndexForwardingCalls(project, signatures, incoming, returnExpressions, returns);
+        if (incoming.Count == 0 && returns.Count == 0) return;
 
         foreach (var document in documents)
-            document.LinkForwardedInputs(incoming);
+            document.LinkForwardedInputs(incoming, returns);
     }
 
     private void IndexForwardingCalls(PythonProject project, Dictionary<Callable, ArgumentSlot[]?> signatures,
-        Dictionary<Callable, List<IncomingCall>> incoming)
+        Dictionary<Callable, List<IncomingCall>> incoming, Dictionary<Callable, int> returnExpressions,
+        Dictionary<(PythonDocument Document, int Site), ReturnedValue> returns)
     {
         var importNames = names.Where(row => row.Value is {} binding && (binding.Canonical.StartsWith('.') ||
             Head(binding.Canonical) == "asyncio" || project.HasModuleRoot(Head(binding.Canonical))))
@@ -50,8 +58,15 @@ internal sealed partial class PythonDocument
         foreach (int call in calls)
         {
             if (!MightForward(Field(call, "function"), importNames) ||
-                BoundProjectCall(call, project, signatures) is not {} bound || bound.Operands.Count == 0) continue;
+                BoundProjectCall(call, project, signatures) is not {} bound) continue;
             var (owner, operands, thread) = bound;
+            if (!returnExpressions.TryGetValue(owner, out int expression))
+            {
+                expression = owner.Document.linkedPaths == null ? -1 : owner.Document.SimpleReturnExpression(owner.Node);
+                returnExpressions.Add(owner, expression);
+            }
+            if (expression >= 0) returns.Add((this, call), new(owner, expression, operands, thread));
+            if (operands.Count == 0) continue;
             if (!incoming.TryGetValue(owner, out var sites)) incoming[owner] = sites = [];
             // Keep one sentinel beyond the bound so very common helpers remain unresolved.
             if (sites.Count <= 24) sites.Add(new(this, call, operands, thread));
@@ -178,30 +193,62 @@ internal sealed partial class PythonDocument
         return result;
     }
 
-    private void LinkForwardedInputs(Dictionary<Callable, List<IncomingCall>> incoming)
+    private int SimpleReturnExpression(int function)
+    {
+        int body = Field(function, "body");
+        if (!Valid(body)) return -1;
+        int value = -1;
+        foreach (int statement in Children(body))
+        {
+            if (value >= 0) return -1;
+            if (Kind(statement) == "return_statement")
+            {
+                value = Children(statement).FirstOrDefault(-1);
+                if (value < 0) return -1;
+                continue;
+            }
+            if (Kind(statement) != "expression_statement" || Children(statement).ToArray() is not [var expression]) return -1;
+            if (Kind(expression) == "string" && String(expression) != null) continue;
+            if (Kind(expression) != "assignment" || Kind(Field(expression, "left")) != "identifier" ||
+                Field(expression, "right") < 0) return -1;
+        }
+        return value;
+    }
+
+    private void LinkForwardedInputs(Dictionary<Callable, List<IncomingCall>> incoming,
+        Dictionary<(PythonDocument Document, int Site), ReturnedValue> returns)
     {
         if (forwardedSinks.Count == 0 || linkedPaths == null) return;
-        var emitted = new HashSet<string>(StringComparer.Ordinal);
+        var emitted = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var target in forwardedSinks)
         {
             int budget = FlowBudget;
             foreach (var origin in Origins(this, target.Operand, target.FollowComposition, depth: 8)
-                .Where(origin => origin.Calls.Length != 0).Take(MaximumPathCount))
+                .Where(origin => origin.Calls.Length != 0 && target.Relation.Sources.Contains(origin.Source.Capability)).Take(MaximumPathCount))
             {
-                if (!target.Relation.Sources.Contains(origin.Source.Capability)) continue;
                 var sink = target.Evidence;
                 var key = new StringBuilder().Append(origin.Source.Id).Append('\0').Append(sink.Id).Append('\0')
                     .AppendJoin(',', target.Relation.Cwes);
                 foreach (var site in origin.Calls)
                     key.Append('\0').Append(site.Path).Append('\0').Append(site.Start.ByteOffset.ToString(CultureInfo.InvariantCulture));
                 string id = EvidenceId.Hash("path-", key.ToString());
-                if (!emitted.Add(id)) continue;
-                linkedPaths.Add(new(id, origin.Source.Id, sink.Id, sink.Capability, target.Relation.Cwes, "propagated",
-                    [new("source", origin.Source.Location, origin.Source.Id), .. origin.Steps, new("sink", sink.Location, sink.Id)],
-                    null, new("mehscan Python bound call arguments 1", origin.Steps.Length)));
+                var protection = target.Protection;
+                bool replaces = emitted.TryGetValue(id, out int index);
+                if (replaces && (protection != null || linkedPaths[index].State != "protected")) continue;
+                PathStep[] chain = [new("source", origin.Source.Location, origin.Source.Id), .. origin.Steps];
+                if (protection != null) chain = [.. chain, protection];
+                DirectPath path = new(id, origin.Source.Id, sink.Id, sink.Capability, target.Relation.Cwes, protection == null ? "propagated" : "protected",
+                    [.. chain, new("sink", sink.Location, sink.Id)], null, new("mehscan Python bound call flow 1", origin.Steps.Length),
+                    protection == null ? null : [protection.EvidenceId!]);
+                if (replaces) linkedPaths[index] = path;
+                else
+                {
+                    emitted.Add(id, linkedPaths.Count);
+                    linkedPaths.Add(path);
+                }
             }
 
-            IEnumerable<FlowOrigin> Origins(PythonDocument document, int node, bool compose, int depth)
+            IEnumerable<FlowOrigin> Origins(PythonDocument document, int node, bool compose, int depth, ReturnFrame? frame = null)
             {
                 if (depth == 0 || --budget < 0) yield break;
                 node = document.UnwrapSql(node);
@@ -220,6 +267,13 @@ internal sealed partial class PythonDocument
                 {
                     int scope = document.scopes[node];
                     string name = document.Text(node);
+                    if (frame != null && document.flowParameters.TryGetValue((scope, name), out int returnedParameter))
+                    {
+                        if (frame.Value.Target == new Callable(document, scope) && frame.Value.Operands.TryGetValue(returnedParameter, out int argument))
+                            foreach (var origin in Origins(frame.Caller, argument, compose, depth - 1, frame.Parent))
+                                yield return origin with { Steps = [.. origin.Steps, new("alias", document.Locate(returnedParameter), null, name)] };
+                        yield break;
+                    }
                     if (document.flowParameters.TryGetValue((scope, name), out int parameter) &&
                         incoming.TryGetValue(new(document, scope), out var callers) && callers.Count <= 24)
                     {
@@ -238,8 +292,22 @@ internal sealed partial class PythonDocument
                         yield break;
                     }
                 }
+                if (document.Kind(node) == "call" && returns.TryGetValue((document, node), out var returned))
+                {
+                    var site = document.Locate(node);
+                    var definition = returned.Target.Document.Locate(returned.Expression);
+                    var caller = new ReturnFrame(document, returned, frame);
+                    string label = returned.Thread ? "asyncio.to_thread return value" : "call return value";
+                    foreach (var origin in Origins(returned.Target.Document, returned.Expression, compose, depth - 1, caller))
+                        yield return origin with
+                        {
+                            Steps = [.. origin.Steps, new("alias", definition, null, "returned expression"), new("alias", site, null, label)],
+                            Calls = [.. origin.Calls, site]
+                        };
+                    yield break;
+                }
                 foreach (int part in document.ValueInputs(node, compose))
-                foreach (var origin in Origins(document, part, compose, depth - 1))
+                foreach (var origin in Origins(document, part, compose, depth - 1, frame))
                     yield return origin with
                     {
                         Steps = [.. origin.Steps, new(document.Kind(node) == "identifier" ? "assignment" : "alias",

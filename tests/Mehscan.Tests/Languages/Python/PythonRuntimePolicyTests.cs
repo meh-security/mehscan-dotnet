@@ -5,6 +5,45 @@ namespace Mehscan.Python.Tests;
 public sealed class PythonRuntimePolicyTests
 {
     [Fact]
+    public void DistinguishesFlaskCookieDecodingAuthenticationAndEmission()
+    {
+        using var source = new TestRepository();
+        source.Write("sessions.py", """
+            from base64 import urlsafe_b64decode
+            from cryptography.fernet import Fernet as AuthenticatedCipher
+            from flask import Request, request as incoming, Response
+            from json import loads as from_json
+
+            verifier = AuthenticatedCipher(load_key())
+
+            def unsigned(request: Request):
+                cookie = request.cookies["app_session"]
+                return from_json(urlsafe_b64decode(cookie))
+
+            def verified():
+                cookie = incoming.cookies.get("app_session")
+                return verifier.decrypt(cookie, ttl=3600)
+
+            def emit(response: Response, value):
+                response.set_cookie("app_session", value)
+                response.set_cookie("app_session", value, None, None, "/", None, True, True, "Lax")
+                response.set_cookie("app_session", "", max_age=0)
+
+            def unrelated(request, response):
+                response.set_cookie("app_session", "value")
+                return verifier.decrypt(request.cookies["app_session"], ttl=3600)
+            """);
+        var report = source.Evidence().Evidence.OfType<PythonEvidence>().ToArray();
+        var unsigned = Assert.Single(report, row => row.RuleId == "python-flask-unsigned-client-session");
+        Assert.Equal("resource", unsigned.Kind);
+        Assert.Contains("identity-consumer-not-established", unsigned.Tags);
+        var verified = Assert.Single(report, row => row.RuleId == "python-flask-authenticated-session-control");
+        Assert.Contains("expiry-enforced", verified.Tags);
+        Assert.Single(report, row => row.RuleId == "python-flask-session-cookie-flags-review");
+        Assert.Single(report, row => row.RuleId == "python-flask-session-cookie-control");
+    }
+
+    [Fact]
     public void RetainsExplicitIdentityAndRuntimePolicyWithRedactedSigningMaterial()
     {
         using var source = new TestRepository();

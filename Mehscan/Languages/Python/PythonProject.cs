@@ -11,11 +11,13 @@ internal sealed class PythonProject
     private readonly HashSet<string> moduleRoots = new(StringComparer.Ordinal);
     internal IReadOnlySet<string> LocalModules { get; }
     internal PythonTemplates Templates { get; }
+    internal bool HasDrfRouterTypes { get; }
 
     internal PythonProject(PythonDocument[] documents, IReadOnlySet<string> localModules, List<SourceFile> discovered)
     {
         LocalModules = localModules;
         Templates = new(discovered);
+        HasDrfRouterTypes = documents.Any(document => document.UsesDrfRouter);
         foreach (var document in documents)
         {
             string module = ModuleName(document.Path);
@@ -64,6 +66,9 @@ internal sealed class PythonProject
 
     internal (PythonDocument Document, int Class)? ExportedInstance(PythonDocument importer, string name, int depth) =>
         depth > 0 && Export(importer, name) is {} target ? target.Document.InstanceExport(target.Member, this, depth - 1) : null;
+
+    internal bool ExportedAlchemyExtension(PythonDocument importer, string name, int depth) =>
+        depth > 0 && Export(importer, name) is {} target && target.Document.AlchemyExtensionExport(target.Member, this, depth - 1);
 
     internal bool WildcardClass(PythonDocument importer, string module, string name, int depth,
         out (PythonDocument Document, int Class)? definition)

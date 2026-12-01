@@ -29,7 +29,7 @@ public sealed class PythonSessionProviderTests
                         yield connection
             """);
         source.Write("service/store.py", """
-            from sqlalchemy import text, update
+            from sqlalchemy import select, text, update
             from .sessions import reuse
 
             class Store:
@@ -37,6 +37,8 @@ public sealed class PythonSessionProviderTests
                     async with reuse() as database:
                         await database.execute(text(statement), {"key": key})
                         await database.execute(update(records).where(records.c.key == key).values(active=False))
+                        await database.get(Record, key)
+                        await database.execute(select(Record).where(Record.id == key))
 
                 async def unentered(self, statement):
                     manager = reuse()
@@ -61,7 +63,8 @@ public sealed class PythonSessionProviderTests
         Assert.Contains(bound.Context.OperandFacts!, fact => fact.Role == "database_receiver" && fact.Location.Path == "service/sessions.py");
         var opaque = Assert.Single(evidence, row => row.RuleId == "python-extended-sql-expression" && row.EnclosingSymbol == "unentered");
         Assert.Contains(PythonDocument.SqlExpressionResearch, opaque.Tags);
-        Assert.Equal(bound.Id, Assert.Single(report.SecurityPaths!).SinkEvidenceId);
+        Assert.Equal(bound.Id, Assert.Single(report.SecurityPaths!, path => path.Capability == "database_query").SinkEvidenceId);
+        Assert.Equal(2, report.SecurityPaths!.Count(path => path.Capability == "resource_access"));
 
         string inventory = Path.Combine(artifacts.Root, "inventory");
         ReviewBundles.CreateInventory(source.Root, inventory, false, null, null, null, out _);

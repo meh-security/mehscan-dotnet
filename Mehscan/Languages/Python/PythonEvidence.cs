@@ -29,6 +29,7 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
         requestInputs = ingress;
         List<PythonEvidence> evidence = [.. ingress.Values];
         List<DirectPath> paths = [];
+        AddBranchControls(definitions, evidence);
         foreach (int call in calls)
         {
             int function = Field(call, "function");
@@ -49,6 +50,9 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
                 if (operands == null) continue;
                 string[] tags = rule.Tags;
                 var facts = ProcessFacts(symbol.Canonical, args, operands, ref tags);
+                if (rule.Capability == "outbound_network_request" && operands.TryGetValue("endpoint", out int endpoint) &&
+                    OutboundValidation(location, endpoint, symbol.Canonical, args) is {} validation)
+                    facts = [.. facts ?? [], validation];
                 if (!AddCatalogOperands(rule.Id, args, operands)) continue;
                 Record(rule, call, location, operands, tags, facts, symbol);
             }
@@ -56,11 +60,16 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
         AddRoutes(route, evidence);
         AddResolvedHandlers(evidence);
         AddFrameworkRuntimePolicy(project, evidence);
+        AddDecoratorEvidence(definitions, evidence);
+        AddPolicyFlags(definitions, evidence);
+        AddFlaskSessionReads(ingress, evidence);
         AddSourceContentWrites(evidence, ingress, paths);
         AddCredentialLogging(ingress, evidence);
         AddSql(definitions, project, evidence, ingress, paths);
         AddSessionWrites(localModules);
         AddDjangoQueries(project, definitions, evidence, ingress, paths);
+        AddDjangoWrites(project, evidence, ingress, paths);
+        AddAlchemyResources(project, evidence, ingress, paths);
         AddNoSql(project, definitions, evidence, ingress, paths);
         linkedPaths = paths;
         evidence.Sort(static (left, right) => left.Location.Start.ByteOffset != right.Location.Start.ByteOffset

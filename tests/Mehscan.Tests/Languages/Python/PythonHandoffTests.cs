@@ -106,4 +106,53 @@ public sealed class PythonHandoffTests
         Assert.Equal(["service/api.py", "service/sql.py"], report.Evidence.OfType<PythonEvidence>().Select(e => e.Location.Path));
         Assert.Contains(path.Steps, step => step.Location.Path == "service/api.py" && step.Symbol == "call argument phrase");
     }
+
+    [Fact]
+    public void FollowsABoundReturnWithoutMixingItWithAnotherCall()
+    {
+        using var source = new TestRepository();
+        source.Write("service/api.py", """
+            import requests
+            from fastapi import FastAPI
+            from .selectors import wrap, branch
+
+            app = FastAPI()
+
+            @app.get("/open/{slug}")
+            async def handler(slug):
+                endpoint = await wrap(part=slug)
+                return requests.get(endpoint)
+
+            @app.get("/closed")
+            async def fixed():
+                return requests.get(await wrap(part="static"))
+
+            @app.get("/ambiguous/{slug}")
+            def unknown(slug):
+                return requests.get(branch(slug))
+            """);
+        source.Write("service/selectors.py", """
+            def join(value, /):
+                text = "https://example.test/" + value
+                return text
+
+            async def wrap(*, part):
+                return join(part)
+
+            def branch(value):
+                if flag:
+                    return value
+                return "https://example.test/"
+            """);
+
+        var snapshot = ChangedSnapshot.Bind(source.Root, [new ChangedFile("service/selectors.py", "modified", ChangedLines: [new(3, 3)])], null);
+        foreach (var report in new[] { source.Evidence(), source.Evidence(new ChangeRequest(snapshot, "full")) })
+        {
+            var path = Assert.Single(report.SecurityPaths!);
+            Assert.Equal("propagated", path.State);
+            Assert.Equal("handler", Assert.Single(report.Evidence.OfType<PythonEvidence>(), row => row.Id == path.SinkEvidenceId).EnclosingSymbol);
+            Assert.Equal(2, path.Steps.Count(step => step.Symbol == "call return value"));
+            Assert.Contains(path.Steps, step => step.Symbol == "returned expression" && step.Location.Path == "service/selectors.py");
+        }
+    }
 }

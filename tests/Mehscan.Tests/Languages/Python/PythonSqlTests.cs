@@ -119,6 +119,35 @@ public sealed class PythonSqlTests
         Assert.Equal("propagated", path.State);
         Assert.Equal(query.Id, path.SinkEvidenceId);
     }
+
+    [Fact]
+    public void BindsDjangoConnectionRegistryAndClosesFixedSqlAlternatives()
+    {
+        using var source = new TestRepository();
+        source.Write("storage.py", """
+            from django.db import connection as default, connections as databases
+            from django.http import HttpRequest
+
+            def query(request: HttpRequest, alias, write):
+                conn = databases[alias]
+                with conn.cursor() as selected:
+                    selected.execute(sql="SELECT name FROM books WHERE id = %s", params=[request.GET["id"]])
+                with default.cursor() as cursor:
+                    mode = "READ WRITE" if write else "READ ONLY"
+                    cursor.execute(f"SET TRANSACTION {mode};")
+                    cursor.execute(request.GET["query"])
+
+            def application(databases, key):
+                with databases[key].cursor() as cursor:
+                    cursor.execute("custom")
+            """);
+        var report = source.Evidence();
+        var queries = report.Evidence.OfType<PythonEvidence>().Where(row => row.RuleId == "python-database-query").ToArray();
+        Assert.Equal(3, queries.Length);
+        Assert.All(queries[..2], row => Assert.Contains(row.Context.OperandFacts!, fact => fact.RemainingChecks.Contains(PythonDocument.FixedSqlProof)));
+        Assert.Equal(queries[2].Id, Assert.Single(report.SecurityPaths!).SinkEvidenceId);
+        Assert.Single(report.Evidence.OfType<PythonEvidence>(), row => row.RuleId == "python-sql-parameterization");
+    }
     [Fact]
     public void DefersOnlySqlWithBoundEnvironmentInputsAndCitesTheImportedDefinition()
     {

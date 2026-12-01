@@ -27,11 +27,21 @@ internal sealed partial class PythonDocument
         int function = Field(handler, "function");
         if (Kind(function) != "attribute" || MemberWritten(function) || Name(function, "attribute") != "as_view") return [];
         int reference = Field(function, "object");
-        if (OwnedClass(reference, project) is not {} owned || owned.Document.DjangoClassKind(owned.Class, project, 8) is not {} framework)
-            return [];
+        if (OwnedClass(reference, project) is not {} owned) return [];
         var arguments = new PythonArguments(this, Field(handler, "arguments"));
-        if (!arguments.FixedPositionalCount || arguments.PositionalCount != 0 || arguments.OpaqueKeywords || arguments.KeywordNames.Any()) return [];
+        if (!arguments.FixedPositionalCount || arguments.OpaqueKeywords || arguments.KeywordNames.Any()) return [];
         var document = owned.Document;
+        if (document.DrfViewSet(owned.Class, project, 8))
+        {
+            if (arguments.PositionalCount != 1 || DictionaryItems(arguments.Operand(0, null)) is not {} actions) return [];
+            var result = new List<DjangoCallback>();
+            foreach (var (method, target) in actions)
+                if (HttpMethods.Contains(method) && String(target) is {} name &&
+                    document.classMethods.TryGetValue((owned.Class, name), out int action) && action >= 0)
+                    result.Add(document.DjangoCallbackFor(new(document, action), project.LocalModules, method.ToUpperInvariant(), owned.Class, "drf-class"));
+            return [.. result];
+        }
+        if (arguments.PositionalCount != 0 || document.DjangoClassKind(owned.Class, project, 8) is not {} framework) return [];
         string[]? methodNames = document.ClassHttpMethods(owned.Class);
         return [.. document.classMethods.Where(row => row.Key.Class == owned.Class && row.Value >= 0 && HttpMethods.Contains(row.Key.Name) &&
                 (methodNames == null || methodNames.Contains(row.Key.Name.ToUpperInvariant())) &&
@@ -47,7 +57,15 @@ internal sealed partial class PythonDocument
         {
             string? framework = Resolve(basis, project.LocalModules)?.Canonical switch
             {
-                "django.views.View" or "django.views.generic.View" or "django.views.generic.base.View" => "django-class",
+                "django.views.View" or "django.views.generic.View" or "django.views.generic.base.View" or
+                "django.views.generic.TemplateView" or "django.views.generic.base.TemplateView" or
+                "django.views.generic.RedirectView" or "django.views.generic.base.RedirectView" or
+                "django.views.generic.DetailView" or "django.views.generic.detail.DetailView" or
+                "django.views.generic.ListView" or "django.views.generic.list.ListView" or
+                "django.views.generic.FormView" or "django.views.generic.edit.FormView" or
+                "django.views.generic.CreateView" or "django.views.generic.edit.CreateView" or
+                "django.views.generic.UpdateView" or "django.views.generic.edit.UpdateView" or
+                "django.views.generic.DeleteView" or "django.views.generic.edit.DeleteView" => "django-class",
                 "rest_framework.views.APIView" or "rest_framework.generics.GenericAPIView" => "drf-class",
                 _ => null
             };
@@ -125,7 +143,7 @@ internal sealed partial class PythonDocument
         foreach (int decorator in Decorators(function))
         {
             var (canonical, value) = DecoratorIdentity(decorator, localModules);
-            if (canonical is "django.contrib.auth.decorators.login_required")
+            if (canonical is "django.contrib.auth.decorators.login_required" or "flask_login.login_required" or "flask_login.utils.login_required")
             {
                 if (access == "unknown") access = "authenticated";
                 guards.Add("login_required");

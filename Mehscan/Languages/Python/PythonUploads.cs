@@ -111,7 +111,7 @@ internal sealed partial class PythonDocument
             string method = Name(function, "attribute");
             if (method is not ("write" or "write_text" or "write_bytes")) continue;
             int receiver = Field(function, "object");
-            int path = method == "write" ? OpenedWritePath(receiver) : PathObject(receiver)?.Path ?? -1;
+            int path = method == "write" ? OpenedWritePath(receiver, call) : PathObject(receiver)?.Path ?? -1;
             int content = Args(call).Operand(0, method == "write" ? null : "data");
             if (path < 0 || content < 0 || !PythonDestination(path, 5) || String(StableValue(content)) != null || !Valid(call)) continue;
             var operands = new Dictionary<string, int> { ["path"] = path, ["content"] = content };
@@ -122,13 +122,14 @@ internal sealed partial class PythonDocument
         }
     }
 
-    private int OpenedWritePath(int receiver)
+    private int OpenedWritePath(int receiver, int write)
     {
         int open = StableValue(receiver);
         if (Kind(open) != "call") return -1;
         int function = Field(open, "function");
         var args = Args(open);
         string? binding = Resolve(function, bindingModules)?.Canonical;
+        if (binding == "aiofiles.open" && !Awaited(write)) return -1;
         if (binding is "open" or "io.open" or "codecs.open" or "aiofiles.open")
             return TryFileMode(args.Operand(1, "mode"), out _, out bool writes) && writes
                 ? args.Operand(0, binding is "codecs.open" or "aiofiles.open" ? "filename" : "file") : -1;

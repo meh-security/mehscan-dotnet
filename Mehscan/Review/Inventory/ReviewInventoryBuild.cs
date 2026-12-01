@@ -169,7 +169,7 @@ internal static partial class ReviewBundles
                 bool sink = Str(anchor["kind"]) == "sink", covered = allUsed.Contains(id);
                 string path = EvidencePath(anchor);
                 bool exactQuerySite = Str(anchor["capability"]) == "database_query" &&
-                    (files[path].Language is AstGrep.Language.Java or AstGrep.Language.Python or AstGrep.Language.Php or AstGrep.Language.Go or AstGrep.Language.Rust or AstGrep.Language.C or AstGrep.Language.Cpp || Tagged(anchor, CsharpDocument.SqlOperandResearchTag) ||
+                    (files[path].Language is AstGrep.Language.Java or AstGrep.Language.Kotlin or AstGrep.Language.Python or AstGrep.Language.Php or AstGrep.Language.Go or AstGrep.Language.Rust or AstGrep.Language.C or AstGrep.Language.Cpp || Tagged(anchor, CsharpDocument.SqlOperandResearchTag) ||
                      Tagged(anchor, JavaScriptDocument.SdkQueryResearchTag) && Words(anchor, "cwe_candidates").SequenceEqual(["CWE-89"]));
                 bool duplicate = covered || (sink && CoveredByPath(anchor, pathSinks[path], exactQuerySite)) || Superseded(anchor, local);
                 bool suppressed = duplicate || FixedOperand(anchor) || FixedJavaScriptOperand(anchor) || (Str(anchor["rule_id"]) == "csharp-cookie-httponly-flag" && CaptureText(anchor, "http_only") == "true");
@@ -268,7 +268,7 @@ internal static partial class ReviewBundles
                  Tagged(anchor, CsharpDocument.SqlOperandResearchTag) || Tagged(anchor, GoDocument.SqlResearchTag) ||
                  Tagged(anchor, RustDocument.SqlResearchTag) || Tagged(anchor, NativeDocument.SqlResearchTag) ||
                  Tagged(anchor, PythonDocument.SqlExpressionResearch) || Tagged(anchor, PythonDocument.NoSqlResearch) ||
-                 Tagged(anchor, PhpDocument.SqlTextResearch)))
+                 Tagged(anchor, PhpDocument.SqlTextResearch) || Tagged(anchor, KotlinDocument.OperandResearch)))
             entry["value_hint"] = new JsonObject { ["reason"] = "sdk_query_operand_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Trace the exact query operand through its caller, helper, or branch to determine whether input can alter query structure." };
         else if (kind == "observation" && Str(anchor["rule_id"]) == JavaDocument.UnresolvedUrlConnectionRule)

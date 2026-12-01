@@ -16,6 +16,7 @@ internal static partial class ReviewBundles
             if (file.Language == AstGrep.Language.Csharp || TemplateScanner.Supports(file.Relative))
                 return DotnetObservationFacts(facts, anchor, items);
             if (file.Language == AstGrep.Language.Java) return new(JavaRelatedFacts(facts, anchor), false);
+            if (file.Language == AstGrep.Language.Kotlin) return new(KotlinReviewFacts(facts, anchor), false);
             if (file.Language == AstGrep.Language.Go) return new(QueryProducerFacts(facts, anchor), false);
             if (file.Language == AstGrep.Language.Python) return new(PythonObservationFacts(facts, anchor), false);
             if (file.Language == AstGrep.Language.Rust) return new(RustObservationFacts(facts, anchor), false);
@@ -27,6 +28,7 @@ internal static partial class ReviewBundles
             var language = input.Files[EvidencePath(sink)].Language;
             if (JavaScriptAnalysis.Supports(language)) return JavaScriptPathFacts(facts, source, sink, steps);
             if (language == AstGrep.Language.Java) return JavaPathFacts(facts, source, sink);
+            if (language == AstGrep.Language.Kotlin) return KotlinReviewFacts(facts, sink);
             if (language == AstGrep.Language.Python)
             {
                 bool sourceTruncated = PythonObservationFacts(facts, source);
@@ -35,5 +37,17 @@ internal static partial class ReviewBundles
             if (language is AstGrep.Language.C or AstGrep.Language.Cpp) return NativePathFacts(facts, sink, steps);
             return language == AstGrep.Language.Csharp && DotnetPathFacts(facts, source, sink, candidateSink, steps);
         }
+        private bool KotlinReviewFacts(List<JsonObject> facts, JsonObject anchor)
+        {
+            bool cut = false;
+            foreach (var fact in Objects(anchor["context"]?["operand_facts"]).Where(f =>
+                         V(f, "role") is "kotlin_callable" or "kotlin_prepared_use"))
+            {
+                facts.Add(SourceFact(V(fact, "role"), GroupSymbol(anchor), fact["location"]!, Start(fact), End(fact),
+                    V(anchor, "id"), "mehscan bounded Kotlin review context 1", ref cut, margin: 0));
+            }
+            return cut;
+        }
+
     }
 }

@@ -36,6 +36,7 @@ internal static partial class ReviewBundles
                     Words(f,"remaining_checks").SequenceEqual([GoDocument.FixedSqlProof]) ||
                     Words(f,"remaining_checks").SequenceEqual([RustDocument.FixedSqlProof]) ||
                     Words(f,"remaining_checks").SequenceEqual([PhpDocument.FixedSqlProof]) ||
+                    Words(f,"remaining_checks").SequenceEqual([KotlinDocument.FixedSqlProof]) ||
                     Words(f,"remaining_checks").SequenceEqual([PythonDocument.FixedSqlProof])),
                 "fixed_filesystem_path" or "temporary_filesystem_path" => role == "path" && !Words(f,"remaining_checks").Contains("partial_semantic_context"),
                 _ => false
@@ -151,6 +152,10 @@ internal static partial class ReviewBundles
         if (rule?.EndsWith("-public-metrics-route-review", StringComparison.Ordinal) == true || rule?.EndsWith("-http-listener-deployment-review", StringComparison.Ordinal) == true) return true;
         if (Tagged(e,"review:source-flow-required") && !hasFlow || rule == "csharp-http-request-uri" ||
             cap == "database_query" && Words(e,"cwe_candidates").SequenceEqual(["CWE-89"]) && (Tagged(e,"query-closure:native-local-literal") || Tagged(e,"query-closure:pg-fixed-bound-object"))) return true;
+        if (rule?.StartsWith("kotlin-", StringComparison.Ordinal) == true && Str(e["context"]?["reachability"]?["state"]) == "unreachable") return true;
+        if (rule == "kotlin-tls-trust-context" && CaptureText(e, "trust_managers") == "null" ||
+            rule == "kotlin-xml-configuration" && CaptureText(e, "feature") == "\"http://apache.org/xml/features/disallow-doctype-decl\"" &&
+            CaptureText(e, "value") == "true") return true;
         if (cap == "cookie_configuration")
         {
             var roles = new[] { "secure", "http_only", "httponly", "value" }.Where(r => e["captures"]?[r] != null).ToArray();

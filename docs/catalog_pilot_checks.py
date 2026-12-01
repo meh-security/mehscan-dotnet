@@ -88,8 +88,8 @@ def explanations(baseline, executable):
                     {**result["rule"], **result["guidance"]} != row or
                     result["relations_by_capability"] != links.get(row["capability"], [])):
                 raise ValueError(f"expanded rule or relationship membership differs for {row['id']}")
-            if (result["registered_language_pass"] is None) != (row["language"] == "kotlin"):
-                raise ValueError(f"unexpected language pass for {row['id']}")
+            if row["language"] == "kotlin" and result["registered_language_pass"] != "KotlinScanner":
+                raise ValueError(f"unexpected Kotlin pass for {row['id']}")
             count += 1
     print(f"PASS: catalog explain reproduced {count} rules and {len(relations)} relationships")
 

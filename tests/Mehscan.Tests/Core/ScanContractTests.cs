@@ -7,7 +7,7 @@ namespace Mehscan.Core.Tests;
 public sealed class ScanContractTests
 {
     [Fact]
-    public void MixedScanIsDeterministicAndReportsUnsupportedAnalysis()
+    public void MixedScanIsDeterministicWithKotlinCoverage()
     {
         using var repo = new TestRepository();
         repo.Write("z.cs", "using System.IO; class Store { string Read() => File.ReadAllText(\"index.txt\"); }");
@@ -16,7 +16,7 @@ public sealed class ScanContractTests
         repo.Write("page.php", "<?php echo 'ready';");
         repo.Write("plain.rb", "class Catalog; end");
         repo.Write("reader.py", "import pickle\npickle.loads(payload)\n");
-        repo.Write("unsupported.kt", "fun label() = \"ready\"");
+        repo.Write("plain.kt", "fun label() = \"ready\"");
         repo.Write("view.cshtml", "@model string\n@Html.Raw(Model)\n");
 
         var scan = repo.Scan(workers: 1);
@@ -24,9 +24,8 @@ public sealed class ScanContractTests
         Assert.Equal("2.1", (string?)scan["schema_version"]);
         var coverage = scan["coverage"]!["files"]!.AsArray();
         Assert.Equal(8, coverage.Count);
-        var unsupported = Assert.Single(coverage, row => (string?)row?["path"] == "unsupported.kt")!;
-        Assert.Equal("ignored", (string?)unsupported["status"]);
-        Assert.Contains("source analysis unavailable", (string?)unsupported["reason"]);
+        var kotlin = Assert.Single(coverage, row => (string?)row?["path"] == "plain.kt")!;
+        Assert.Equal("scanned", (string?)kotlin["status"]);
         var rules = scan["evidence"]!.AsArray().Select(e => (string?)e?["rule_id"]);
         Assert.Equal(
             ["typescript-browser-dom-html-output", "c-format-string-output", "php-html-output", "python-pickle-deserialization",

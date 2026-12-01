@@ -12,6 +12,7 @@ internal static class LanguageScan
         new(nameof(NativeEvidence), [Language.C, Language.Cpp], [], NativeEvidence.Scan, NativeEvidence.RuleIds),
         new(nameof(JavaScriptAnalysis), [Language.Javascript, Language.Typescript, Language.Tsx], [EjsScripts.Extension, VueSfc.Extension], JavaScriptAnalysis.Scan),
         new(nameof(JavaScanner), [Language.Java], [], JavaScanner.Scan),
+        new(nameof(KotlinScanner), [Language.Kotlin], [], KotlinScanner.Scan),
         new(nameof(GoScanner), [Language.Go], [], GoScanner.Scan),
         new(nameof(CsharpScanner), [Language.Csharp], [], CsharpScanner.Scan),
         new(nameof(RustSourceScanner), [Language.Rust], [], RustSourceScanner.Scan),

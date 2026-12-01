@@ -22,7 +22,7 @@ internal static partial class ReviewBundles
         var included = Objects(scope?["included_files"]).Select(e => Str(e["path"])!).ToHashSet(StringComparer.Ordinal);
         groups.AddRange(existing.SelectMany(file => file).Where(e => Tagged(e, PythonDocument.MutationTag) &&
             (material || !IsReviewMaterial(EvidencePath(e)))));
-        foreach (var file in files.Where(f => f.Language is Language.Csharp or Language.Java || JavaScriptAnalysis.Supports(f.Language)).OrderBy(f => f.Relative, order))
+        foreach (var file in files.Where(f => f.Language is Language.Csharp or Language.Java or Language.Kotlin || JavaScriptAnalysis.Supports(f.Language)).OrderBy(f => f.Relative, order))
         {
             if ((!material && IsReviewMaterial(file.Relative)) || new FileInfo(file.FullPath).Length > 512 * 1024 ||
                 (policy is "changed_files" or "impact_scope" && !included.Contains(file.Relative)) ||
@@ -73,6 +73,19 @@ internal static partial class ReviewBundles
         try { source = new(file); } catch (InvalidDataException) { return []; }
         if (JavaScriptAnalysis.Supports(file.Language)) return JavaScriptMutationMarkers(file, source, known);
         if (file.Language == Language.Java) return JavaMutationMarkers(file, source, known);
+        if (file.Language == Language.Kotlin)
+        {
+            var document = new KotlinDocument(source, new SyntaxTree(Language.Kotlin, source.Bytes));
+            foreach (var (lo, hi, symbol) in document.MutationSites())
+            {
+                if (symbol.Length == 0 || Bootstrap(symbol)) continue;
+                string excerpt = Encoding.UTF8.GetString(source.Bytes.AsSpan(lo, hi - lo));
+                if (MutationEffect(excerpt) is {} effect &&
+                    MutationEvidence(file, source, known, lo, hi, excerpt, symbol, effect, MutationHandlers(excerpt, symbol)) is {} marker)
+                    results[lo] = marker;
+            }
+            return [.. results.Values];
+        }
         string text = Encoding.UTF8.GetString(source.Bytes);
         if (!MutationAttributes.Any(a => text.Contains(a, StringComparison.Ordinal))) return [];
         var starts = new List<int> { 0 };

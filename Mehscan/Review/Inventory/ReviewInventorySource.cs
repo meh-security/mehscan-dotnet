@@ -22,7 +22,11 @@ internal static partial class ReviewBundles
             "Rule catalog changed; rebuild the review inventory");
         var scan = cache["scan"]!.AsObject();
         if (scan["impact_scope"] is JsonObject scope) CheckSnapshot(scope, root);
-        var languages = scan["coverage"]!["languages"]!;
+        var coverage = scan["coverage"]!;
+        Require(!Objects(coverage["files"]).Any(f => Str(f["language"]) == "kotlin" &&
+            Str(f["reason"]) == "source analysis unavailable for this language"),
+            "Kotlin evidence coverage changed; rebuild the review inventory");
+        var languages = coverage["languages"]!;
         Require(languages["cpp"] == null || Str(cache["cpp_effect_revision"]) is NativeEvidence.ReviewRevision or "exceptional-collection-cleanup-v3",
             "C++ inventory configuration changed");
         string? rustRevision = Str(cache["rust_configuration_revision"]);

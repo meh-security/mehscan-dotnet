@@ -1,6 +1,6 @@
 # Mehscan for .NET 11
 
-Mehscan’s .NET 11 CLI runs structural queries, declarative rules and evidence scans for C#, Razor, Blazor, Web Forms, Go, Rust, Java, JavaScript, JSX, TypeScript, TSX, EJS, Vue, Python, Ruby, PHP, Blade, C and C++. Python evidence currently covers a subset of the reference rules. Scans can target a directory, Git changes or a file list. The C# ast-grep matcher and its internal tree-sitter runtime parse C#, Go, HTML, Java, JavaScript, JSX, PHP, Python, Rust, TypeScript and TSX directly from UTF-8. The remaining structural-query languages use native tree-sitter. [Port status and verification](MIGRATION.md)
+Mehscan’s .NET 11 CLI runs structural queries, declarative rules and evidence scans for C#, Razor, Blazor, Web Forms, Go, Rust, Java, Kotlin, JavaScript, JSX, TypeScript, TSX, EJS, Vue, Python, Ruby, PHP, Blade, C and C++. Python evidence currently covers a subset of the reference rules. Scans can target a directory, Git changes or a file list. The C# ast-grep matcher and its internal tree-sitter runtime parse C#, Go, HTML, Java, JavaScript, JSX, PHP, Python, Rust, TypeScript and TSX directly from UTF-8. The remaining structural-query languages use native tree-sitter. [Port status and verification](MIGRATION.md)
 
 For rule syntax, relationships and the catalog inspection command, see the [catalog authoring guide](docs/rule-catalog.md).
 
@@ -72,6 +72,10 @@ The source analysis resolves ES imports, CommonJS bindings, package re-exports, 
 ## Scanning Java
 
 Run `mehscan scan ./service --format json` for Java evidence and bounded source paths. The scanner reads checked-in `.java` files and resolves imports, local types and unique Spring controller-to-service handoffs from source. It covers Servlet and Spring input, JDBC and Spring Data, filesystem and archive operations, HTTP clients, XML and deserialization, output encoding, and security configuration. `investigate review-inventory` exposes the same evidence through Value and Comprehensive selection. [Java verification](MIGRATION.md#java)
+
+## Scanning Kotlin
+
+Run `mehscan scan ./service --format json` for `.kt` and `.kts` evidence. The scanner applies the shared Kotlin catalog, checks imports and receiver identity, and links supported Spring MVC and Ktor request operands to local operations. `investigate review-inventory` exposes Value and Comprehensive selection, including source-backed Spring mutation questions. Rebuild a saved inventory if it predates Kotlin evidence support and lists Kotlin source as unavailable. [Kotlin port audit](docs/kotlin-parity-audit.md)
 
 ## Scanning Go
 
@@ -276,7 +280,7 @@ Run `mehscan scan . --format evidence` on a Ruby project. The scanner parses eac
 
 When a controller action passes a recognized request parameter directly to an operation, `security_paths` links the exact source and sink evidence IDs. Each path records both source ranges and the uncertainty around runtime method dispatch. A local `params` binding, a method override, or ambiguous framework ancestry prevents that link. Library observations that require a load carry its source range.
 
-Reports whose selected scope includes Ruby, PHP, C# or an ASP.NET template use `mehscan.source-evidence/v1`. They combine the selected language records in the `evidence` array and include `security_paths`, which can be empty. Other selections keep the existing `mehscan.native-call-evidence/v1` format. Check the report's `schema_version` when consuming mixed repositories. Each file's coverage count reflects the observations returned after change filtering.
+Evidence reports whose selected scope includes Ruby, PHP, Kotlin, C# or an ASP.NET template use `mehscan.source-evidence/v1`. They combine the selected language records in the `evidence` array and include `security_paths`, which can be empty. The native call-only evidence format is `mehscan.native-call-evidence/v1`. Check the report's `schema_version` when consuming mixed repositories. Each file's coverage count reflects the observations returned after change filtering.
 
 ## C and C++ call evidence
 

@@ -117,3 +117,11 @@ Open paths through filesystem operands enter Value. Standalone file boundary que
 | NetBox | 126 → 230 | 43 / 29 → 43 / 29 | 43 / 29 → 80 / 41 | 1,781.7 → 1,850.8 |
 
 Release Native AOT comparisons used seven alternating fresh-process pairs after warm-up and four workers. One-worker and four-worker reports matched. NetBox was pinned to `d05e1acf407f1d8bfcae05ff60adfdb7cbaf38e3`, with 777 scanned Python files and zero parse failures in both engines. Its largest remaining reference differences are Django route registrations, request binding through class dispatch, and ORM selectors. All 291 Release tests passed. [NetBox revision](https://github.com/netbox-community/netbox/tree/d05e1acf407f1d8bfcae05ff60adfdb7cbaf38e3)
+
+## Django querysets and URLconf assemblies
+
+The scanner identifies Django models from source-backed inheritance chains. It follows local queryset aliases, supported chain methods, standard managers and bound `QuerySet.as_manager` constructors. Known wildcard exports preserve imported class bindings when the source proves they cannot replace a name. Competing exports stay unresolved. A lookup review cites the model, selector, and earlier queryset filters. Update payload values have their own role and do not become lookup selectors. An exact same-query owner predicate tied to a bound request principal contributes control evidence.
+
+The raw SQL pass recognizes `Model.objects.raw`, keeps fixed SQL and separately bound parameters in inventory, and traces supported request operands into dynamic SQL. A bound queryset write can contribute to the registered-handler mutation review. Django URLconf scanning now follows constant list concatenation and list unpacking. Recognized `include` calls preserve the registration even when the included handler is computed at runtime.
+
+On NetBox, Release Native AOT added 275 route registrations and 58 ORM observations. Value reached 48 reviews in 33 groups and Comprehensive reached 146 in 95 groups. Open WebUI and Flask kept their previous review counts and evidence. The median NetBox scan was 1,957.9 → 2,053.5 ms over seven fresh-process pairs after warm-up, with identical results across one and four workers. All 292 Release tests passed. Class dispatch through inherited and generated routes, framework settings, and SQLAlchemy session and model wrappers remain open.

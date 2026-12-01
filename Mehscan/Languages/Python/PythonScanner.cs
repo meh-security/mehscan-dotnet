@@ -17,7 +17,8 @@ internal static class PythonScanner
             definitions.Keys.Order(StringComparer.Ordinal).ToArray());
     });
 
-    private static bool Supports(string id) => PythonDocument.SupportsSql(id) || PythonDocument.SupportsBoundary(id) || id is RequestRule or RouteRule or "python-process-execution" or "python-dynamic-code" or
+    private static bool Supports(string id) => PythonDocument.SupportsSql(id) || PythonDocument.SupportsDjangoQuery(id) ||
+        PythonDocument.SupportsBoundary(id) || id is RequestRule or RouteRule or "python-process-execution" or "python-dynamic-code" or
         "python-outbound-http" or "python-pickle-deserialization" or "python-marshal-deserialization" or
         "python-pickle-artifact-deserialization" or "python-numpy-pickle-artifact-deserialization" or
         "python-torch-pickle-artifact-deserialization" or "python-trusted-markup-bypass" or "python-lxml-xpath-query" or
@@ -135,6 +136,7 @@ internal static class PythonScanner
     private static bool ProjectSupport(ReadOnlySpan<byte> source) => source.IndexOf("include_router"u8) >= 0 ||
         source.IndexOf("register_blueprint"u8) >= 0 || source.IndexOf("urlpatterns"u8) >= 0 || source.IndexOf("django.contrib.auth"u8) >= 0 ||
         source.IndexOf("rest_framework"u8) >= 0 || source.IndexOf("django.views"u8) >= 0 ||
+        source.IndexOf("django.db"u8) >= 0 || source.IndexOf("class "u8) >= 0 && source.IndexOf("Model"u8) >= 0 ||
         source.IndexOf("APIRouter"u8) >= 0 || source.IndexOf("FastAPI"u8) >= 0 || source.IndexOf("Blueprint"u8) >= 0 || source.IndexOf("Flask"u8) >= 0 ||
         source.IndexOf("getenv"u8) >= 0 || source.IndexOf("environ"u8) >= 0;
 }

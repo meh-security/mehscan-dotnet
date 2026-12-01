@@ -92,7 +92,7 @@ public sealed class PythonRouteTests
         var django = Assert.Single(routeEvidence, e => e.Location.Path == "portal/views.py");
         Assert.Equal("authenticated", Assert.Single(django.Context.HttpRoutes!).Access);
         Assert.Contains(django.Context.OperandFacts!, fact => fact.Role == "route_guard" && fact.Location.Path == "portal/handler.py");
-        var routes = routeEvidence.SelectMany(e => e.Context.HttpRoutes!)
+        var routes = routeEvidence.SelectMany(e => e.Context.HttpRoutes ?? [])
             .Select(route => $"{route.Method} {route.Path}").Order().ToArray();
         Assert.Equal(["ANY /portal/profile/", "GET /library/book", "POST /library/book"], routes);
     }

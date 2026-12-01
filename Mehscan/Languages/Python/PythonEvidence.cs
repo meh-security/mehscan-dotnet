@@ -7,7 +7,8 @@ internal sealed record PythonEvidence(string Id, string RuleId, string Kind, str
     string Confidence, EvidenceProvenance Provenance, PythonEvidenceContext Context, ResolvedSymbol? SymbolResolution) : EvidenceItem;
 
 internal sealed record PythonEvidenceContext(bool Comment, Reachability Reachability, Availability Availability,
-    Dictionary<string, LiteralFact>? Literals = null, OperandFact[]? OperandFacts = null, PythonHttpRoute[]? HttpRoutes = null);
+    Dictionary<string, LiteralFact>? Literals = null, OperandFact[]? OperandFacts = null, PythonHttpRoute[]? HttpRoutes = null,
+    ResourcePolicy? ResourcePolicy = null);
 
 internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
 {
@@ -52,6 +53,7 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
         AddRoutes(route, evidence);
         AddDjangoHandlers(evidence);
         AddSql(definitions, project, evidence, ingress, paths);
+        AddDjangoQueries(project, definitions, evidence, ingress, paths);
         linkedPaths = paths;
         evidence.Sort(static (left, right) => left.Location.Start.ByteOffset != right.Location.Start.ByteOffset
             ? left.Location.Start.ByteOffset.CompareTo(right.Location.Start.ByteOffset)
@@ -86,7 +88,7 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
             {
                 "database_query" => "query_operation",
                 "outbound_network_request" => "outbound_operation",
-                "filesystem_read" or "filesystem_write" => "resource_operation",
+                "filesystem_read" or "filesystem_write" or "resource_access" => "resource_operation",
                 _ => null
             };
             if (role != null) facts = [.. facts ?? [], new(role, "query_structure", Locate(callable), "local_callable_context", [])];

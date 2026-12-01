@@ -252,6 +252,9 @@ internal static partial class ReviewBundles
         else if (kind == "observation" && PythonDocument.FilesystemProducerResearch(Str(anchor["rule_id"]), Str(anchor["symbol_resolution"]?["canonical"])))
             entry["value_hint"] = new JsonObject { ["reason"] = "filesystem_path_producer_research", ["target"] = EvidencePath(anchor),
                 ["assumption"] = "Trace the path to its producer and verify the configured root, caller control, and containment." };
+        else if (kind == "observation" && Str(anchor["rule_id"]) == PythonDocument.DjangoResource)
+            entry["value_hint"] = new JsonObject { ["reason"] = "orm_selector_research", ["target"] = EvidencePath(anchor),
+                ["assumption"] = "Trace the queryset selector and verify the effective permission and owner or tenant policy." };
         else if (MediumImpactHint(anchor) is {} hint) entry["value_hint"] = hint;
         else if (strength == "sink" && Str(anchor["rule_id"]) == "csharp-filesystem-read" &&
             Str(anchor["symbol_resolution"]?["canonical"]) is "System.IO.Directory.GetFiles" or "System.IO.Directory.GetDirectories" or "System.IO.Directory.EnumerateFiles")

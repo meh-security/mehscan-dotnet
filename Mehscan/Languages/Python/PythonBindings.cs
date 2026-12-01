@@ -13,6 +13,9 @@ internal sealed partial class PythonDocument
     private readonly Dictionary<string, int> moduleClasses = new(StringComparer.Ordinal);
     private readonly Dictionary<int, int> contextBlocks = [];
     private readonly HashSet<int> wildcardImports = [];
+    private readonly List<(string Module, int Site)> moduleWildcardImports = [];
+    private bool unresolvedModuleWildcard;
+    private PythonProject? bindingProject;
     private readonly List<int> calls = [];
     private sealed record Import(string Canonical, int Location, string Method);
 
@@ -196,7 +199,17 @@ internal sealed partial class PythonDocument
         foreach (int child in Children(node))
         {
             if (child == module) continue;
-            if (Kind(child) == "wildcard_import") { wildcardImports.Add(scope); continue; }
+            if (Kind(child) == "wildcard_import")
+            {
+                wildcardImports.Add(scope);
+                if (scope == 0)
+                {
+                    string? importedModule = Kind(module) == "relative_import" ? Text(module) : QualifiedName(module);
+                    if (unconditional && importedModule is { Length: > 0 }) moduleWildcardImports.Add((importedModule, node));
+                    else unresolvedModuleWildcard = true;
+                }
+                continue;
+            }
 
             int imported = Kind(child) == "aliased_import" ? Field(child, "name") : child;
             if (Kind(imported) != "dotted_name") continue;
@@ -259,9 +272,13 @@ internal sealed partial class PythonDocument
         string key = Text(name);
         foreach (int scope in LookupScopes(name))
         {
-            if (wildcardImports.Contains(scope)) break;
-            if (!names.ContainsKey((scope, key))) continue;
-            if (!initializers.TryGetValue((scope, key), out var initializer) || initializer.Value >= name) break;
+            if (!names.ContainsKey((scope, key)))
+            {
+                if (!WildcardsLeave(scope, key, -1)) break;
+                continue;
+            }
+            if (!initializers.TryGetValue((scope, key), out var initializer) || initializer.Value >= name ||
+                !WildcardsLeave(scope, key, initializer.Site)) break;
             int block = contextBlocks.GetValueOrDefault(initializer.Site, tree[tree[initializer.Site].Parent].Parent);
             if (block >= 0 && name < tree[block].Next && name > block)
                 return initializer.Value;
@@ -276,14 +293,21 @@ internal sealed partial class PythonDocument
         string head = Head(name);
         foreach (int scope in LookupScopes(node))
         {
-            if (wildcardImports.Contains(scope)) return null;
-            if (!names.TryGetValue((scope, head), out var import)) continue;
-            if (import == null || tree[import.Location].End > tree[node].Start ||
+            if (!names.TryGetValue((scope, head), out var import))
+            {
+                if (!WildcardsLeave(scope, head, -1)) return null;
+                continue;
+            }
+            if (import == null || tree[import.Location].End > tree[node].Start || !WildcardsLeave(scope, head, import.Location) ||
                 !allowProject && (import.Canonical.StartsWith('.') || localModules.Contains(Head(import.Canonical)))) return null;
             return new(CanonicalName(import.Canonical + name[head.Length..]), name, import.Method, "high");
         }
         return name is "eval" or "exec" or "compile" or "open" ? new(name, name, "unqualified", "high") : null;
     }
+
+    private bool WildcardsLeave(int scope, string name, int binding) => !wildcardImports.Contains(scope) ||
+        scope == 0 && !unresolvedModuleWildcard && moduleWildcardImports.Count <= 32 &&
+        moduleWildcardImports.All(star => star.Site < binding || bindingProject?.WildcardExports(this, star.Module, name) == false);
 
     private static string CanonicalName(string name) => name.StartsWith("builtins.", StringComparison.Ordinal) ? name["builtins.".Length..] : name;
 }

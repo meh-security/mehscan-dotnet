@@ -27,8 +27,8 @@ internal sealed class PythonProject
                 if (dot < 0) break;
                 suffix = suffix[(dot + 1)..];
             }
-            document.IndexRouteObjects(localModules);
         }
+        foreach (var document in documents) document.IndexRouteObjects(this);
         foreach (var document in documents) document.IndexRouteMounts(this);
         foreach (var document in documents) document.IndexRouteEntries(this);
     }
@@ -57,6 +57,22 @@ internal sealed class PythonProject
 
     internal (PythonDocument Document, int Class)? ExportedClass(PythonDocument importer, string name, int depth) =>
         depth > 0 && Export(importer, name) is {} target ? target.Document.ClassExport(target.Member, this, depth - 1) : null;
+
+    internal bool WildcardClass(PythonDocument importer, string module, string name, int depth,
+        out (PythonDocument Document, int Class)? definition)
+    {
+        definition = null;
+        string reference = module.EndsWith('.') ? module + name : module + "." + name;
+        if (depth <= 0 || Export(importer, reference) is not {} target || target.Document.WildcardContains(target.Member) is not {} exported)
+            return false;
+        if (!exported) return true;
+        definition = target.Document.ClassExport(target.Member, this, depth - 1);
+        return definition != null;
+    }
+
+    internal bool? WildcardExports(PythonDocument importer, string module, string name) =>
+        Export(importer, module.EndsWith('.') ? module + name : module + "." + name) is {} target
+            ? target.Document.WildcardContains(target.Member) : null;
 
     internal (Location Site, string Name)? ExportedEnvironment(PythonDocument importer, string name, int depth) =>
         depth > 0 && Export(importer, name) is {} target ? target.Document.EnvironmentExport(target.Member, this, depth - 1) : null;

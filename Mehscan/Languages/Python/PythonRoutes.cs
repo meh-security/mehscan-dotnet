@@ -5,6 +5,7 @@ internal sealed record PythonHttpRoute(string Method, string Path, string Access
 internal sealed partial class PythonDocument
 {
     private readonly Dictionary<int, PythonProject.RouteObject> routeObjects = [];
+    private readonly Dictionary<int, PythonProject.RouteObject> djangoRegistrations = [];
     private readonly List<RouteEntry> routeEntries = [];
     private readonly Dictionary<int, List<RouteBinding>> routedHandlers = [];
     private sealed record RouteEntry(int Site, int Template, int Reference, PythonHttpRoute[] Routes, Location[] Mounts, OperandFact[] Facts,
@@ -13,15 +14,19 @@ internal sealed partial class PythonDocument
     private static readonly HashSet<string> HttpMethods = new(StringComparer.Ordinal)
         { "get", "post", "put", "patch", "delete", "head", "options", "trace" };
 
-    internal void IndexRouteObjects(IReadOnlySet<string> localModules)
+    internal void IndexRouteObjects(PythonProject project)
     {
+        bindingProject = project;
+        var localModules = project.LocalModules;
         foreach (var (key, initializer) in initializers)
         {
             if (key.Scope != 0 || !AtModuleTop(initializer.Site)) continue;
             int node = initializer.Value;
-            if (key.Name == "urlpatterns" && Kind(node) is "list" or "tuple")
+            if (key.Name == "urlpatterns" && Kind(node) is "list" or "tuple" or "binary_operator" or "identifier")
             {
-                routeObjects.Add(node, new(this, node, "django", false, ""));
+                var urlconf = new PythonProject.RouteObject(this, node, "django", false, "");
+                routeObjects.Add(node, urlconf);
+                IndexDjangoPatterns(node, urlconf, 8);
                 continue;
             }
             if (Kind(node) != "call") continue;
@@ -41,6 +46,25 @@ internal sealed partial class PythonDocument
         }
     }
 
+    private void IndexDjangoPatterns(int node, PythonProject.RouteObject urlconf, int depth)
+    {
+        if (depth == 0) return;
+        node = StableValue(node);
+        if (Kind(node) == "binary_operator" && Name(node, "operator") == "+")
+        {
+            IndexDjangoPatterns(Field(node, "left"), urlconf, depth - 1);
+            IndexDjangoPatterns(Field(node, "right"), urlconf, depth - 1);
+        }
+        else if (Kind(node) is "list" or "tuple")
+        {
+            foreach (int item in Children(node))
+            {
+                if (Kind(item) == "call") djangoRegistrations.TryAdd(item, urlconf);
+                else if (Kind(item) == "list_splat") IndexDjangoPatterns(Children(item).FirstOrDefault(-1), urlconf, depth - 1);
+            }
+        }
+    }
+
     private bool AtModuleTop(int node) => scopes[node] == 0 && Kind(tree[node].Parent) == "expression_statement" &&
         tree[tree[node].Parent].Parent == 0;
 
@@ -50,7 +74,7 @@ internal sealed partial class PythonDocument
         {
             int function = Field(call, "function");
             if (!Valid(call) || MemberWritten(function)) continue;
-            if (routeObjects.TryGetValue(tree[call].Parent, out var urlconf) && urlconf.Framework == "django")
+            if (djangoRegistrations.TryGetValue(call, out var urlconf))
             {
                 IndexDjangoMount(call, function, urlconf, project);
                 continue;
@@ -71,15 +95,18 @@ internal sealed partial class PythonDocument
 
     private void IndexDjangoMount(int call, int function, PythonProject.RouteObject parent, PythonProject project)
     {
-        if (Resolve(function, project.LocalModules)?.Canonical != "django.urls.path") return;
+        if (Resolve(function, project.LocalModules)?.Canonical is not ("django.urls.path" or "django.urls.conf.path")) return;
         var args = new PythonArguments(this, Field(call, "arguments"));
         if (String(args.Operand(0, "route")) is not {} prefix) return;
         int include = args.Operand(1, "view");
-        if (Kind(include) != "call" || Resolve(Field(include, "function"), project.LocalModules)?.Canonical != "django.urls.include") return;
+        if (!DjangoInclude(include, project)) return;
         var target = new PythonArguments(this, Field(include, "arguments")).Operand(0, "arg");
         var child = String(target) is {} module ? project.ExportedRouter(this, module + ".urlpatterns", 8) : RouteReceiver(target, project);
         if (child?.Framework == "django") project.MountRouter(child, new(parent, prefix, false, Locate(call)));
     }
+
+    private bool DjangoInclude(int node, PythonProject project) => Kind(node) == "call" &&
+        Resolve(Field(node, "function"), project.LocalModules)?.Canonical is "django.urls.include" or "django.urls.conf.include";
 
     private string? RouteSetting(PythonArguments args, string name)
     {
@@ -120,15 +147,21 @@ internal sealed partial class PythonDocument
                     (method != "route" || router.Framework == "flask") && (method != "api_route" || router.Framework == "fastapi"))
                     AddDecorator(call, parent, method, router);
             }
-            else if (routeObjects.TryGetValue(parent, out var urlconf) && urlconf.Framework == "django" &&
-                Resolve(function, project.LocalModules)?.Canonical is ("django.urls.path" or "django.urls.re_path") and var constructor)
+            else if (djangoRegistrations.TryGetValue(call, out var urlconf) &&
+                Resolve(function, project.LocalModules)?.Canonical is ("django.urls.path" or "django.urls.re_path" or
+                    "django.urls.conf.path" or "django.urls.conf.re_path") and var constructor)
             {
                 var args = new PythonArguments(this, Field(call, "arguments"));
                 int path = args.Operand(0, "route"), handler = args.Operand(1, "view");
-                if (RoutePattern(path) is not {} pattern || handler < 0 ||
+                if (RoutePattern(path) is not {} pattern || handler < 0 || !Valid(call)) continue;
+                if (DjangoInclude(handler, project))
+                {
+                    routeEntries.Add(new(call, path, handler, [], [], []));
+                    continue;
+                }
+                if (
                     (Kind(handler) is not ("identifier" or "attribute") &&
                      (Kind(handler) != "call" || Name(Field(handler, "function"), "attribute") != "as_view"))) continue;
-                if (!Valid(call)) continue;
                 var site = Locate(call);
                 var bases = project.Bases(urlconf, site);
                 var mounts = bases.SelectMany(item => item.Sites).Distinct().ToArray();
@@ -139,7 +172,7 @@ internal sealed partial class PythonDocument
                     {
                         var concrete = DjangoRoutes(bases, pattern, callback.Methods, callback.Access, callback.Guards);
                         callback.Target.Document.RegisterHandler(callback.Target.Node, callback.Framework, pattern, site, concrete, mounts,
-                            constructor == "django.urls.re_path");
+                            constructor.EndsWith(".re_path", StringComparison.Ordinal));
                         return concrete;
                     }).DistinctBy(route => (route.Method, route.Path, route.Access))];
                 routeEntries.Add(new(call, path, handler, routes, mounts, [.. callbacks.SelectMany(callback => callback.Facts).Distinct()]));

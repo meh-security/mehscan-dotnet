@@ -15,13 +15,6 @@ internal sealed partial class PythonDocument
         return names.GetValueOrDefault((0, name)) is {} imported ? project.ExportedFunction(this, imported.Canonical, depth) : null;
     }
 
-    internal (PythonDocument Document, int Class)? ClassExport(string name, PythonProject project, int depth)
-    {
-        if (wildcardImports.Contains(0)) return null;
-        if (moduleClasses.TryGetValue(name, out int owner)) return (this, owner);
-        return names.GetValueOrDefault((0, name)) is {} imported ? project.ExportedClass(this, imported.Canonical, depth) : null;
-    }
-
     private sealed record DjangoCallback(Callable Target, string Framework, string[] Methods, string Access, string[] Guards, OperandFact[] Facts);
 
     private DjangoCallback[] DjangoCallbacks(int handler, PythonProject project)
@@ -44,22 +37,6 @@ internal sealed partial class PythonDocument
                 (methodNames == null || methodNames.Contains(row.Key.Name.ToUpperInvariant())) &&
                 !document.Decorators(row.Value).Any(decorator => document.QualifiedName(document.Children(decorator).FirstOrDefault(-1)) is "staticmethod" or "builtins.staticmethod"))
             .Select(row => document.DjangoCallbackFor(new(document, row.Value), project.LocalModules, row.Key.Name.ToUpperInvariant(), owned.Class, framework))];
-    }
-
-    private (PythonDocument Document, int Class)? OwnedClass(int reference, PythonProject project)
-    {
-        if (Kind(reference) == "identifier")
-        {
-            string name = Text(reference);
-            foreach (int scope in LookupScopes(reference))
-            {
-                if (wildcardImports.Contains(scope)) return null;
-                if (!names.ContainsKey((scope, name))) continue;
-                if (scope == 0 && moduleClasses.TryGetValue(name, out int owner) && owner < reference) return (this, owner);
-                break;
-            }
-        }
-        return Resolve(reference, project.LocalModules, allowProject: true) is {} imported ? project.ExportedClass(this, imported.Canonical, 8) : null;
     }
 
     private string? DjangoClassKind(int owner, PythonProject project, int depth)
@@ -85,7 +62,7 @@ internal sealed partial class PythonDocument
     {
         var key = (owner, "http_method_names");
         if (!names.ContainsKey(key)) return null;
-        return initializers.TryGetValue(key, out var assignment) && tree[tree[assignment.Site].Parent].Parent == Field(owner, "body")
+        return initializers.TryGetValue(key, out var assignment) && DirectClassAssignment(owner, assignment.Site)
             ? ExplicitMethods(assignment.Value) : [];
     }
 
@@ -94,7 +71,7 @@ internal sealed partial class PythonDocument
         var (access, guards, facts) = DjangoDecorators(target.Node, localModules);
         var methods = method == null ? DjangoMethods(target.Node, localModules, ref framework) : [method];
         if (access == "unknown" && owner >= 0 && framework == "drf-class" && !classMethods.ContainsKey((owner, "get_permissions")) &&
-            initializers.TryGetValue((owner, "permission_classes"), out var setting) && tree[tree[setting.Site].Parent].Parent == Field(owner, "body"))
+            initializers.TryGetValue((owner, "permission_classes"), out var setting) && DirectClassAssignment(owner, setting.Site))
         {
             var policy = PermissionClasses(setting.Value, localModules);
             if (policy.Access != "unknown")
@@ -131,7 +108,7 @@ internal sealed partial class PythonDocument
         return methods;
     }
 
-    private IEnumerable<int> Decorators(int function) => Kind(tree[function].Parent) == "decorated_definition"
+    private IEnumerable<int> Decorators(int function) => HasDecorator(function)
         ? Children(tree[function].Parent).Where(child => Kind(child) == "decorator") : [];
 
     private (string? Canonical, int Value) DecoratorIdentity(int decorator, IReadOnlySet<string> localModules)

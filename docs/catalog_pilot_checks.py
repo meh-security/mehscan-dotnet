@@ -1,4 +1,4 @@
-"""Run catalog pilot acceptance checks with Python 3.9+ (standard library)."""
+"""Run catalog pilot acceptance checks with Python 3.9+. Pack mode also needs PyYAML."""
 import argparse
 import json
 import zipfile
@@ -71,6 +71,20 @@ def parity(baseline, candidate):
             "_ = new SqlCommand(query);\nstring statement = provider();\n"
             "_ = new SqlCommand(statement);\n_ = new SqlCommand(statement);\n"
             "_ = new SqlCommand(\"select title from books\");\n} }\n", encoding="utf-8")
+        (root / "Boundaries.cs").write_text("""using System.DirectoryServices.Protocols;
+using System.IO;
+using System.IO.Compression;
+using Microsoft.Security.Application;
+class Boundaries {
+    void Observe(ZipArchiveEntry entry, string path, string value) {
+        _ = File.ReadAllText(path);
+        File.WriteAllText(path, value);
+        entry.ExtractToFile(Path.Combine(path, entry.FullName));
+        _ = new SearchRequest(Encoder.LdapDistinguishedNameEncode(value), Encoder.LdapFilterEncode(value), SearchScope.Base);
+        _ = new SearchRequest(Encoder.LdapFilterEncode(value), value, SearchScope.Base);
+    }
+}
+""", encoding="utf-8")
         for args in (["scan", root, "--format", "json"],
                      ["investigate", "review-jobs", root, "--limit", "100"]):
             old = invoke(baseline, args)
@@ -80,6 +94,15 @@ def parity(baseline, candidate):
                     row.get("capability") == "database_query" for row in old["evidence"]
                 ):
                     raise ValueError("baseline fixture must yield SQL evidence and a path")
+                ids = [row["rule_id"] for row in old["evidence"]]
+                for expected in ("csharp-filesystem-read", "csharp-filesystem-write",
+                                 "csharp-zip-entry-extract-to-file", "csharp-ldap-search-request-filter",
+                                 "csharp-ldap-search-request-dn", "csharp-antixss-filter-applied-to-ldap-filter",
+                                 "csharp-antixss-dn-applied-to-ldap-dn"):
+                    if expected not in ids:
+                        raise ValueError(f"baseline fixture missing {expected}")
+                if ids.count("csharp-antixss-dn-applied-to-ldap-dn") != 1:
+                    raise ValueError("a filter encoder must not discharge the second DN role")
             else:
                 observations = old.get("observation_reviews", [])
                 if not old.get("reviews") or len({row["id"] for row in observations}) < 2:
@@ -104,7 +127,7 @@ def parity(baseline, candidate):
             directory = Path(temp, label)
             files = list((directory / "requests").glob("*.json"))
             if not files:
-                raise ValueError("no provider input requests produced")
+                raise ValueError("no selected review requests produced")
             files.append(directory / "input-binding.json")
             return {p.relative_to(directory): p.read_bytes() for p in files}
         if wire_files("before") != wire_files("after"):
@@ -127,8 +150,8 @@ def parity(baseline, candidate):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["contracts", "pack", "cli"])
-    parser.add_argument("baseline", type=Path, help="checkout for contracts, CLI executable for cli")
-    parser.add_argument("candidate", type=Path, help="checkout for contracts, CLI executable for cli")
+    parser.add_argument("baseline", type=Path, help="baseline checkout or CLI executable")
+    parser.add_argument("candidate", type=Path, help="candidate checkout, pack ZIP, or CLI executable")
     args = parser.parse_args()
     if args.mode == "contracts":
         contracts(args.baseline, args.candidate)

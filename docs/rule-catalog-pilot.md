@@ -1,6 +1,6 @@
 # Rule catalog pilot for the .NET port
 
-Selected for a private port trial on 2026-12-01. Implementation and acceptance are pending. Reference scanner: `5235ebbf307b77d528d6932d065fb3e33e8a3475`. Pin the actual candidate and executable digest for each run.
+Selected for a private port trial on 2026-12-01. Implemented on PR #3. See the port acceptance results below for exercised cases and host follow-up. Reference scanner: `5235ebbf307b77d528d6932d065fb3e33e8a3475`. Pin the actual candidate and executable digest for each run.
 
 ## Outcome and scope
 
@@ -30,9 +30,10 @@ Start with the repeated calls in [extended-database.yml](../rules/code/extended-
 
 ## Running acceptance
 
-Use two checkouts and executables, an identical fixture root, and independent output/state directories outside it. The pilot runner uses Python 3.9+ and the standard library. The first command takes checkout roots. The second takes executable paths, runs both CLIs against one temporary SQL fixture, and compares the full parsed JSON including array order. It fails on missing baseline observations. The checked-in response schema is one input to the provider contract. The adapter-level wire test in the matrix covers actual serialized requests.
+Use two checkouts and executables, an identical fixture root, and independent output/state directories outside it. The CLI and contract checks use Python 3.9+ and the standard library. The independent pack oracle also uses PyYAML to read the pinned legacy source. Pack mode takes a legacy checkout and a built ZIP. Contracts mode takes checkout roots. CLI mode takes executable paths, runs both scanners against a shared temporary fixture, and compares full parsed JSON including array order. It fails on missing baseline observations. The checked-in response schema is one input to the provider contract. The adapter-level wire test in the matrix covers actual serialized requests.
 
 ```sh
+python3 docs/catalog_pilot_checks.py pack "$BASELINE_ROOT" "$CANDIDATE_ROOT/Mehscan/obj/catalog/Release/net11.0/rule-catalog.zip"
 python3 docs/catalog_pilot_checks.py contracts "$BASELINE_ROOT" "$CANDIDATE_ROOT"
 python3 docs/catalog_pilot_checks.py cli "$BASELINE_CLI" "$CANDIDATE_CLI"
 dotnet build Mehscan.slnx -c Release
@@ -40,7 +41,7 @@ dotnet test --solution Mehscan.slnx -c Release
 dotnet publish Mehscan.Cli -c Release -r linux-x64 -p:PublishAot=true -p:CppCompilerAndLinker=gcc -o publish
 ```
 
-For both Release and AOT, run the CLI comparison with the corresponding executable pair. For detailed timing use `scan --timings` in a separate invocation. Use the existing [test setup](../tests/README.md) and [scan benchmark procedure](../benchmarks/scan/README.md). The matrix distinguishes future implementation tests from the two runner modes supplied here.
+For both Release and AOT, run the CLI comparison with the corresponding executable pair. For detailed timing use `scan --timings` in a separate invocation. Use the existing [test setup](../tests/README.md) and [scan benchmark procedure](../benchmarks/scan/README.md). The matrix distinguishes future implementation tests from the runner modes supplied here.
 
 ## Test matrix
 
@@ -59,8 +60,60 @@ For both Release and AOT, run the CLI comparison with the corresponding executab
 
 ## Definition of done
 
-- [ ] A clean offline scan from the published artifact succeeds. Two clean pack builds produce identical bytes. Expanded definitions are inspectable, and T01–T03 exercise both valid and invalid inputs.
-- [ ] An author adds one method with the shared shape in one list; its fixture and expanded diff show only the intended alternatives. Removing the trial method restores exact parity. Reusing the filesystem question changes no rendered review text.
-- [ ] Release tests and the Linux x64 AOT smoke pass. Exact baseline/candidate comparisons pass for T04–T07, including unresolved and negative controls. Archive commands, pins, output hashes and any intentional compatibility differences.
+- [x] A clean offline scan from the published artifact succeeds. Two clean pack builds produce identical bytes. Expanded definitions are inspectable, and T01–T03 exercise both valid and invalid inputs.
+- [x] An author adds one method with the shared shape in one list; its fixture and expanded diff show only the intended alternatives. Removing the trial method restores exact parity. Reusing the filesystem question changes no rendered review text.
+- [x] Release tests and the Linux x64 AOT smoke pass. Exact baseline/candidate comparisons pass for T04–T07, including unresolved and negative controls. Archive commands, pins, output hashes and any intentional compatibility differences.
 - [ ] T08–T10 have named results at the owning layer. Record port-only, host integration, and unexercised cases separately. Require exercised host gates before claiming end-to-end compatibility. Require matching wire bytes before claiming prompt-cache compatibility. Claim measured cache savings only from provider receipts.
 - [ ] Save the acceptance record with date, revisions, executable hashes, fixture IDs, expected/actual results, failures, timing samples, size deltas, reviewer disposition and rollback revision. Decide explicitly whether to extend, revise, or revert the pilot. A proposed plan or equal rule counts do not close this checklist.
+
+## Implemented format and contributor workflow
+
+Implementation commit `35eda922` embeds one ZIP with individually compressed JSON entries. The ordinary .NET build runs the [catalog compiler](../tools/CatalogPack/Program.cs) using the existing YamlDotNet dependency. The scanner validates the manifest version and each section digest as it loads that section. Language shards include matcher and symbol data. The manifest maps IDs to source files and language shards. The guidance section retains titles, provenance, references and review guidance. The relation section retains complete authored rows and the runtime builds its existing sink lookup. The question section contains the expanded review text.
+
+1. For a new method with exactly the same receiver, arguments and roles, edit the method list in the SQL family and add its positive and negative fixture. Different argument positions still need distinct specifications. Build and inspect the expansion before review.
+2. For a new rule, give it a unique ID. The historical ordering file freezes the pre-pilot reporting order. New IDs sort ordinally after those entries and require no edit to the historical list. C# and native pass selection now uses rule IDs. Adding evidence to a specialized pass can still require a pass implementation and registration.
+3. Put identical question wording in `definitions` and use `{"ref":"name"}` in the relevant controls. Keep review anchors, qualification, budgets and dispositions per operation. The build resolves these references before the review renderer sees them.
+4. Inspect the generated artifact with a standard ZIP reader. From the repository root after a Release build, this example shows one expanded rule, its provenance and its guide.
+
+```sh
+python3 - <<'PY'
+import json, zipfile
+with zipfile.ZipFile("Mehscan/obj/catalog/Release/net11.0/rule-catalog.zip") as pack:
+    def read(path):
+        return json.loads(pack.read(path))
+    key = "javascript-extended-sql-query"
+    member = next(row for row in read("manifest.json")["rules"] if row["id"] == key)
+    rule = next(row for row in read(f"rules/{member['language']}.json") if row["id"] == key)
+    print(json.dumps({"source": member["source"], **rule, **read("guidance.json")[key]}, indent=2))
+PY
+```
+
+The semantic revision binds ordered expanded content, guidance, relations and questions. A source rename can change provenance or ZIP bytes while preserving that revision. A v38 inventory with an absent revision maps to the pinned legacy content. A later content change writes a revision into the inventory fingerprint. Mismatches require a fresh inventory. A separate checkout of the reference commit provides the legacy reader for the parity test and rollback; the shipped scanner embeds a single reader.
+
+## Port acceptance on 2026-12-01
+
+Baseline scanner `5235ebbf`. Candidate implementation `35eda922`. Linux x64, .NET SDK 11.0.100, Release and Native AOT with GCC. All 317 solution tests passed with zero skips, including nine new catalog test cases. The pack is 95,485 bytes. A second clean build reproduced its SHA-256, `bdf5099e19b84868c48ab502516a4c0fbee898a61121bbf3e466d4eff216bc70`.
+
+| Boundary | Result |
+| --- | --- |
+| Full catalog and authoring | An independent PyYAML base-scalar oracle matched all 432 ordered rows, all 51 relationships and all rendered questions. A new call method expanded into exactly two alternatives. The actual MSBuild target picked up an add, rename and deletion, then reproduced the original pack bytes. Compiler tests cover invalid captures/references, ambiguous shorthand, duplicate IDs and preservation of the last successful artifact. Reader tests reject a damaged section and newer format version. |
+| Scan and triage | Both executable pairs produced equal complete scan and review-job JSON on the paired SQL, LDAP and filesystem fixture. The paired fixture includes two unresolved SQL sites, read/write/archive operations, and separate LDAP roles including a mismatched encoder. Existing language tests cover parameterized and fixed SQL controls. The solution suite also exercised mixed-language determinism and Changed scope. |
+| Saved work | Both candidates loaded a baseline inventory and emitted byte-identical selected request files and input bindings. Substituting an incompatible catalog revision failed before bundle creation. Stored source fingerprints and runtime checks retain their existing owners. |
+| AI-facing boundary | Checked-in response schema and triage contract bytes matched. The port produced matching bundle bytes. Installed-host guide routing, final provider wire/prefix, cross-client memory resolution and live prompt-cache usage were outside this port run. These remain open integration checks before any end-to-end claim. |
+
+### Size and timing observations
+
+The baseline AOT executable was 26,148,640 bytes (SHA-256 `cde926186a9cff11d2c078d0755951bb221f5c34d7d6a0b45c5eb0a0d475e93c`). The candidate was 25,922,640 bytes (`e21e59cfb3bf16b89e594f3fecbed94c52d0ea7882d49b04399d1c1a1b53a80b`). Seven alternating fresh-process pairs after one warm-up pair measured these medians on a small Java SQL source and a three-file Java/C#/TypeScript SQL fixture. Each pair compared complete report bytes.
+
+| Median milliseconds | Baseline | Candidate |
+| --- | ---: | ---: |
+| AOT fresh process, Java | 80.5 | 31.1 |
+| AOT Java catalog-loading phase | 45.8 | 4.3 |
+| AOT Java pattern compilation | 4.1 | 3.5 |
+| AOT fresh process, mixed | 122.4 | 56.0 |
+| Release in-process repeat, Java | 2.12 | 1.52 |
+| Release in-process repeat, mixed | 16.36 | 17.16 |
+
+The in-process check used six alternating process pairs per fixture, three warm-ups followed by nine scans with serialization, two workers and matching report hashes. Mixed warm medians varied between runs. The candidate median was 0.8 ms slower. These small fixtures exercise startup; larger workload performance remains an independent release measurement.
+
+**Decision:** retain the bounded implementation on the pilot PR. Keep the wider authoring rollout and any guide or response-contract changes separately reviewable. To roll back, revert the implementation commit and rebuild. Inventories created after a future semantic change require regeneration under the selected scanner.

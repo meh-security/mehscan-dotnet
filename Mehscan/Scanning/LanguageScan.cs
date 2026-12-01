@@ -17,6 +17,7 @@ internal static class LanguageScan
         new(nameof(RustSourceScanner), [Language.Rust], [], RustSourceScanner.Scan),
         new(nameof(RubyScanner), [Language.Ruby], [], RubyScanner.Scan),
         new(nameof(PythonScanner), [Language.Python], [], PythonScanner.Scan),
+        new(nameof(PhpScanner), [Language.Php], [], PhpScanner.Scan),
         new(nameof(TemplateScanner), [], TemplateScanner.Extensions, TemplateScanner.Scan),
     ];
 

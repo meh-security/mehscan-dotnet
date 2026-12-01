@@ -1,5 +1,6 @@
 """Run catalog pilot acceptance checks with Python 3.9+. Pack and explain modes also need PyYAML."""
 import argparse
+import hashlib
 import json
 import zipfile
 import subprocess
@@ -87,13 +88,45 @@ def explanations(baseline, executable):
                     {**result["rule"], **result["guidance"]} != row or
                     result["relations_by_capability"] != links.get(row["capability"], [])):
                 raise ValueError(f"expanded rule or relationship membership differs for {row['id']}")
-            if (result["registered_language_pass"] is None) != (row["language"] in {"kotlin", "php"}):
+            if (result["registered_language_pass"] is None) != (row["language"] == "kotlin"):
                 raise ValueError(f"unexpected language pass for {row['id']}")
             count += 1
     print(f"PASS: catalog explain reproduced {count} rules and {len(relations)} relationships")
 
 
-def parity(baseline, candidate):
+def check_inventory_refused(executable, root, inventory, ids, output):
+    rejected = subprocess.run([str(executable.resolve()), "investigate", "review-bundles",
+                               str(root), "--inventory", str(inventory), "--review-ids", ids,
+                               "--output", str(output)], capture_output=True, text=True, timeout=120)
+    if rejected.returncode == 0 or "Rule catalog changed" not in rejected.stderr or output.exists():
+        raise ValueError("candidate must reject a stale catalog revision before preparing work")
+
+
+def bound_requests(directory, inventory):
+    binding = json.loads((directory / "input-binding.json").read_bytes())
+    summary = json.loads((inventory / "inventory.json").read_bytes())
+    if binding["input_fingerprint"] != summary["input_fingerprint"] or binding["source_fingerprint"] != summary["source_fingerprint"]:
+        raise ValueError("request binding must name its own inventory and source fingerprints")
+    requests = {}
+    for path in (directory / "requests").glob("*.json"):
+        data = path.read_bytes()
+        request = json.loads(data)
+        if request["identity_catalog"].pop("inventory_input_fingerprint") != binding["input_fingerprint"]:
+            raise ValueError("request must bind to its own inventory")
+        request.pop("job_fingerprint")
+        request.pop("bundle_fingerprint")
+        ids = tuple(request["review_ids"])
+        if ids in requests:
+            raise ValueError("duplicate request membership")
+        requests[ids] = request
+        if binding["requests"].pop(path.name) != hashlib.sha256(data).hexdigest():
+            raise ValueError("request digest mismatch")
+    if not requests or binding["requests"]:
+        raise ValueError("incomplete request binding")
+    return requests
+
+
+def parity(baseline, candidate, catalog_changed=False, php=False):
     with tempfile.TemporaryDirectory(prefix="mehscan-catalog-") as temp:
         root = Path(temp, "source")
         root.mkdir()
@@ -118,6 +151,14 @@ class Boundaries {
     }
 }
 """, encoding="utf-8")
+        if php:
+            (root / "catalog.php").write_text("""<?php
+function catalog(PDO $pdo, string $lookup, bool $archive) {
+    $pdo->query($_GET['label']);
+    $pdo->query($lookup);
+    $pdo->query($archive ? 'SELECT label FROM archive' : 'SELECT label FROM catalog');
+}
+""", encoding="utf-8")
         for args in (["scan", root, "--format", "json"],
                      ["investigate", "review-jobs", root, "--limit", "100"]):
             old = invoke(baseline, args)
@@ -136,6 +177,8 @@ class Boundaries {
                         raise ValueError(f"baseline fixture missing {expected}")
                 if ids.count("csharp-antixss-dn-applied-to-ldap-dn") != 1:
                     raise ValueError("a filter encoder must not discharge the second DN role")
+                if php and not {"php-http-request-data", "php-pdo-query"}.issubset(ids):
+                    raise ValueError("baseline fixture must exercise the managed PHP pass")
             else:
                 observations = old.get("observation_reviews", [])
                 if not old.get("reviews") or len({row["id"] for row in observations}) < 2:
@@ -148,35 +191,41 @@ class Boundaries {
 
         inventory = Path(temp, "inventory")
         invoke(baseline, ["investigate", "review-inventory", root, "--output", inventory])
-        args = ["investigate", "review-inventory-list", "--inventory", inventory, "--selection", "value"]
-        selected = invoke(baseline, args)["entries"]
-        if not selected:
-            raise ValueError("expected at least one Value review")
-        ids = ",".join(row["review_id"] for row in selected)
-        for binary, label in ((baseline, "before"), (candidate, "after")):
-            invoke(binary, ["investigate", "review-bundles", root, "--inventory", inventory,
-                            "--review-ids", ids, "--output", Path(temp, label)])
-        def wire_files(label):
-            directory = Path(temp, label)
-            files = list((directory / "requests").glob("*.json"))
-            if not files:
-                raise ValueError("no selected review requests produced")
-            files.append(directory / "input-binding.json")
-            return {p.relative_to(directory): p.read_bytes() for p in files}
-        if wire_files("before") != wire_files("after"):
-            raise ValueError("saved-inventory bundle requests or input bindings differ")
-        print("PASS: baseline inventory readback, selected request bytes and bindings")
-
-        cache_file = inventory / "scan-cache.json"
+        current = Path(temp, "current") if catalog_changed else inventory
+        if catalog_changed:
+            invoke(candidate, ["investigate", "review-inventory", root, "--output", current])
+            cache = json.loads((current / "scan-cache.json").read_bytes())
+            if not cache.get("rule_catalog_revision"):
+                raise ValueError("new inventory must bind its changed catalog revision")
+        for selection in ("value", "comprehensive"):
+            args = ["investigate", "review-inventory-list", "--selection", selection, "--inventory"]
+            selected = invoke(baseline, [*args, inventory])["entries"]
+            if not selected or selected != invoke(candidate, [*args, current])["entries"]:
+                raise ValueError(f"{selection} queue entries differ")
+            ids = ",".join(row["review_id"] for row in selected)
+            before, after = Path(temp, selection + "-before"), Path(temp, selection + "-after")
+            for binary, directory, destination in ((baseline, inventory, before), (candidate, current, after)):
+                invoke(binary, ["investigate", "review-bundles", root, "--inventory", directory,
+                                "--review-ids", ids, "--output", destination])
+            if catalog_changed:
+                if bound_requests(before, inventory) != bound_requests(after, current):
+                    raise ValueError(f"{selection} request content differs beyond the inventory binding")
+            else:
+                def wire_files(directory):
+                    files = [*(directory / "requests").glob("*.json"), directory / "input-binding.json"]
+                    return {p.relative_to(directory): p.read_bytes() for p in files}
+                if wire_files(before) != wire_files(after):
+                    raise ValueError(f"{selection} saved-inventory requests or bindings differ")
+        if catalog_changed:
+            check_inventory_refused(candidate, root, inventory, ids, Path(temp, "legacy"))
+            print("PASS: rebuilt Value and Comprehensive queues and request content, with new verified bindings")
+        else:
+            print("PASS: saved-inventory Value and Comprehensive requests and bindings")
+        cache_file = current / "scan-cache.json"
         cache = json.loads(cache_file.read_bytes())
         cache["rule_catalog_revision"] = "incompatible-catalog"
         cache_file.write_text(json.dumps(cache), encoding="utf-8")
-        rejected = subprocess.run([str(candidate.resolve()), "investigate", "review-bundles",
-                                   str(root), "--inventory", str(inventory), "--review-ids", ids,
-                                   "--output", str(Path(temp, "stale"))],
-                                  capture_output=True, text=True, timeout=120)
-        if rejected.returncode == 0 or "Rule catalog changed" not in rejected.stderr:
-            raise ValueError("candidate must reject a stale catalog revision before preparing work")
+        check_inventory_refused(candidate, root, current, ids, Path(temp, "stale"))
         print("PASS: incompatible catalog inventory rejected")
 
 
@@ -185,6 +234,8 @@ if __name__ == "__main__":
     parser.add_argument("mode", choices=["contracts", "pack", "cli", "explain"])
     parser.add_argument("baseline", type=Path, help="baseline checkout or CLI executable")
     parser.add_argument("candidate", type=Path, help="candidate checkout, pack ZIP, or CLI executable")
+    parser.add_argument("--catalog-changed", action="store_true", help="Compare rebuilt inventories after an expected catalog revision change")
+    parser.add_argument("--php", action="store_true", help="Add the managed PHP fixture to the CLI parity comparison")
     args = parser.parse_args()
     if args.mode == "contracts":
         contracts(args.baseline, args.candidate)
@@ -193,4 +244,4 @@ if __name__ == "__main__":
     elif args.mode == "explain":
         explanations(args.baseline, args.candidate)
     else:
-        parity(args.baseline, args.candidate)
+        parity(args.baseline, args.candidate, args.catalog_changed, args.php)

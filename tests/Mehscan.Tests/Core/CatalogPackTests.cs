@@ -167,7 +167,13 @@ public sealed class CatalogPackTests
             (string?)r!["id"] == "cwe-89-remote-request-to-database-query" && (string?)r["role"] == "sink");
         var relation = RuleCatalog.Explain("cwe-89-remote-request-to-database-query")["relation"];
         Assert.Equal("query", (string?)relation!["protection"]!["relation_role"]);
-        Assert.Null(RuleCatalog.Explain("php-http-request-data")["registered_language_pass"]);
+        var php = RuleCatalog.Explain("php-http-request-data");
+        Assert.Equal("PhpScanner", (string?)php["registered_language_pass"]);
+        Assert.Contains(php["relations_by_capability"]!.AsArray(), r =>
+            (string?)r!["id"] == "cwe-915-php-request-to-model-attributes" && (string?)r["role"] == "source");
+        Assert.Equal("assigned_fields", (string?)RuleCatalog.Explain("cwe-915-php-request-to-model-attributes")
+            ["relation"]!["sink"]!["input_roles"]![0]);
+        Assert.Null(RuleCatalog.Explain("kotlin-exposed-sql-exec")["registered_language_pass"]);
         Assert.Throws<ArgumentException>(() => RuleCatalog.Explain("missing-rule-or-relationship"));
     }
 

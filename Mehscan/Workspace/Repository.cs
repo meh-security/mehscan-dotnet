@@ -249,6 +249,8 @@ internal sealed class Repository
         if (new[] { ".min.js", ".min.mjs", ".min.cjs", ".bundle.js", ".bundle.mjs", ".bundle.cjs" }.Any(name.Contains)) return "JavaScript distribution filename";
         if (raw.Length != 0 && VendoredScriptReason(path, name, raw) is {} vendor) return vendor;
         if (raw.Length < 65536) return null;
+        if (IsServedAsset(path) && EmscriptenDistribution(raw))
+            return "served JavaScript with generated Emscripten runtime and asm.js";
         text ??= System.Text.Encoding.UTF8.GetString(raw);
         lines ??= text.Split('\n');
         var lengths = lines.Select(System.Text.Encoding.UTF8.GetByteCount).ToArray();
@@ -274,6 +276,22 @@ internal sealed class Repository
 
     private static bool IsServedAsset(string path) =>
         path.ToLowerInvariant().Split('/').SkipLast(1).Any(p => p is "wwwroot" or "public" or "static" or "assets");
+
+    private static bool EmscriptenDistribution(ReadOnlySpan<byte> source)
+    {
+        var preamble = source[..Math.Min(source.Length, 16384)];
+        if (preamble.IndexOf("ENVIRONMENT_IS_WEB"u8) < 0 || preamble.IndexOf("ENVIRONMENT_IS_WORKER"u8) < 0 ||
+            preamble.IndexOf("ENVIRONMENT_IS_NODE"u8) < 0 || source.IndexOf("HEAPU8"u8) < 0 || source.IndexOf("HEAP32"u8) < 0 ||
+            source.IndexOf("\"use asm\""u8) < 0 || source.IndexOf("Module[\"asm\"]"u8) < 0) return false;
+        while (!source.IsEmpty)
+        {
+            int end = source.IndexOf((byte)'\n');
+            if (end < 0) return source.Length >= 32768;
+            if (end >= 32768) return true;
+            source = source[(end + 1)..];
+        }
+        return false;
+    }
 
     private static string? VendoredScriptReason(string path, string name, ReadOnlySpan<byte> source)
     {

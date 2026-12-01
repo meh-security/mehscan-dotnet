@@ -58,4 +58,19 @@ public sealed class RepositoryScopeTests
         Assert.Contains(Scanner.Run(repo.Repository, false, 1, null).Files, file => file.Path == vendor && file.Status == "ignored");
         Assert.Contains(code, Queries.Source(repo.Repository, vendor, 1, 8).Results.Text);
     }
+
+    [Fact]
+    public void CompiledBrowserRuntimeExclusionRequiresDistributionShapeAndServedLocation()
+    {
+        const string runtime = """
+            let ENVIRONMENT_IS_WEB, ENVIRONMENT_IS_WORKER, ENVIRONMENT_IS_NODE, HEAPU8, HEAP32;
+            Module["asm"] = function () { "use asm"; };
+            """;
+        byte[] bundled = System.Text.Encoding.UTF8.GetBytes(runtime + "\n" + new string(';', 70000));
+        byte[] source = System.Text.Encoding.UTF8.GetBytes(runtime + "\n" + string.Concat(Enumerable.Repeat("export {};\n", 7000)));
+
+        Assert.Contains("generated Emscripten", Repository.JavascriptAssetReason("public/scripts/diagram.js", bundled));
+        Assert.Null(Repository.JavascriptAssetReason("src/server/diagram.js", bundled));
+        Assert.Null(Repository.JavascriptAssetReason("public/scripts/diagram.js", source));
+    }
 }

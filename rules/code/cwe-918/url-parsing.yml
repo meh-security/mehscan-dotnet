@@ -109,6 +109,11 @@
         captures: { value: VALUE }
       - pattern: urllib.parse.urlsplit($VALUE)
         captures: { value: VALUE }
+  symbols:
+    - canonical: urllib.parse.urlparse
+      captures: { value: 0 }
+    - canonical: urllib.parse.urlsplit
+      captures: { value: 0 }
   tags: [http, network, ssrf, url, parsing, python]
   ai: *url_parsing_guidance
   provenance:

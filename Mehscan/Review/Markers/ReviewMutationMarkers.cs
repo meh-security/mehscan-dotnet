@@ -20,6 +20,8 @@ internal static partial class ReviewBundles
         var policy = Str(scope?["result_policy"]);
         var changed = Objects(scope?["changed_files"]).ToDictionary(e => Str(e["path"])!);
         var included = Objects(scope?["included_files"]).Select(e => Str(e["path"])!).ToHashSet(StringComparer.Ordinal);
+        groups.AddRange(existing.SelectMany(file => file).Where(e => Tagged(e, PythonDocument.MutationTag) &&
+            (material || !IsReviewMaterial(EvidencePath(e)))));
         foreach (var file in files.Where(f => f.Language is Language.Csharp or Language.Java || JavaScriptAnalysis.Supports(f.Language)).OrderBy(f => f.Relative, order))
         {
             if ((!material && IsReviewMaterial(file.Relative)) || new FileInfo(file.FullPath).Length > 512 * 1024 ||

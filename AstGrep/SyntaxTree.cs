@@ -105,6 +105,7 @@ public sealed class SyntaxTree
             Language.Tsx => TsxGrammar.Language,
             Language.Html => HtmlGrammar.Language,
             Language.Php => PhpGrammar.Language,
+            Language.Python => PythonGrammar.Language,
             _ => null
         };
         if (managed != null)
@@ -155,7 +156,6 @@ public sealed class SyntaxTree
             Handle = language switch
             {
                 Language.Kotlin => tree_sitter_kotlin(),
-                Language.Python => tree_sitter_python(),
                 Language.Ruby => tree_sitter_ruby(), _ => throw new ArgumentOutOfRangeException(nameof(language))
             };
             kinds = new string?[ts_language_symbol_count(Handle)];

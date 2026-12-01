@@ -33,7 +33,8 @@ internal static partial class ReviewBundles
                     Words(f,"remaining_checks").SequenceEqual([CsharpDocument.FixedSqlTextProof]) ||
                     Words(f,"remaining_checks").SequenceEqual([JavaScriptDocument.FixedSqlTextProof]) ||
                     Words(f,"remaining_checks").SequenceEqual([GoDocument.FixedSqlProof]) ||
-                    Words(f,"remaining_checks").SequenceEqual([RustDocument.FixedSqlProof])),
+                    Words(f,"remaining_checks").SequenceEqual([RustDocument.FixedSqlProof]) ||
+                    Words(f,"remaining_checks").SequenceEqual([PythonDocument.FixedSqlProof])),
                 "fixed_filesystem_path" or "temporary_filesystem_path" => role == "path" && !Words(f,"remaining_checks").Contains("partial_semantic_context"),
                 _ => false
             });

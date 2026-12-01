@@ -44,6 +44,29 @@ public sealed class ManagedSyntaxTests
     }
 
     [Fact]
+    public void PythonPatternsKeepFormattedStringsAndNestedBlocksInTheUtf8Tree()
+    {
+        const string source = """"
+            def render(user):
+                if user:
+                    # The indentation still belongs to the conditional suite.
+                    send(f"""café {{hello}} {user.name!r:>12} 🌱""")
+                send(r"caf\u00e9")
+            """";
+        var tree = new SyntaxTree(Language.Python, Encoding.UTF8.GetBytes(source));
+        Assert.False(tree[0].HasError);
+
+        var matcher = new Pattern(Language.Python, "send($VALUE)").ForTree(tree);
+        var captures = new List<string>();
+        foreach (int _ in matcher.FindAll())
+        {
+            var range = Assert.IsType<CaptureRange>(matcher.Capture("VALUE"));
+            captures.Add(Encoding.UTF8.GetString(tree.Source[range.Start..range.End]));
+        }
+        Assert.Equal(["f\"\"\"café {{hello}} {user.name!r:>12} 🌱\"\"\"", "r\"caf\\u00e9\""], captures);
+    }
+
+    [Fact]
     public void RustPatternsCaptureRawStringsWithoutReadingNestedComments()
     {
         const string source = """

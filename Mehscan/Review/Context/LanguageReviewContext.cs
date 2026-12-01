@@ -17,6 +17,7 @@ internal static partial class ReviewBundles
                 return DotnetObservationFacts(facts, anchor, items);
             if (file.Language == AstGrep.Language.Java) return new(JavaRelatedFacts(facts, anchor), false);
             if (file.Language == AstGrep.Language.Go) return new(QueryProducerFacts(facts, anchor), false);
+            if (file.Language == AstGrep.Language.Python) return new(PythonObservationFacts(facts, anchor), false);
             if (file.Language == AstGrep.Language.Rust) return new(RustObservationFacts(facts, anchor), false);
             return default;
         }
@@ -26,6 +27,11 @@ internal static partial class ReviewBundles
             var language = input.Files[EvidencePath(sink)].Language;
             if (JavaScriptAnalysis.Supports(language)) return JavaScriptPathFacts(facts, source, sink, steps);
             if (language == AstGrep.Language.Java) return JavaPathFacts(facts, source, sink);
+            if (language == AstGrep.Language.Python)
+            {
+                bool sourceTruncated = PythonObservationFacts(facts, source);
+                return PythonObservationFacts(facts, sink) || sourceTruncated;
+            }
             if (language is AstGrep.Language.C or AstGrep.Language.Cpp) return NativePathFacts(facts, sink, steps);
             return language == AstGrep.Language.Csharp && DotnetPathFacts(facts, source, sink, candidateSink, steps);
         }

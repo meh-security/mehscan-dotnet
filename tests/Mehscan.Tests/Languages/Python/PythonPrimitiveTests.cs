@@ -34,6 +34,13 @@ public sealed class PythonPrimitiveTests
             def html():
                 return HTMLResponse(request.args["contents"])
 
+            @app.get("/implicit")
+            def implicit():
+                return f"<p>{request.args['contents']}</p>"
+
+            def helper():
+                return f"<p>{request.args['contents']}</p>"
+
             def opaque(obj):
                 obj.open("r")
                 obj.redirect("somewhere")
@@ -56,9 +63,9 @@ public sealed class PythonPrimitiveTests
         var evidence = report.Evidence.OfType<PythonEvidence>().ToArray();
         Assert.Equal(["asset", "read", "guarded"], evidence.Where(e => e.Capability == "filesystem_read").Select(e => e.EnclosingSymbol));
         Assert.Equal("r+", ((StringLiteral)Assert.Single(evidence, e => e.Capability == "filesystem_write").Context.Literals!["mode"].Value!).Value);
-        Assert.Equal("html", Assert.Single(evidence, e => e.RuleId == "python-html-output").EnclosingSymbol);
+        Assert.Equal(["html", "implicit"], evidence.Where(e => e.RuleId == "python-html-output").Select(e => e.EnclosingSymbol));
         Assert.Equal("httpx.Client", Assert.Single(evidence, e => e.Capability == "tls_configuration").SymbolResolution!.Canonical);
-        Assert.Equal(["filesystem_read", "filesystem_write", "html_output", "redirect"], report.SecurityPaths!.Select(p => p.Capability).Order());
+        Assert.Equal(["filesystem_read", "filesystem_write", "html_output", "html_output", "redirect"], report.SecurityPaths!.Select(p => p.Capability).Order());
         Assert.All(report.SecurityPaths!.Where(p => p.Capability.StartsWith("filesystem_", StringComparison.Ordinal)),
             path => Assert.Equal("propagated", path.State));
     }
@@ -70,6 +77,7 @@ public sealed class PythonPrimitiveTests
         using var artifacts = new TestRepository();
         source.Write("app.py", """
             from flask import request
+            from django.http import HttpRequest
             from yaml import load as decode, UnsafeLoader, SafeLoader
             from xml.dom.pulldom import parseString
             from xml.sax import make_parser
@@ -81,10 +89,10 @@ public sealed class PythonPrimitiveTests
                 decode(body, Loader=loader)
                 decode(body, Loader=SafeLoader)
 
-            def fragments():
+            def fragments(incoming: HttpRequest):
                 parser = make_parser()
                 parser.setFeature(feature_external_ges, True)
-                parseString(request.data, parser=parser)
+                parseString(incoming.body.decode("utf-8"), parser=parser)
                 parser.setFeature(feature_external_ges, False)
                 parseString(request.data, parser=parser)
             """);

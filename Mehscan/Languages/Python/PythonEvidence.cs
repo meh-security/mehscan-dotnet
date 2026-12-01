@@ -59,6 +59,7 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
         }
         AddRoutes(route, evidence);
         AddResolvedHandlers(evidence);
+        AddFlaskHtmlReturns(Emit);
         AddFrameworkRuntimePolicy(project, evidence);
         AddDecoratorEvidence(definitions, evidence);
         AddPolicyFlags(definitions, evidence);

@@ -144,6 +144,40 @@ internal sealed partial class PythonDocument
         emit(HtmlOutput, call, new() { ["content"] = content }, symbol);
     }
 
+    private void AddFlaskHtmlReturns(Action<string, int, Dictionary<string, int>, ResolvedSymbol?> emit)
+    {
+        foreach (var (handler, registrations) in routedHandlers)
+        {
+            if (!registrations.Any(registration => registration.Framework == "flask")) continue;
+            int body = Field(handler, "body");
+            if (body < 0) continue;
+            for (int site = body + 1; site < tree[body].Next; site++)
+            {
+                if (Kind(site) != "return_statement" || scopes[site] != handler) continue;
+                int value = Children(site).FirstOrDefault(-1);
+                int html = StableValue(value);
+                if (!StringExpression(html) || String(html) != null || !HasHtmlMarkup(html)) continue;
+                emit(HtmlOutput, site, new() { ["content"] = value }, null);
+            }
+        }
+    }
+
+    private bool HasHtmlMarkup(int expression)
+    {
+        for (int node = expression + 1; node < tree[expression].Next; node++)
+        {
+            if (Kind(node) != "string_content") continue;
+            var at = tree[node];
+            var text = source.Bytes.AsSpan(at.Start, at.End - at.Start);
+            for (int opening = text.IndexOf((byte)'<'); opening >= 0; opening = text.IndexOf((byte)'<'))
+            {
+                text = text[(opening + 1)..];
+                if (text.Length > 0 && (text[0] is >= (byte)'A' and <= (byte)'Z' or >= (byte)'a' and <= (byte)'z' or (byte)'!')) return true;
+            }
+        }
+        return false;
+    }
+
     private string? MimeType(int node) => String(StableValue(node))?.Split(';', 2)[0].Trim().ToLowerInvariant();
 
     private string? ResponseContentType(int headers)

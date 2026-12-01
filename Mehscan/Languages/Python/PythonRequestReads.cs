@@ -217,6 +217,8 @@ internal sealed partial class PythonDocument
         if (Kind(function) == "attribute" && Name(function, "attribute") == "format" &&
             String(Field(function, "object")) is { Length: <= 4096 } format)
             return FormatInputs(format, Args(call));
+        if (Kind(function) == "attribute" && Name(function, "attribute") == "decode" && !MemberWritten(function) &&
+            Field(function, "object") is >= 0 and var decoded && ByteRequestInput(StableValue(decoded))) return [decoded];
         if (objectBodyParameters.Count != 0 && Kind(function) == "attribute" && Name(function, "attribute") == "get")
         {
             int receiver = Field(function, "object");
@@ -224,6 +226,16 @@ internal sealed partial class PythonDocument
                 return [receiver];
         }
         return [];
+    }
+
+    private bool ByteRequestInput(int node)
+    {
+        if (requestInputs?.GetValueOrDefault(node) is not {} input) return false;
+        if (input.RuleId == UploadContent) return true;
+        if (Kind(node) == "attribute" && Name(node, "attribute") == "body")
+            return RequestOwner(Field(node, "object"), bindingModules) is "django.http.HttpRequest" or "django.http.request.HttpRequest" or "rest_framework.request.Request";
+        int function = Field(node, "function");
+        return Kind(node) == "call" && Name(function, "attribute") == "body" && IsAsgiRequest(RequestOwner(Field(function, "object"), bindingModules));
     }
 
     private static int[] FormatInputs(ReadOnlySpan<char> template, PythonArguments args)

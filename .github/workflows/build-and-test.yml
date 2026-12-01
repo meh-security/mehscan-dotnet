@@ -1,0 +1,44 @@
+name: Build and test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Linux x64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: 11.0.100
+
+      - name: Restore dependencies
+        run: dotnet restore Mehscan.slnx
+
+      - name: Build solution
+        run: dotnet build Mehscan.slnx --configuration Release --no-restore
+
+      - name: Run solution tests
+        run: dotnet test --solution Mehscan.slnx --configuration Release --no-build
+
+      - name: Publish Linux Native AOT
+        run: >-
+          dotnet publish Mehscan.Cli --configuration Release --runtime linux-x64
+          -p:PublishAot=true -p:CppCompilerAndLinker=gcc --output "$RUNNER_TEMP/mehscan"
+
+      - name: Check the published CLI
+        run: |
+          "$RUNNER_TEMP/mehscan/mehscan" --version
+          "$RUNNER_TEMP/mehscan/mehscan" catalog explain php-http-request-data

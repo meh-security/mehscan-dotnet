@@ -118,7 +118,7 @@ public sealed class TursoPageSnapshotTests
             {
                 cmd.CommandText = "INSERT INTO messages VALUES ('synchronized')";
                 cmd.ExecuteNonQuery();
-                using var wal = File.OpenRead(replica + "-wal");
+                using var wal = new FileStream(replica + "-wal", FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 Span<byte> header = stackalloc byte[32];
                 wal.ReadExactly(header);
                 metadata["revert_since_wal_salt"] = new JsonArray(

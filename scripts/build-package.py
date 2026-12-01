@@ -85,10 +85,11 @@ def create_package(publish, reviewer, output, rid):
     version = match[1]
     name = f"mehscan-dotnet-v{version}-{system}-{architecture}.zip"
     runtime = [binary, filesystem, sqlite, "THIRD-PARTY-NOTICES.txt"]
-    reviewer_files = json.loads((reviewer / "scripts/release-files.json").read_text(encoding="utf-8-sig"))
+    reviewer_files = [path for path in json.loads((reviewer / "scripts/release-files.json").read_text(encoding="utf-8-sig"))
+                      if path != "README.md"]
     local_docs = ["docs/dotnet-preview.md"]
     manifest = "release-manifest.json"
-    files = checked_files([manifest, *runtime, *reviewer_files, *local_docs])
+    files = checked_files([manifest, "README.md", *runtime, *reviewer_files, *local_docs])
 
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="mehscan-package-") as temporary:
@@ -97,6 +98,10 @@ def create_package(publish, reviewer, output, rid):
         copy_payload(publish, stage, runtime)
         copy_payload(reviewer, stage, reviewer_files)
         copy_payload(ROOT, stage, local_docs)
+        (stage / "README.md").write_text(
+            "# Mehscan .NET preview\n\n"
+            "[Install this archive](docs/dotnet-preview.md) · [Language coverage](docs/coverage.md) · "
+            "[Security review skill](skills/mehscan-security/SKILL.md)\n", encoding="utf-8")
         (stage / manifest).write_text(json.dumps({"schema_version": "1.0", "product": "mehscan",
             "version": version, "platform": system, "architecture": architecture, "files": files}, indent=2) + "\n", encoding="utf-8")
         archive_path = root / name

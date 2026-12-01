@@ -124,8 +124,8 @@ internal static partial class ReviewBundles
                 foreach (int import in Imports.Where(i => !tree.Text(i).StartsWith("import type "u8)))
                 {
                     string module = Module(import);
-                    if (!module.StartsWith('.') || !module.EndsWith(".vue", StringComparison.Ordinal) || module.Contains('\\') ||
-                        System.IO.Path.GetFullPath(module, "/" + (System.IO.Path.GetDirectoryName(path) ?? "")).TrimStart('/') != target) continue;
+                    if (!module.StartsWith('.') || !module.EndsWith(".vue", StringComparison.Ordinal) ||
+                        JavaScriptImports.RelativePath(path, module) != target) continue;
                     string name = Text(ChildKind(ChildKind(import, "import_clause"), "identifier"));
                     if (name.Length != 0) { aliases.Add(name); aliases.Add(Kebab(name)); }
                 }

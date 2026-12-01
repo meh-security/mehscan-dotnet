@@ -54,6 +54,9 @@ internal sealed partial class JavaScriptImports
         return string.Join('/', parts);
     }
 
+    internal static string? RelativePath(string importer, string specifier) =>
+        Join(Path.GetDirectoryName(importer)?.Replace('\\', '/') ?? "", specifier);
+
     internal IEnumerable<string> Candidates(string path, string module, bool commonJs = false)
     {
         string dir = Path.GetDirectoryName(path)?.Replace('\\', '/') ?? "";

@@ -9,8 +9,11 @@ internal static class KotlinKtorConfiguration
 {
     internal sealed record Module(string Project, string Name, Location Declaration);
     private static readonly string[] JvmSourceSets = ["main", "jvmMain"];
-    private static readonly Regex HoconToken = new("""//[^\r\n]*|\#[^\r\n]*|"(?:[^"\\\r\n]|\\.)*"|\$\{[^}\r\n]*\}|[\w.\-]+|[^\s]""",
-        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    private static class HoconLexer
+    {
+        internal static readonly Regex Token = new("""//[^\r\n]*|\#[^\r\n]*|"(?:[^"\\\r\n]|\\.)*"|\$\{[^}\r\n]*\}|[\w.\-]+|[^\s]""",
+            RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    }
 
     internal static IEnumerable<Module> Read(IEnumerable<SourceFile> files)
     {
@@ -74,7 +77,7 @@ internal static class KotlinKtorConfiguration
 
     private static (string Name, int Start, int End)[] HoconModules(string text)
     {
-        var tokens = HoconToken.Matches(text).Cast<Match>().Where(m => m.Value[0] != '#' && !m.Value.StartsWith("//", StringComparison.Ordinal)).ToArray();
+        var tokens = HoconLexer.Token.Matches(text).Cast<Match>().Where(m => m.Value[0] != '#' && !m.Value.StartsWith("//", StringComparison.Ordinal)).ToArray();
         if (tokens.Length >= 2 && tokens[0].Value == "{" && tokens[^1].Value == "}") tokens = tokens[1..^1];
         var objects = new Stack<string>();
         var result = new List<(string Name, int Start, int End)>();

@@ -1,12 +1,11 @@
 using System.Runtime.InteropServices;
-using static AstGrep.Native;
 using TreeSitter.Grammars.Mehscan;
 
 namespace AstGrep;
 
 public enum Language { C, Cpp, Csharp, Java, Kotlin, Javascript, Typescript, Tsx, Python, Php, Go, Rust, Ruby, Html }
 
-// Compact depth-first rows shared by the managed and native tree cursors.
+// Compact depth-first rows used by the structural matcher.
 [StructLayout(LayoutKind.Explicit, Size = 24)]
 public readonly record struct SyntaxNode(
     [field: FieldOffset(16)] ushort Kind,
@@ -25,10 +24,8 @@ public readonly record struct SyntaxNode(
 
 public sealed class SyntaxTree
 {
-    private static readonly Lazy<Grammar>[] Grammars = Enum.GetValues<Language>()
-        .Select(language => new Lazy<Grammar>(() => new Grammar(language))).ToArray();
-    private readonly TreeSitter.Language? managed;
-    private readonly Grammar? grammar;
+    private static readonly int LanguageCount = Enum.GetValues<Language>().Length;
+    private readonly TreeSitter.Language grammar;
     private readonly SyntaxNode[] nodes;
     private readonly byte[] source;
     private ushort[]? nodeKinds;
@@ -60,10 +57,8 @@ public sealed class SyntaxTree
     public ReadOnlySpan<byte> Source => source;
     public SyntaxNode this[int index] => nodes[index];
     public ReadOnlySpan<byte> Text(int index) => source.AsSpan(nodes[index].Start, nodes[index].End - nodes[index].Start);
-    public string KindName(int index) => managed is not null
-        ? managed.SymbolName(nodes[index].Kind)! : grammar!.KindName(nodes[index].Kind);
-    public string? FieldName(int index) => managed is not null
-        ? managed.FieldNameForId(nodes[index].Field) : grammar!.FieldName(nodes[index].Field);
+    public string KindName(int index) => grammar.SymbolName(nodes[index].Kind)!;
+    public string? FieldName(int index) => grammar.FieldNameForId(nodes[index].Field);
 
     public int Field(int node, string name)
     {
@@ -87,12 +82,11 @@ public sealed class SyntaxTree
 
     internal static void InitializeJavaGrammar() => _ = JavaGrammar.Language;
 
-    public unsafe SyntaxTree(Language language, byte[] utf8)
+    public SyntaxTree(Language language, byte[] utf8)
     {
         Language = language;
         source = utf8;
-        if ((uint)language >= Grammars.Length) throw new ArgumentOutOfRangeException(nameof(language));
-        managed = language switch
+        grammar = language switch
         {
             Language.C => CGrammar.Language,
             Language.Cpp => CppGrammar.Language,
@@ -106,67 +100,16 @@ public sealed class SyntaxTree
             Language.Html => HtmlGrammar.Language,
             Language.Php => PhpGrammar.Language,
             Language.Python => PythonGrammar.Language,
-            _ => null
+            Language.Kotlin => KotlinGrammar.Language,
+            Language.Ruby => RubyGrammar.Language,
+            _ => throw new ArgumentOutOfRangeException(nameof(language))
         };
-        if (managed != null)
-        {
-            var pool = parsers ??= new TreeSitter.Parser?[Grammars.Length];
-            var worker = pool[(int)language] ??= new TreeSitter.Parser(managed);
-            nodes = worker.ParseRows(utf8);
-            return;
-        }
-        grammar = Grammars[(int)language].Value;
-        var parser = ts_parser_new();
-        nint tree = 0;
-        try
-        {
-            if (ts_parser_set_language(parser, grammar.Handle) == 0)
-                throw new InvalidDataException($"Incompatible {language} grammar");
-            fixed (byte* buffer = utf8)
-                tree = ts_parser_parse_string(parser, 0, buffer, (uint)utf8.Length);
-            if (tree == 0) throw new InvalidDataException($"Could not parse {language} source");
-            uint count = mehscan_node_count(tree);
-            if (count == 0 || count > Array.MaxLength) throw new InvalidDataException("Syntax tree exceeds the supported node count");
-            nodes = GC.AllocateUninitializedArray<SyntaxNode>((int)count);
-            fixed (SyntaxNode* buffer = nodes)
-                if (mehscan_read_nodes(tree, buffer, nodes.Length) != nodes.Length)
-                    throw new InvalidDataException("Tree-sitter cursor disagrees with its descendant count");
-        }
-        finally
-        {
-            if (tree != 0) ts_tree_delete(tree);
-            ts_parser_delete(parser);
-        }
+        var pool = parsers ??= new TreeSitter.Parser?[LanguageCount];
+        var worker = pool[(int)language] ??= new TreeSitter.Parser(grammar);
+        nodes = worker.ParseRows(utf8);
     }
 
     // A parser owns mutable scratch storage. A synchronous worker can reuse
     // it after a completed parse, once Reset has released its input and stack.
     [ThreadStatic] private static TreeSitter.Parser?[]? parsers;
-
-    // Symbol and field IDs are grammar-wide. Once populated, names can be shared
-    // by all scans and all worker threads, even after their trees are released.
-    private sealed class Grammar
-    {
-        internal nint Handle { get; }
-        private readonly string?[] kinds;
-        private readonly string?[] fields;
-
-        internal Grammar(Language language)
-        {
-            Handle = language switch
-            {
-                Language.Kotlin => tree_sitter_kotlin(),
-                Language.Ruby => tree_sitter_ruby(), _ => throw new ArgumentOutOfRangeException(nameof(language))
-            };
-            kinds = new string?[ts_language_symbol_count(Handle)];
-            fields = new string?[ts_language_field_count(Handle) + 1];
-        }
-
-        internal string KindName(ushort id) => id < kinds.Length
-            ? kinds[id] ??= Marshal.PtrToStringUTF8(ts_language_symbol_name(Handle, id))!
-            : Marshal.PtrToStringUTF8(ts_language_symbol_name(Handle, id))!;
-
-        internal string? FieldName(ushort id) => id == 0 ? null :
-            fields[id] ??= Marshal.PtrToStringUTF8(ts_language_field_name_for_id(Handle, id));
-    }
 }

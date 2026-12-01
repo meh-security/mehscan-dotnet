@@ -1,12 +1,12 @@
 # Mehscan for .NET 11
 
-Mehscan’s .NET 11 CLI runs structural queries, declarative rules and evidence scans for C#, Razor, Blazor, Web Forms, Go, Rust, Java, Kotlin, JavaScript, JSX, TypeScript, TSX, EJS, Vue, Python, Ruby, PHP, Blade, C and C++. Python evidence currently covers a subset of the reference rules. Scans can target a directory, Git changes or a file list. The C# ast-grep matcher and its internal tree-sitter runtime parse C#, Go, HTML, Java, JavaScript, JSX, PHP, Python, Rust, TypeScript and TSX directly from UTF-8. The remaining structural-query languages use native tree-sitter. [Port status and verification](MIGRATION.md)
+Mehscan’s .NET 11 CLI runs structural queries, declarative rules and evidence scans for C#, Razor, Blazor, Web Forms, Go, Rust, Java, Kotlin, JavaScript, JSX, TypeScript, TSX, EJS, Vue, Python, Ruby, PHP, Blade, C and C++. Python evidence currently covers a subset of the reference rules. Scans can target a directory, Git changes or a file list. Every structural-query language uses the C# ast-grep matcher and managed Tree-sitter runtime to parse UTF-8 source. [Port status and verification](MIGRATION.md)
 
 For rule syntax, relationships and the catalog inspection command, see the [catalog authoring guide](docs/rule-catalog.md).
 
 ## Build and run
 
-Install the .NET 11 SDK, CMake 3.20 or newer, and a host C toolchain. The first build restores managed packages from NuGet. CMake verifies and builds the native grammars. The managed runtime, external scanners, lexers and compressed parse tables are checked in and build with the .NET SDK. Maintainers can run `python3 native/vendor/refresh.py` to regenerate the archives. It downloads individual C files and headers from the upstream commits in `native/vendor/packages.lock` and verifies each file before packaging it.
+Install the .NET 11 SDK, CMake 3.20 or newer, and a host C toolchain. The first build restores managed packages from NuGet. CMake builds the filesystem helpers. The managed runtime, external scanners, lexers and compressed parse tables are checked in and build with the .NET SDK. Maintainers can run `python3 native/vendor/refresh.py` to regenerate the archives. It downloads individual C files and headers from the upstream commits in `native/vendor/packages.lock` and verifies each file before packaging it.
 
 From the repository root, run
 
@@ -24,7 +24,7 @@ dotnet publish Mehscan.Cli -c Release -r linux-x64 -p:PublishAot=true -p:CppComp
 ./publish/mehscan --help
 ```
 
-Keep the native syntax library beside the executable. The CMake build targets the host architecture. Linux x64 is the verified platform.
+Keep the native filesystem helper library (`mehscan_syntax`) beside the executable. The CMake build targets the host architecture. Linux x64 is the verified platform.
 
 Use `scan --timings` to write a JSON profile to standard error. It records source discovery and reading, parsing and project indexing, declarative pattern counts, path analysis and finalization. Java scans also report grammar initialization, catalog loading, pattern compilation, report materialization and JSON output separately. The normal scan output still goes to standard output. `investigate review-inventory --timings true` includes the same profile. Cached marker continuations report zero scan work.
 
@@ -40,7 +40,7 @@ Run the xUnit suites with `dotnet test --solution Mehscan.slnx -c Release`. [Tes
 
 ## Source layout
 
-`Mehscan.Cli` owns command parsing, dispatch and terminal output. It references `Mehscan.Core`, the scanner and workflow library in the `Mehscan/` directory. Core references `AstGrep` for structural matching and the managed parser. Native AOT publishes one `mehscan` executable with the native syntax library beside it.
+`Mehscan.Cli` owns command parsing, dispatch and terminal output. It references `Mehscan.Core`, the scanner and workflow library in the `Mehscan/` directory. Core references `AstGrep` for structural matching and the managed parser. Native AOT publishes one `mehscan` executable with the native filesystem helper library beside it.
 
 | Location | Responsibility |
 | --- | --- |
@@ -358,7 +358,7 @@ The default `scan` output lists observations and file coverage. Use `--format ma
 
 `scan --format matches` emits one entry per selected source file. Each raw match contains the rule ID, repository-relative location, and declared captures. Files with syntax or read failures carry an explicit status. Ruby receives `no_declarative_rules` in raw matches mode because its detectors are procedural. Use `--format evidence` for Ruby operations and Rails paths. A broad pattern such as a two-argument C call can match ordinary application functions. The C# evidence pass checks the callee and arity before emitting buffer-write observations. Use `report --run` for triaged findings from a saved bundle run.
 
-C# scans walk the managed parse tree once and write visible nodes into an exactly sized, depth-first .NET array. Native language modes fill the same layout with a tree-sitter cursor. The managed matcher reads UTF-8 spans directly from the source and shares grammar symbol names across file workers. A scan shares compiled patterns between file workers, filters by required literal and syntax kind, and emits results in path order. Locations use byte offsets and one-based Unicode scalar columns. ASCII positions use byte distances directly. Non-ASCII files use indexed continuation-byte counts. Source-generated JSON serialization supports both JIT and Native AOT builds.
+The managed parser walks the parse tree once and writes visible nodes into an exactly sized, depth-first .NET array. The managed matcher reads UTF-8 spans directly from the source and shares grammar symbol names across file workers. A scan shares compiled patterns between file workers, filters by required literal and syntax kind, and emits results in path order. Locations use byte offsets and one-based Unicode scalar columns. ASCII positions use byte distances directly. Non-ASCII files use indexed continuation-byte counts. Source-generated JSON serialization supports both JIT and Native AOT builds.
 
 Library callers can compile a pattern once and reuse it across documents. Capture ranges are UTF-8 byte offsets into the input. Read captures before advancing to the next match.
 

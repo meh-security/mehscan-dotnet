@@ -43,3 +43,11 @@ jobs:
           "$RUNNER_TEMP/mehscan/mehscan" --version
           "$RUNNER_TEMP/mehscan/mehscan" catalog explain php-http-request-data
           "$RUNNER_TEMP/mehscan/mehscan" catalog explain kotlin-jdbc-prepare-query
+          fixtures="$RUNNER_TEMP/managed-grammars"
+          mkdir "$fixtures"
+          printf '%s\n' 'fun main() { println("café") }' > "$fixtures/Example.kt"
+          printf '%s\n' 'puts %Q{café #{name}}' > "$fixtures/example.rb"
+          "$RUNNER_TEMP/mehscan/mehscan" investigate structural "$fixtures" --language kotlin --pattern 'println($VALUE)' |
+            jq -e '.results | length == 1'
+          "$RUNNER_TEMP/mehscan/mehscan" investigate structural "$fixtures" --language ruby --pattern 'puts $VALUE' |
+            jq -e '.results | length == 1'

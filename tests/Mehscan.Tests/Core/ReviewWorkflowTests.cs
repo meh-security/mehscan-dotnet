@@ -7,6 +7,59 @@ namespace Mehscan.Core.Tests;
 public sealed class ReviewWorkflowTests
 {
     [Fact]
+    public void ClosedManualValuePlanExtendsOnceAndKeepsItsOriginalReceipt()
+    {
+        using var source = new TestRepository();
+        using var artifacts = new TestRepository();
+        source.Write("first.ts", "export function first(v: string) { document.body.innerHTML = v; }");
+        source.Write("second.ts", "export function second(v: string) { document.body.innerHTML = v; }");
+        string inventory = Path.Combine(artifacts.Root, "inventory");
+        string run = Path.Combine(artifacts.Root, "bundles");
+        ReviewBundles.CreateInventory(source.Root, inventory, false, null, null, null, out _);
+        string project = (string)ReviewBundles.BindProject(source.Root, inventory, "main",
+            Path.Combine(artifacts.Root, "journal"), Path.Combine(artifacts.Root, "memory.db"), null)["project_run"]!;
+        var plan = ReviewBundles.StateTemplate("state-plan-template", new() { ["--project-run"] = project, ["--policy"] = "value" });
+        var ids = plan["selected_review_ids"]!.AsArray().Select(v => (string)v!).ToArray();
+        Assert.Equal(2, ids.Length);
+        plan["selected_review_ids"]!.AsArray().RemoveAt(1);
+        plan["deferred_review_ids"]![ids[1]] = "Deferred until Comprehensive.";
+        var claim = ReviewBundles.StateCommand("state-claim", new() { ["--project-run"] = project,
+            ["--attempt-id"] = "value", ["--expected-generation"] = "0", ["--operation-key"] = "claim-value" });
+        string owner = artifacts.Write("value-claim.json", claim.ToJsonString());
+        ReviewBundles.StateCommand("state-plan", new() { ["--project-run"] = project, ["--claim"] = owner,
+            ["--input"] = artifacts.Write("plan.json", plan.ToJsonString()), ["--operation-key"] = "plan-value" });
+
+        string Close(string claimFile, string stage, string[] selected)
+        {
+            var work = ReviewBundles.StateCommand("state-work", new() { ["--project-run"] = project, ["--claim"] = claimFile });
+            Assert.False(work["payload"]!.AsObject().ContainsKey("runtime"));
+            Assert.Equal(stage, (string?)work["payload"]!["policy"]);
+            Assert.Equal(selected, work["payload"]!["planned_review_ids"]!.AsArray().Select(id => (string)id!));
+            string directory = Path.Combine(run, stage);
+            Directory.CreateDirectory(run);
+            ReviewBundles.BuildRun(source.Root, directory, 6, false, 128_000, 5, null, new(Inventory: inventory, ReviewIds: selected), null);
+            var record = ReviewBundles.StateCommand("state-record", new() { ["--project-run"] = project, ["--claim"] = claimFile,
+                ["--run"] = directory, ["--allow-partial"] = "true", ["--operation-key"] = "record-" + stage });
+            project = (string)record["project_run"]!;
+            var close = ReviewBundles.StateCommand("state-end", new() { ["--project-run"] = project, ["--claim"] = claimFile,
+                ["--status"] = "finished", ["--operation-key"] = "close-" + stage });
+            return artifacts.Write(stage + "-close.json", close.ToJsonString());
+        }
+
+        JsonObject Extend(string receipt, string attempt) => ReviewBundles.StateCommand("state-claim",
+            new() { ["--close-receipt"] = receipt, ["--policy"] = "comprehensive", ["--attempt-id"] = attempt, ["--operation-key"] = attempt });
+
+        string value = Close(owner, "value", [ids[0]]);
+        var before = File.ReadAllBytes(value);
+        var extension = Extend(value, "extend");
+        Assert.True(JsonNode.DeepEquals(extension["result"], Extend(value, "extend")["result"]));
+        string broader = Close(artifacts.Write("broader-claim.json", extension.ToJsonString()), "comprehensive", ids);
+        Assert.Equal(before, File.ReadAllBytes(value));
+        var refusal = Assert.Throws<InvalidDataException>(() => Extend(broader, "twice"));
+        Assert.Equal("Comprehensive continuation requires a closed full-repository Value plan", refusal.Message);
+    }
+
+    [Fact]
     public void ReviewPaginationPreservesTotalAndStableIds()
     {
         using var repo = new TestRepository();

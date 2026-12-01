@@ -22,6 +22,7 @@ internal sealed partial class KotlinDocument
     internal void CollectEvidence(PatternSet<RulePattern> catalog)
     {
         CollectParameters();
+        CollectFilesystemOpens();
         foreach (var hit in Scanner.Matches(tree, source, catalog, true, null))
         {
             int site = hit.Node;
@@ -54,12 +55,13 @@ internal sealed partial class KotlinDocument
             .ThenBy(e => e.RuleId, StringComparer.Ordinal).ToList(), paths);
     }
 
-    private KotlinEvidence Add(int node, RuleDefinition rule, Dictionary<string, int> operands, string engine)
+    private KotlinEvidence Add(int node, RuleDefinition rule, Dictionary<string, int> operands, string engine, OperandFact? operationFact = null)
     {
         var tags = rule.Tags.ToList();
         var captures = operands.ToDictionary(o => o.Key, o => Capture(o.Value), StringComparer.Ordinal);
         var literals = operands.ToDictionary(k => k.Key, k => Literal(k.Value), StringComparer.Ordinal);
         List<OperandFact> facts = [];
+        if (operationFact != null) facts.Add(operationFact);
         if (inheritedMethods.Remove(node, out var lineage))
             foreach (var declaration in lineage)
                 facts.Add(new("kotlin_jvm_inherited_boundary", "query_structure", declaration, "Source-owned inherited SDK method",

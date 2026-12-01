@@ -4,7 +4,7 @@ namespace Mehscan;
 
 internal static class KotlinScanner
 {
-    internal const string ReviewRevision = "kotlin-dispatch-storage-and-config-v4";
+    internal const string ReviewRevision = "kotlin-framework-and-filesystem-v5";
     private static readonly Lazy<PatternSet<RulePattern>> Catalog = new(() =>
         RuleCatalog.Compile([Language.Kotlin], includeSymbols: true)[Language.Kotlin]);
 
@@ -70,7 +70,8 @@ internal static class KotlinScanner
             reports[i] = new(row with { EvidenceCount = evidence.Count }, evidence, paths);
         });
         return new(reports.Where((_, i) => selected.Contains(inputs[i].Relative)).ToArray(),
-            catalog.Items.Select(item => item.Definition.Id).Append(KotlinDocument.SpringSource).Append(KotlinDocument.StoredSource)
+            catalog.Items.Select(item => item.Definition.Id).Concat(KotlinDocument.FilesystemOpenRules)
+                .Append(KotlinDocument.SpringSource).Append(KotlinDocument.StoredSource)
                 .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray());
     }
 }

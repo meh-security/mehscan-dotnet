@@ -37,7 +37,9 @@ internal sealed partial class KotlinDocument
             {
                 if (!relation.Inputs.Contains(role)) continue;
                 bool file = sink.Item.RuleId is "kotlin-file-read" or "kotlin-file-write";
-                if (role == "path" && !Is(operand, file ? "java.io.File" : "java.nio.file.Path")) continue;
+                bool open = sink.Item.RuleId is FilesystemRead or FilesystemWrite;
+                if (role == "path" && (open ? sink.Item.Tags.Contains("filesystem-mode:unresolved") :
+                    !Is(operand, file ? "java.io.File" : "java.nio.file.Path"))) continue;
                 foreach (var trace in Origins(operand, role, 0))
                 {
                     var origin = trace.Evidence;

@@ -147,3 +147,11 @@ python3 docs/kotlin_port_checks.py "$RUST_CLI" "$DOTNET_CLI" \
   --project "$COHORT/ktor-samples" --project "$COHORT/kotlinx.serialization" \
   --project "$COHORT/ktor"
 ```
+
+## Follow-up on the project snapshot gaps
+
+- Authorization review now recognizes compound write calls in Spring controllers and checks Ktor routing and typed Resources handlers against their imports and receiver scope. The seven snapshots produced 50 Kotlin authorization reviews and five credential lifecycle reviews, including the cited Komga and Kweet handlers. No markers were deferred by the budget. Gradle scripts, unbound route lookalikes, and handlers that only build responses stayed out of those queues.
+- The `java.io` boundary records the exact path and effective constructor mode. It resolves imports and aliases, excludes recognized file descriptor operands, and keeps a dynamic `RandomAccessFile` mode open without choosing a source-to-read or source-to-write path. All five missing sites matched the Rust rule IDs and spans. This brought the cohort to 359 exact evidence sites and 12 additional .NET sites.
+- A configured public Ktor module can now mount an extension through a file-private helper in the same file. KotlinConf's two conference-route sources cite the YAML module and both registration calls. A private helper in another file cannot satisfy the call.
+
+The new .NET Value and Comprehensive queues contain 108 and 113 Kotlin entries across the seven projects. The 38 pinned scopes retained 460 exact evidence sites, 57 exact paths and all five Petclinic authorization sites. The Kotlin analysis revision requests a rebuild of earlier Kotlin inventories.

@@ -179,18 +179,115 @@ public sealed class KotlinScanTests
                     store.save(profile)
                 }
 
+                @OnPost("/new")
+                fun newProfile(profile: Profile) = store.addProfile(profile)
+
+                @OnPost("/remove")
+                fun discardProfile(profile: Profile?) {
+                    profile?.let { store.removeProfile(it) }
+                }
+
                 @OnPost("/preview")
                 fun preview() {
                     val note = "store.save(profile)"
+                    val later = { store.deleteProfile(profile) }
                 }
             }
             """);
         string inventory = Path.Combine(artifacts.Root, "inventory");
         ReviewBundles.CreateInventory(source.Root, inventory, false, null, null, null, out _);
         var rows = ReviewBundles.InventoryList(inventory, new(Selection: "value", Capability: "authorization"))["entries"]!.AsArray();
-        var entry = Assert.Single(rows)!;
-        Assert.Equal("framework-authorization-review-marker", (string?)entry["rule_id"]);
-        Assert.Equal("updateProfile", (string?)entry["symbol"]);
+        Assert.All(rows, entry => Assert.Equal("framework-authorization-review-marker", (string?)entry!["rule_id"]));
+        Assert.Equal(["discardProfile", "newProfile", "updateProfile"], rows.Select(e => (string?)e!["symbol"]).Order());
+    }
+
+    [Fact]
+    public void KotlinMutationReviewsRecognizeKtorRoutingAndTypedResources()
+    {
+        using var source = new TestRepository();
+        using var artifacts = new TestRepository();
+        source.Write("Server.kt", """
+            import io.ktor.server.application.*
+            import io.ktor.server.resources.post as resourcePost
+            import io.ktor.server.routing.*
+
+            fun Application.module(store: Store) {
+                routing { post("/items") { store.addItem(item) } }
+            }
+
+            fun Route.catalog(store: Store) {
+                resourcePost<DeleteItem> { store.deleteItem(it.id) }
+                post("/preview") { val sample = "store.deleteItem(it.id)" }
+            }
+
+            fun similar(store: Store) {
+                post("/fake") { store.deleteItem(item) }
+            }
+
+            fun Route.shadowed(store: Store, post: (String, () -> Unit) -> Unit) {
+                post("/shadowed") { store.deleteItem(item) }
+            }
+            """);
+        source.Write("build.gradle.kts", """
+            import io.ktor.server.routing.*
+            fun Route.anExample(store: Store) {
+                post("/build") { store.deleteItem(item) }
+            }
+            """);
+        string inventory = Path.Combine(artifacts.Root, "inventory");
+        ReviewBundles.CreateInventory(source.Root, inventory, false, null, null, null, out _);
+        foreach (string selection in new[] { "value", "comprehensive" })
+        {
+            var rows = ReviewBundles.InventoryList(inventory, new(Selection: selection, Capability: "authorization"))["entries"]!.AsArray();
+            Assert.All(rows, entry => Assert.Equal("Server.kt", (string?)entry!["path"]));
+            Assert.Equal(["post", "post<DeleteItem>"], rows.Select(e => (string?)e!["symbol"]).Order());
+        }
+    }
+
+    [Fact]
+    public void JavaIoOpensKeepTheExactPathAndAccessMode()
+    {
+        using var repo = new TestRepository();
+        repo.Write("Opens.kt", """
+            import java.io.File
+            import java.io.FileDescriptor
+            import java.io.FileInputStream as Input
+            import java.io.FileReader
+            import java.io.FileWriter
+            import java.io.RandomAccessFile
+            import org.springframework.web.bind.annotation.GetMapping
+            import org.springframework.web.bind.annotation.RequestParam
+            import org.springframework.web.bind.annotation.RestController
+
+            @RestController
+            class Catalog {
+                @GetMapping("/resource")
+                fun resource(@RequestParam name: String, fd: FileDescriptor, mode: String) {
+                    Input(File(name)).use { stream -> println(stream) }
+                    java.io.FileOutputStream(name, true)
+                    FileReader("catalog.txt")
+                    FileWriter("catalog.txt")
+                    RandomAccessFile(File(name), "r")
+                    RandomAccessFile(File(name), "rwd")
+                    RandomAccessFile(File(name), mode)
+                    Input(fd)
+                    Input(FileDescriptor.`in`)
+                    fun shadow(Input: (String) -> Int) { Input(name) }
+                }
+            }
+            """);
+        var scan = repo.Evidence();
+        var rows = scan.Evidence.OfType<KotlinEvidence>().Where(e => e.RuleId.StartsWith("kotlin-filesystem-", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(7, rows.Length);
+        Assert.Equal(["File(name)", "name", "\"catalog.txt\"", "\"catalog.txt\"", "File(name)", "File(name)", "File(name)"],
+            rows.Select(e => e.Captures["path"].Text));
+        Assert.Equal(["default:read", "default:write", "default:read", "default:write", "read:\"r\"", "write:\"rwd\"", "unresolved:mode"],
+            rows.Select(e => Assert.Single(e.Context.OperandFacts!, fact => fact.Role == "filesystem_mode").Value));
+        Assert.Equal(["filesystem_read", "filesystem_write", "filesystem_read", "filesystem_write", "filesystem_read",
+            "filesystem_write", "filesystem_read"], rows.Select(e => e.Capability));
+        Assert.Contains("effective_mode_and_successful_open", rows[^1].Context.OperandFacts!.Single().RemainingChecks);
+        Assert.Equal(new[] { rows[0].Id, rows[1].Id, rows[4].Id, rows[5].Id }.Order(),
+            scan.SecurityPaths!.Select(p => p.SinkEvidenceId).Order());
     }
 
     [Fact]

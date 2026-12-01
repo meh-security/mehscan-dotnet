@@ -158,7 +158,7 @@ internal sealed partial class KotlinDocument
     private bool Changed(Binding binding, int site) => writes.TryGetValue(Text(binding.Name), out var changed) &&
         changed.Any(n => n > binding.Declaration && n < site && Callable(n) == Callable(site) && Lookup(n)?.Name == binding.Name);
 
-    private bool Exact(string observed, string canonical, int site, bool type = false)
+    private bool Exact(string observed, string canonical, int site, bool type = false, bool frameworkStars = false)
     {
         observed = observed.Split('<')[0].TrimEnd('?').Trim();
         string first = observed.Split('.')[0];
@@ -173,6 +173,9 @@ internal sealed partial class KotlinDocument
         int separator = canonical.LastIndexOf('.');
         if (observed != canonical[(separator + 1)..]) return false;
         string ns = canonical[..separator];
+        if (frameworkStars && stars.Contains(ns) && !stars.Any(package => package != ns &&
+            (type ? projectTypes.Contains((package, observed)) : functions?.ContainsKey(Qualified(package, observed)) == true)))
+            return true;
         return (ns == "kotlin" && observed is "String" or "Int" or "Long" or "Boolean" or "Short" or "Byte") ||
             (stars.Count == 0 && ns == "java.lang" && observed is "Runtime" or "ProcessBuilder");
     }

@@ -142,14 +142,20 @@ public sealed class KotlinProjectTests
         repo.Write("sibling/src/main/resources/application.conf", "ktor.application.modules = [ catalog.RoutesKt.orphan ]");
         repo.Write(program + "Server.kt", """
             package catalog
-            import io.ktor.server.application.Application
-            import io.ktor.server.routing.routing
-            import io.ktor.server.routing.route
+            import io.ktor.server.application.*
+            import io.ktor.server.routing.*
             import routes.catalog as mount
             fun Application.module() {
                 val prefix = "/catalog"
-                routing { route(prefix) { mount() } }
+                routing { route(prefix) { register() } }
             }
+            private fun Route.register() { mount() }
+            """);
+        repo.Write(program + "Unused.kt", """
+            package catalog
+            import io.ktor.server.routing.Route
+            import routes.orphan
+            private fun Route.register() { orphan() }
             """);
         repo.Write(program + "Routes.kt", """
             package routes
@@ -172,7 +178,9 @@ public sealed class KotlinProjectTests
         var bytes = System.Text.Encoding.UTF8.GetBytes(config);
         Assert.Equal("catalog.ServerKt.module", System.Text.Encoding.UTF8
             .GetString(bytes.AsSpan(declaration.Location.Start.ByteOffset, declaration.Location.End.ByteOffset - declaration.Location.Start.ByteOffset)).Trim('"'));
-        Assert.Contains(facts, f => f.Role == "kotlin_ktor_route_mount" && f.Location.Path == program + "Server.kt");
+        var mounts = facts.Where(f => f.Role == "kotlin_ktor_route_mount").ToArray();
+        Assert.Equal(2, mounts.Length);
+        Assert.All(mounts, f => Assert.Equal(program + "Server.kt", f.Location.Path));
         Assert.DoesNotContain(sinks[1].Context.OperandFacts ?? [], f => f.Role.StartsWith("kotlin_ktor_", StringComparison.Ordinal));
     }
 

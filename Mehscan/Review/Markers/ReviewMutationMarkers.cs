@@ -76,12 +76,11 @@ internal static partial class ReviewBundles
         if (file.Language == Language.Kotlin)
         {
             var document = new KotlinDocument(source, new SyntaxTree(Language.Kotlin, source.Bytes));
-            foreach (var (lo, hi, symbol) in document.MutationSites())
+            foreach (var (lo, hi, symbol, effect, handlers) in document.MutationSites())
             {
                 if (symbol.Length == 0 || Bootstrap(symbol)) continue;
                 string excerpt = Encoding.UTF8.GetString(source.Bytes.AsSpan(lo, hi - lo));
-                if (MutationEffect(excerpt) is {} effect &&
-                    MutationEvidence(file, source, known, lo, hi, excerpt, symbol, effect, MutationHandlers(excerpt, symbol)) is {} marker)
+                if (MutationEvidence(file, source, known, lo, hi, excerpt, symbol, effect, handlers) is {} marker)
                 {
                     var policy = known.Where(e => Str(e["rule_id"]) == "kotlin-method-authorization" &&
                             Str(e["enclosing_symbol"]) == symbol && Num(e["location"]?["start"]?["byte_offset"]) >= (ulong)lo &&

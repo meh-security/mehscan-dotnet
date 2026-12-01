@@ -109,3 +109,41 @@ The observation covers a recorded deployment and build. Specific route activatio
 ### Verification
 
 All 364 Release tests passed. The 38 pinned scopes reproduced the previous .NET scan and review comparison, including 460 evidence sites, 57 paths and all five Petclinic authorization review sites. Six added tests cover constructor alternatives, adapter forwarding with unequal numeric keys, HOCON includes and include cycles, a bound Ktor runtime record and a Spring runtime flag that differs from the source declaration. The published CLI format was exercised by recording and reopening a supplied Ktor observation. The static reviewer schema and non-Kotlin prompt checks passed.
+
+## Additional project snapshots
+
+Linux x64 Release Native AOT at `484ad55c08958271be4a8b1f4f1f07032228b086` was compared with Rust v0.19.0 and the previous .NET build at `c2cef27884b0d82d4ea744a1717f438138ade63e`. Scans used default production discovery. Counts below include Kotlin rules and reviews anchored to `.kt` or `.kts` files. Evidence matches require the same rule, path and UTF-8 byte range.
+
+| Pinned project | Kotlin files scanned | Parse failures | Evidence, Rust / .NET (exact) | Value, Rust / .NET | Comprehensive, Rust / .NET |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [KotlinConf app](https://github.com/JetBrains/kotlinconf-app/tree/146e891c150cd1062c6f6c78847ea0aa17fb379d) | 243 | 17 | 19 / 20 (19) | 20 / 13 | 20 / 16 |
+| [Komga](https://github.com/gotson/komga/tree/7d089308e120b39adcb6aca1a50f19bb41494a76) | 463 | 0 | 272 / 279 (271) | 60 / 9 | 60 / 9 |
+| [Javalin](https://github.com/javalin/javalin/tree/d3819fa2a280828154535aaf2edafb571aa38e6e) | 164 | 0 | 11 / 11 (11) | 4 / 6 | 4 / 6 |
+| [Tusky](https://github.com/TuskyApp/Tusky/tree/43ae0bb4556392393a3d759ce42a93f3a003e83a) | 378 | 4 | 5 / 3 (3) | 3 / 1 | 3 / 1 |
+| [Ktor samples](https://github.com/ktorio/ktor-samples/tree/17cc63e648867530a4646386b21ba6ea4e3f9a0c) | 174 | 0 | 32 / 32 (32) | 28 / 6 | 30 / 8 |
+| [kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization/tree/6956af2e6073347c7832c3c5b374fa3b5a345956) | 215 | 1 | 1 / 1 (1) | 2 / 1 | 2 / 1 |
+| [Ktor](https://github.com/ktorio/ktor/tree/b4c6d17f3bf35e6bda3499237220d89c939511c4) | 1,784 | 40 | 19 / 20 (17) | 12 / 12 | 12 / 12 |
+| **Total** | **3,421** | **62** | **359 / 366 (354)** | **129 / 48** | **131 / 53** |
+
+Both engines agreed on the path and parse status of all 3,483 discovered Kotlin files. Five of the 354 exact matches had different capture maps, all in the Ktor samples. Both engines emitted zero paths with Kotlin evidence at both endpoints in these snapshots. The pinned fixture comparison above supplies positive path coverage.
+
+The two .NET builds produced identical scan JSON across all languages and all seven projects. Their saved inventory JSON differed only in the input fingerprint. Running the current build with one and four workers also produced identical scan JSON. Pagination preserved review membership in Value, Comprehensive and the deferred lane. Four bundle selections from KotlinConf, Ktor samples and Tusky rendered the selected review IDs, questions and source excerpts, including two Value deferrals delivered through Comprehensive. These were source-only runs with local review rendering.
+
+| Observation | Source check |
+| --- | --- |
+| Mutation authorization explains most of the queue gap | Rust opened 63 authorization review markers on Kotlin files and .NET opened zero in this cohort. Both builds had zero marker-budget deferrals. Confirmed missed review sites include Komga's Spring `addLibrary` handler, which calls the application lifecycle and declares an admin guard, and Ktor's typed `post<KweetDelete>` handler, which conditionally calls the DAO write. The Rust count also includes Gradle and navigation code mistaken for routes. A marker asks for authorization review of the operation. [Komga handler](https://github.com/gotson/komga/blob/7d089308e120b39adcb6aca1a50f19bb41494a76/komga/src/main/kotlin/org/gotson/komga/interfaces/api/rest/LibraryController.kt#L83) · [Ktor Resources handler](https://github.com/ktorio/ktor-samples/blob/17cc63e648867530a4646386b21ba6ea4e3f9a0c/kweet/src/main/kotlin/io/ktor/samples/kweet/Delete.kt#L16) |
+| Five filesystem evidence sites are missing | Komga uses `RandomAccessFile` in read mode, Tusky uses `FileOutputStream` at two Kotlin sites, and Ktor uses `FileInputStream` at two Kotlin sites. All five were present in the reference scan. [Komga read](https://github.com/gotson/komga/blob/7d089308e120b39adcb6aca1a50f19bb41494a76/komga/src/main/kotlin/org/gotson/komga/infrastructure/koreader/KoreaderHasher.kt#L27) · [Tusky write](https://github.com/TuskyApp/Tusky/blob/43ae0bb4556392393a3d759ce42a93f3a003e83a/app/src/main/java/com/keylesspalace/tusky/ViewMediaActivity.kt#L301) · [Ktor read](https://github.com/ktorio/ktor/blob/b4c6d17f3bf35e6bda3499237220d89c939511c4/ktor-server/ktor-server-core/jvm/src/io/ktor/server/engine/EnvironmentUtilsJvm.kt#L112) |
+| Ktor deployment context remains incomplete on real route chains | KotlinConf names `RoutesModuleKt.routesModule` in checked-in YAML and reaches conference routes through the private `Route.yearBasedRoutes` helper. The Kotlin route source evidence was emitted without its module declaration fact. [Configuration](https://github.com/JetBrains/kotlinconf-app/blob/146e891c150cd1062c6f6c78847ea0aa17fb379d/backend/src/main/resources/application.yaml#L10) · [Registration](https://github.com/JetBrains/kotlinconf-app/blob/146e891c150cd1062c6f6c78847ea0aa17fb379d/backend/src/main/kotlin/org/jetbrains/kotlinconf/backend/RoutesModule.kt#L19) |
+| Other queue differences reflect existing policy | Fixed JDBC operands in Komga migration code and the Ktor PostgreSQL sample remained scan evidence with fixed-query proof. Javalin gained two Jackson reviews from evidence both engines already emitted. |
+
+To rerun, check out the revisions above in directories matching the project names in the command. The comparison retains both complete scans and inventories. Its printed queue totals include all languages. Filter the inventory entries by a Kotlin path suffix to reproduce the table's review counts.
+
+```sh
+mkdir -p "$COHORT/empty-fixtures"
+python3 docs/kotlin_port_checks.py "$RUST_CLI" "$DOTNET_CLI" \
+  "$COHORT/empty-fixtures" "$NEW_OUTPUT" \
+  --project "$COHORT/kotlinconf-app" --project "$COHORT/komga" \
+  --project "$COHORT/javalin" --project "$COHORT/tusky" \
+  --project "$COHORT/ktor-samples" --project "$COHORT/kotlinx.serialization" \
+  --project "$COHORT/ktor"
+```

@@ -71,7 +71,7 @@ internal static partial class ReviewBundles
             }
             Require(SameHash(source, Text(observation, "source_sha256")) && SameHash(declarationPath, Text(observation, "declaration_sha256")),
                 "Kotlin runtime observation source hashes differ from the checkout");
-            facts.Add(new JsonObject
+            facts.Add((JsonNode)new JsonObject
             {
                 ["contract"] = $"source:{source}:{line}-{line}",
                 ["statement"] = statement,

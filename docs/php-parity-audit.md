@@ -38,6 +38,8 @@ BookStack's page update links the route request through the page repository to t
 
 The Blade scopes added 59 raw output observations in BookStack, with 33 citing literal view callers, and 115 in Snipe-IT, with 24 citing callers. Both parsers reported one failure in the BookStack Blade scope and zero in the Snipe-IT Blade scope. Symfony Demo produced 18 distinct declared method, path and access combinations across 34 source files. Eleven were role-restricted, one authenticated and six had unknown access. [Symfony Demo](https://github.com/symfony/demo/tree/f42980c690b4bf335fa41bbafdb075bb67b719c2)
 
+After integrating the Python port at `7f70330`, all 316 Release tests passed. The combined Native AOT build reproduced the PHP audit reports on BookStack and Snipe-IT and the Python audit reports on Flask and NetBox. The review sweep retained all four tested PHP context facts.
+
 ## Static analysis limits
 
 - Request and model propagation is bounded to supported argument slots, assignments and closures. Dynamic dispatch, general branch joins, separate persistence and retrieval requests, and arbitrary computed selectors require additional evidence.

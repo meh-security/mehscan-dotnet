@@ -38,9 +38,12 @@ internal static partial class ReviewBundles
         var cache = new JsonObject { ["identity_catalog"] = catalog, ["schema_version"] = "38", ["portable_input_fingerprint"] = true,
             ["source_fingerprint"] = fingerprint, ["include_review_material"] = material, ["scan"] = scan };
         if (CatalogPack.Bundled.Revision != CatalogPack.LegacyRevision) cache["rule_catalog_revision"] = CatalogPack.Bundled.Revision;
-        if (HasAnalyzedRust(scan["coverage"]!["languages"]!["rust"]))
+        var languages = scan["coverage"]!["languages"]!;
+        if (HasAnalyzedLanguage(languages["rust"]))
             cache["rust_configuration_revision"] = RustSourceScanner.ReviewRevision;
-        if (scan["coverage"]!["languages"]!["cpp"] != null)
+        if (HasAnalyzedLanguage(languages["kotlin"]))
+            cache["kotlin_effect_revision"] = KotlinScanner.ReviewRevision;
+        if (languages["cpp"] != null)
             cache["cpp_effect_revision"] = NativeEvidence.ReviewRevision;
         job?.Profile?.Finish("source_load");
         BuildReviewEntries(files, scan, catalog, cache, material, job);

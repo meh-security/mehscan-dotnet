@@ -192,6 +192,8 @@ internal sealed partial class KotlinDocument
                 binding.Value >= 0 && Is(binding.Value, canonical, depth + 1);
         }
         if (ReadCall(n) is not {} call || call.NamedArguments) return false;
+        if (ResolveFunction(n, call) is { ReturnType: >= 0 } helper &&
+            helper.Document.Exact(helper.Document.Text(helper.ReturnType), canonical, helper.Declaration, type: true)) return true;
         int callee = Named(n).FirstOrDefault(-1);
         if (Exact(Text(callee), canonical, n) && (canonical != "java.net.URL" ||
             call.Arguments is [var arg] && !KnownNonString(arg))) return true;

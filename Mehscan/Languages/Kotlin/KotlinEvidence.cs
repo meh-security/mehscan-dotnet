@@ -18,10 +18,8 @@ internal sealed partial class KotlinDocument
     private readonly Dictionary<(int Node, string Rule), Observation> observations = [];
     private readonly Dictionary<int, KotlinEvidence> parameters = [];
 
-    internal (List<KotlinEvidence> Evidence, List<DirectPath> Paths) Collect(PatternSet<RulePattern> catalog,
-        IReadOnlySet<(string Package, string Name)> packageTypes, ChangedRange[]? changed)
+    internal (List<KotlinEvidence> Evidence, List<DirectPath> Paths) Collect(PatternSet<RulePattern> catalog, ChangedRange[]? changed)
     {
-        projectTypes = packageTypes;
         CollectParameters();
         foreach (var hit in Scanner.Matches(tree, source, catalog, true, null))
         {
@@ -36,11 +34,12 @@ internal sealed partial class KotlinDocument
             if (!Accept(site, rule.Id, operands)) continue;
             Add(site, rule, operands, "ast-grep 0.45.1");
         }
+        EnrichPolicies();
         var paths = CollectPaths();
         var items = observations.Values.Select(o => o.Item);
         if (changed is { Length: > 0 })
         {
-            paths.RemoveAll(path => !path.Steps.Any(step => Scanner.Overlaps(changed, step.Location)));
+            paths.RemoveAll(path => !path.Steps.Any(step => step.Location.Path == Path && Scanner.Overlaps(changed, step.Location)));
             var endpoints = paths.SelectMany(path => path.Steps).Select(step => step.EvidenceId).ToHashSet();
             items = items.Where(e => endpoints.Contains(e.Id) || Scanner.Overlaps(changed, e.Location));
         }
@@ -51,8 +50,15 @@ internal sealed partial class KotlinDocument
     private KotlinEvidence Add(int node, RuleDefinition rule, Dictionary<string, int> operands, string engine)
     {
         var tags = rule.Tags.ToList();
+        var captures = operands.ToDictionary(o => o.Key, o => Capture(o.Value), StringComparer.Ordinal);
         var literals = operands.ToDictionary(k => k.Key, k => Literal(k.Value), StringComparer.Ordinal);
         List<OperandFact> facts = [];
+        string kind = rule.Kind;
+        if (rule.Id == "kotlin-webclient-uri")
+        {
+            AddWebClientContext(node, captures, facts, tags);
+            if (tags.Contains("outbound-request:unused-reactive-context")) kind = "resource";
+        }
         if (rule.Kind == "sink" && rule.Capability == "process_execution")
         {
             tags.Add("process-invocation:executable-selection");
@@ -60,21 +66,24 @@ internal sealed partial class KotlinDocument
         }
         if (rule.Kind == "sink" && rule.Capability == "database_query" && operands.TryGetValue("query", out int query))
         {
+            AddQueryComposition(query, captures, facts, tags);
             if (FixedText(query))
                 facts.Add(new("query", "query_structure", Locate(query), "fixed_query_text", [FixedSqlProof]));
             else if (!Origins(query, "query", 0).Any())
                 tags.AddRange(["review-origin:decision-critical", "review-language:kotlin", OperandResearch]);
         }
+        if (rule.Id == "kotlin-extended-nosql-query" && captures.TryGetValue("nosql_query", out var selector))
+            captures["dynamic_operand"] = selector;
         var pos = Locate(node);
         int owner = tree.Ancestors(node).FirstOrDefault(n => Kind(n) == "function_declaration", -1);
         if (owner >= 0 && tree[owner].End - tree[owner].Start <= 4096 && rule.Capability is
             ("authentication" or "cookie_configuration" or "database_query" or "html_output" or "outbound_network_request" or "tls_configuration"))
             facts.Add(new("kotlin_callable", "query_structure", Locate(owner), "local_callable_context", []));
-        if (rule.Id == "kotlin-jdbc-prepare-query")
-            AddPreparedUses(node, facts);
+        if (rule.Id == "kotlin-jdbc-prepare-query" && AddPreparedUses(node, facts) is >= 0 and var execution)
+            captures["query_execution"] = Capture(execution);
         string name = Text(Child(owner, "simple_identifier"));
-        var item = new KotlinEvidence(EvidenceId.For(Path, rule.Id, tree[node].Start, tree[node].End), rule.Id, rule.Kind, rule.Capability,
-            pos, name.Length != 0 ? name : null, operands.ToDictionary(o => o.Key, o => Capture(o.Value), StringComparer.Ordinal),
+        var item = new KotlinEvidence(EvidenceId.For(Path, rule.Id, tree[node].Start, tree[node].End), rule.Id, kind, rule.Capability,
+            pos, name.Length != 0 ? name : null, captures,
             rule.Cwe, [.. tags], rule.Confidence, new("ast", engine, rule.Version),
             new(false, Reach(node), new("always"), literals.Count == 0 ? null : literals, facts.Count == 0 ? null : [.. facts]));
         observations.Add((node, rule.Id), new(node, item, operands));

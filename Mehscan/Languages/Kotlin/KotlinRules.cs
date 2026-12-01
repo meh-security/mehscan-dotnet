@@ -160,6 +160,7 @@ internal sealed partial class KotlinDocument
     private bool IsKtorHtml(int type, int depth = 0)
     {
         if (depth >= 8 || type < 0) return false;
+        if (Kind(type) == "value_argument") type = Named(type).LastOrDefault(-1);
         if (Exact(Text(type), "io.ktor.http.ContentType.Text.Html", type)) return true;
         return ReadCall(type) is { Method: "withCharset", Receiver: >= 0 } call &&
             Exact(call.Method, "io.ktor.http.withCharset", type) && IsKtorHtml(call.Receiver, depth + 1);

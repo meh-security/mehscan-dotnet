@@ -17,7 +17,7 @@ The built-in catalog contributes 53 Kotlin rules across nine Kotlin files and tw
 
 [Source analysis](../Mehscan/Languages/Kotlin) · [Focused tests](../tests/Mehscan.Tests/Languages/Kotlin/KotlinScanTests.cs) · [Review dispatch](../Mehscan/Review/Context/LanguageReviewContext.cs) · [Language-port checklist](language-port-checklist.md)
 
-## Linux x64 Release Native AOT comparison
+## Initial Linux x64 Release Native AOT comparison
 
 | Scope | Kotlin files scanned, Rust / .NET | Exact evidence sites | Exact path endpoints and state | Value, Rust / .NET | Comprehensive, Rust / .NET | Value-deferred, Rust / .NET |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -49,8 +49,23 @@ python3 docs/catalog_pilot_checks.py cli "$MERGED_DOTNET_CLI" /tmp/kotlin-aot/me
 
 Use `scan --format matches` for declarative matches and `scan --format json` for emitted evidence. The comparison retains the scans and inventories for both engines, including admission audits and deferred counts. A local `investigate review-bundles` and `investigate review-sweep --bundle` run on the JDBC fixture exercised review delivery. The wire test used a deterministic adapter without a paid provider call.
 
-## Follow-up boundaries
+## Follow-up behavior
 
-- Kotlin flow ends at unknown calls and mutable local assignments. Cross-file helper return summaries, Java heritage, framework injection, persistence across requests and dynamic route registration still require separate analysis.
-- WebClient filters, URI builder and exchange-factory override precedence, effective TLS defaults across calls, and token verification for the exact application operation require more configuration and control tracing. Direct consumer evidence and initial URLs alone do not establish dispatch or final destination.
-- Path parity here covers the pinned release fixtures. The broader reference Kotlin implementation includes separate procedural scope, numeric, network, TLS, JWT and identity passes whose complete behavior is outside the comparisons above.
+| Area | Source facts and boundary |
+| --- | --- |
+| Query operands | Preserve JDBC, persistence, Exposed and extended query composition at the exact AST span. Separate NoSQL selectors and exact prepared-statement execution from query text. Integer-only interpolation records the representation constraint for the exact template. Fixed SQL remains part of the admission audit. |
+| Cross-file returns | Resolve a unique directly called Kotlin helper through its package or an exact import, including aliases. Record its declared return type and forward selected String arguments through immutable locals and bounded return expressions. Cite both call and declaration in the path. Competing declarations, shadowed names, escaped calls and unrecognized bodies leave the path unresolved. |
+| WebClient | Keep unused local publishers as source inventory and returned or escaped publishers as review leads. Cite the observed direct consumer, URI overload, last relevant builder settings and the request passed by a bound filter callback. A unique default-name `@Bean` in a source `@Configuration` can provide factory context for an explicit constructor qualifier. |
+| TLS | Cite the exact default setter argument, the bound consumer's connection construction, and visible instance policy assignments. Distinguish an instance created before the setter, a subsequent instance, and a subsequent explicit `SSLContext.getDefault()` read. Policy branches, concurrent writers and deployed execution remain review questions. |
+| JWT | Connect an exact stable token binding used in both a canonical verification call and decode. Record source order and visible exception handling. Show the algorithm on an owned verifier chain and the last visible expiry-related operation on the signed builder. These observations leave credential acceptance and effective lifetime open for review. |
+| Inventory compatibility | An internal Kotlin analysis revision rebuilds pre-change Kotlin inventories before live review work. The catalog pack, triage contract and model response schema keep their original bytes. |
+
+### Follow-up verification
+
+The same 38 scopes still matched all 460 evidence sites, all 57 path endpoints and states, and all five Petclinic authorization review sites. All 352 Release tests passed. Added tests cover exact cross-file parameter forwarding, integer-only query representations, lazy and consumed WebClient chains, an explicit Spring qualifier, TLS construction order and same-token JWT handling.
+
+The 55 initial capture-map differences fell to two. The JDBC fixed-constant observation keeps its fixed query proof and omits the reference's `dynamic_operand`. The WebClient trailing-lambda observation captures the builder function where the reference captures its unused parameter as a URL.
+
+The fixture Value and Comprehensive totals moved from 211 and 231 to 210 and 230. The single removed review is the demonstrably unused WebClient publisher, which remains visible as resource evidence. The unresolved-query deferral count stayed at 20. The nine WebClient policy reviews still appear in both modes. A review bundle and sweep retained original-request forwarding, replacement-request forwarding and filter clearing. The offline adapter repeated both prompt comparisons and all four provider schema checks. A saved inventory from the initial port asked for a rebuild, and the rebuilt cache carries the new Kotlin analysis revision.
+
+Cross-file propagation is bounded to source-owned declarations with the supported String return shape. General Java ancestry, virtual dispatch, container activation, persistence across requests and dynamic route registration remain outside that path proof. The WebClient and TLS facts describe the shown chains and source order while leaving deployed transport and destination unresolved.

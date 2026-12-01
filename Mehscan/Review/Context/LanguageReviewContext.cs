@@ -41,10 +41,14 @@ internal static partial class ReviewBundles
         {
             bool cut = false;
             foreach (var fact in Objects(anchor["context"]?["operand_facts"]).Where(f =>
-                         V(f, "role") is "kotlin_callable" or "kotlin_prepared_use"))
+                         V(f, "role").StartsWith("kotlin_", StringComparison.Ordinal)))
             {
-                facts.Add(SourceFact(V(fact, "role"), GroupSymbol(anchor), fact["location"]!, Start(fact), End(fact),
-                    V(anchor, "id"), "mehscan bounded Kotlin review context 1", ref cut, margin: 0));
+                string role = V(fact, "role");
+                var rendered = SourceFact(role, GroupSymbol(anchor), fact["location"]!, Start(fact), End(fact),
+                    V(anchor, "id"), "mehscan bounded Kotlin review context 2", ref cut, margin: 0);
+                if (role is not ("kotlin_callable" or "kotlin_prepared_use"))
+                    rendered["excerpt"] = V(fact, "value") + ". " + string.Join(" ", Words(fact, "remaining_checks")) + "\n" + V(rendered, "excerpt");
+                facts.Add(rendered);
             }
             return cut;
         }

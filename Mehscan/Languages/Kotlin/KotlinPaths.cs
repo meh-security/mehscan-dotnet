@@ -6,6 +6,7 @@ internal sealed partial class KotlinDocument
 {
     private const int MaxDepth = 8;
     private ILookup<int, KotlinEvidence>? sources;
+    private sealed record PathOrigin(KotlinEvidence Evidence, PathStep[] Steps);
 
     private List<DirectPath> CollectPaths()
     {
@@ -36,13 +37,15 @@ internal sealed partial class KotlinDocument
                 if (!relation.Inputs.Contains(role)) continue;
                 bool file = sink.Item.RuleId is "kotlin-file-read" or "kotlin-file-write";
                 if (role == "path" && !Is(operand, file ? "java.io.File" : "java.nio.file.Path")) continue;
-                foreach (var origin in Origins(operand, role, 0))
+                foreach (var trace in Origins(operand, role, 0))
                 {
+                    var origin = trace.Evidence;
                     if (!relation.Sources.Contains(origin.Capability) ||
                         !emitted.Add((origin.Id, sink.Item.Id))) continue;
                     paths.Add(new("kotlin-path-" + origin.Id + "-" + sink.Item.Id, origin.Id, sink.Item.Id,
                         sink.Item.Capability, relation.Cwes, "propagated",
                         [new("source", origin.Location, origin.Id, origin.Captures.GetValueOrDefault("parameter")?.Text),
+                         .. trace.Steps,
                          new("sink", sink.Item.Location, sink.Item.Id, Text(operand))],
                         initial ? ["Input reaches the initial request URL; configured client rewrites and final destination remain unresolved."] : null,
                         new("mehscan bounded Kotlin MVC scalar flow 1", MaxDepth)));
@@ -52,17 +55,27 @@ internal sealed partial class KotlinDocument
         return paths;
     }
 
-    private IEnumerable<KotlinEvidence> Origins(int n, string role, int depth)
+    private IEnumerable<PathOrigin> Origins(int n, string role, int depth)
     {
         if (depth >= MaxDepth || !Valid(n)) yield break;
         if (sources != null)
-            foreach (var origin in sources[n]) yield return origin;
+            foreach (var origin in sources[n]) yield return new(origin, []);
         if (Lookup(n) is { Member: false, Mutable: false } binding &&
             Callable(binding.Declaration) == Callable(n) && !Changed(binding, n))
         {
-            if (parameters.TryGetValue(binding.Name, out var param)) yield return param;
+            if (parameters.TryGetValue(binding.Name, out var param)) yield return new(param, []);
             if (binding.Value >= 0)
                 foreach (var origin in Origins(binding.Value, role, depth + 1)) yield return origin;
+            yield break;
+        }
+
+        if (ReadCall(n) is {} call && ResolveFunction(n, call) is { ArgumentSlots: {} slots } function)
+        {
+            foreach (int slot in slots)
+            foreach (var origin in Origins(call.Arguments[slot], role, depth + 1))
+                yield return origin with { Steps = [.. origin.Steps,
+                    new("assignment", Locate(n), null, call.Method),
+                    new("alias", function.Location, null, call.Method)] };
             yield break;
         }
 

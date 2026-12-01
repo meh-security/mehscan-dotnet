@@ -203,3 +203,28 @@ The in-session check used the Linux x64 Native AOT CLI (SHA-256 `640e2f197659d46
 | In-session scheduling | A Value-deferred ID was ineligible during Value. Allocating an eligible review removed it from the unassigned queue and rejected a competing request. Its owner could inspect and admit the result. In a separate one-call allocation test, the first assignment reserved the call and the second was refused before packet preparation. Neither scheduling check required launching a reviewer worker. |
 | Cross-client memory | Two independent client stores and page replicas used a real loopback Turso 0.8.4 server. The second client pulled the first client's retained assessment into a separate checkout of the same commit. It verified the source, admitted its own decision, and published a resolution naming the original decision as parent. Both replicas converged on one settled head, two historical publications and zero unapplied resolutions. Staging a new resolution against the old parent was rejected. |
 | Prompt caching | The static response schema and triage contract matched the pre-pack source byte for byte. The earlier launcher comparison covers the transmitted schema and prompts. The in-session path exposed no provider receipt for cached tokens, so actual cache hits and cost savings remain unmeasured. |
+
+### Merge with the managed PHP and Blade port
+
+Branch integration `eb9c044` merges `main` at `7dd2178` into PR #3. The PHP evidence pass retains its position after Python and before the shared template pass. Its request-to-model-attributes relationship inherits the compact catalog's `bounded_local_value` default. The independent compiler oracle matched the 432 ordered rules, all 52 relationships, and every rendered question. A second build reproduced the 95,505-byte ZIP, SHA-256 `ecfe51676a840f08e36a7520100c065dc5e70246d74cd90fa4ceabb37cd88990`.
+
+The added relationship changes the catalog revision to `77977d1c3a0204ffa9cba02f0f05ae9bf9e9770a998d937265fa0c16773843bb`. Rebuild inventories created before this revision before preparing further work. Earlier frozen reports remain readable. The rebuilt inventory changes the inventory, job and bundle fingerprints. The comparison verifies each request against its own binding and compares all remaining request fields.
+
+```sh
+python3 docs/catalog_pilot_checks.py pack "$MAIN_ROOT" "$PACK"
+python3 docs/catalog_pilot_checks.py explain "$MAIN_ROOT" "$CANDIDATE_CLI"
+python3 docs/catalog_pilot_checks.py cli "$MAIN_CLI" "$CANDIDATE_CLI" --catalog-changed --php
+python3 docs/catalog_adapter_checks.py "$REVIEWER_CHECKOUT" "$MAIN_CLI" "$CANDIDATE_CLI"
+```
+
+All 341 Release solution tests passed. The fixture comparison exercised C#, PHP, role-specific LDAP handling, Value and Comprehensive, and rejection of stale inventories. The static response schema and triage contract matched `main` byte for byte. The offline adapter comparison reproduced the initial and continuation prompts and the transmitted schema.
+
+Paired scans against the `main` Release CLI matched on one and four workers. The same review IDs, deferrals, and request content matched in the merged Release and published Linux x64 Native AOT builds. The published binary SHA-256 was `764dee0e3df261ebfa65ba09a7ff4980a3646e60b0d610f050fcb18964db9519`.
+
+| Pinned source and scope | Evidence / paths | Value reviews / requests | Comprehensive reviews / requests |
+| --- | ---: | ---: | ---: |
+| [BookStack `8291c02`](https://github.com/BookStackApp/BookStack/tree/8291c026b9f8c4c803199d29727aba95623d666c), `app`, `routes`, and `resources/views` | 1,025 / 166 | 109 / 8 | 318 / 21 |
+| [Flask `49943b5`](https://github.com/pallets/flask/tree/49943b5a94413a530761350f04e896f76e8d620e), `src/flask` | 19 / 0 | 5 / 2 | 12 / 3 |
+| [Juice Shop `266448a`](https://github.com/juice-shop/juice-shop/tree/266448aba68cd8ba5915f526a128da4fa7bc3f9f), complete checkout | 896 / 97 | 114 / 23 | 128 / 27 |
+
+The Juice Shop in-session replay opened Comprehensive from a newly built manual Value inventory, revalidated the two saved Sol drafts, and preserved the exact Value parent. The CLI rejected a repeated extension. A retained Comprehensive publication round-tripped through two separate local Turso page replicas. The offline launcher comparison matched the transmitted schema across both builds and both turns for the Release and Native AOT comparisons.

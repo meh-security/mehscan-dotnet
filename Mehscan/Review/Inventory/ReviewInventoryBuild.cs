@@ -64,9 +64,11 @@ internal static partial class ReviewBundles
         var byId = observations.ToDictionary(e => Str(e["id"])!);
         var groups = observations.Where(e => Str(e["kind"]) != "secret").ToLookup(e => (EvidencePath(e), GroupSymbol(e)));
         var candidates = Objects(ScanCandidates.Build(scan)["candidates"]).ToArray();
+        var kotlin = ReviewKotlinProject(files.Values, material);
         if (job != null)
         {
             job.Files = files;
+            job.Kotlin = kotlin;
             foreach (var file in Objects(scan["coverage"]?["files"]))
                 if (Str(file["path"]) is {} path && (VueSfc.Supports(path) || EjsScripts.Supports(path)) && Str(file["language"]) is {} language)
                     job.EmbeddedLanguages[path] = language;
@@ -200,7 +202,7 @@ internal static partial class ReviewBundles
             }
         }
 
-        var (markers, accounting) = MutationPage(files.Values, scan, markerPage, material);
+        var (markers, accounting) = MutationPage(files.Values, scan, markerPage, material, kotlin);
         if (job != null)
         {
             foreach (var marker in markers) job.Evidence.TryAdd(Str(marker["id"])!, marker);

@@ -4,6 +4,7 @@ internal sealed partial class KotlinDocument
 {
     private const string FilesystemRead = "kotlin-filesystem-read";
     private const string FilesystemWrite = "kotlin-filesystem-write";
+    private const string StandardOpenOption = "java.nio.file.StandardOpenOption.";
     private static readonly RuleDefinition ReadOpen = FilesystemOpen(FilesystemRead, "filesystem_read", "read");
     private static readonly RuleDefinition WriteOpen = FilesystemOpen(FilesystemWrite, "filesystem_write", "write");
     private static readonly RuleDefinition UnresolvedOpen = FilesystemOpen(FilesystemRead, "filesystem_read", "unresolved");
@@ -23,6 +24,11 @@ internal sealed partial class KotlinDocument
     private void CollectFilesystemOpen(int node)
     {
         int callee = Named(node).FirstOrDefault(-1);
+        if (Kind(callee) == "navigation_expression" && Member(callee) is "open" or "newByteChannel")
+        {
+            CollectChannelOpen(node, callee);
+            return;
+        }
         if (Kind(callee) != "simple_identifier" &&
             !(Kind(callee) == "navigation_expression" && FileConstructor(Member(callee)))) return;
         string name = Text(callee);
@@ -43,9 +49,37 @@ internal sealed partial class KotlinDocument
             "RandomAccessFile" when arity == 2 => RandomAccessOpen(call.Arguments[1], operands),
             _ => null
         };
-        if (rule == null) return;
+        if (rule != null) EmitFilesystemOpen(node, rule, operands, operands.ContainsKey("mode") ? [operands["mode"]] : []);
+    }
+
+    private void CollectChannelOpen(int node, int callee)
+    {
+        string owner = Member(callee) == "open" ? "java.nio.channels.FileChannel" : "java.nio.file.Files";
+        if (!Static(Receiver(callee), owner, node) || !Valid(node) || TrailingLambda(node) >= 0 ||
+            ReadCall(node) is not { NamedArguments: false, Arguments.Length: > 0 } call) return;
+        int[] options = call.Arguments[1..];
+        string[] names = options.Select(ChannelOption).ToArray();
+        var rule = names.Any(string.IsNullOrEmpty) ? UnresolvedOpen :
+            names.Any(name => name is "WRITE" or "APPEND" or "DELETE_ON_CLOSE") ? WriteOpen : ReadOpen;
+        var operands = new Dictionary<string, int> { ["path"] = call.Arguments[0] };
+        if (options.Length > 0) operands["mode"] = options[0];
+        for (int i = 1; i < Math.Min(options.Length, 8); i++)
+            operands["open_option_" + (i + 1)] = options[i];
+        EmitFilesystemOpen(node, rule, operands, options);
+    }
+
+    private string ChannelOption(int node)
+    {
+        string observed = Text(node);
+        string option = Short(imports.GetValueOrDefault(observed) ?? observed);
+        return option is ("READ" or "WRITE" or "APPEND" or "CREATE" or "CREATE_NEW" or "TRUNCATE_EXISTING" or
+            "DELETE_ON_CLOSE" or "SPARSE" or "SYNC" or "DSYNC") && Exact(observed, StandardOpenOption + option, node) ? option : "";
+    }
+
+    private void EmitFilesystemOpen(int node, RuleDefinition rule, Dictionary<string, int> operands, int[] options)
+    {
         string access = rule == ReadOpen ? "read" : rule == WriteOpen ? "write" : "unresolved";
-        string value = operands.TryGetValue("mode", out int mode) ? access + ":" + Text(mode) : "default:" + access;
+        string value = options.Length == 0 ? "default:" + access : access + ":" + string.Join(", ", options.Take(8).Select(Text));
         Add(node, rule, operands, "mehscan filesystem-api-modes 1",
             new("filesystem_mode", "local_operand_origin", Locate(node), value,
                 rule == UnresolvedOpen ? ["effective_mode_and_successful_open"] : []));

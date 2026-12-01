@@ -13,6 +13,7 @@ internal static partial class ReviewBundles
         internal required string Root;
         internal Dictionary<string, string> EmbeddedLanguages { get; } = [];
         internal Dictionary<string, SourceFile> Files = [];
+        internal Lazy<KotlinDocument.ReviewProject> Kotlin = null!;
         internal Dictionary<string, JsonObject> Evidence = [];
         internal readonly Dictionary<string, JsonObject> Paths = [];
         internal int Recognized, Excluded;

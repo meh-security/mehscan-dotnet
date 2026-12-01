@@ -155,3 +155,11 @@ python3 docs/kotlin_port_checks.py "$RUST_CLI" "$DOTNET_CLI" \
 - A configured public Ktor module can now mount an extension through a file-private helper in the same file. KotlinConf's two conference-route sources cite the YAML module and both registration calls. A private helper in another file cannot satisfy the call.
 
 The new .NET Value and Comprehensive queues contain 108 and 113 Kotlin entries across the seven projects. The 38 pinned scopes retained 460 exact evidence sites, 57 exact paths and all five Petclinic authorization sites. The Kotlin analysis revision requests a rebuild of earlier Kotlin inventories.
+
+## Caller context, Spring writes and NIO channels
+
+- Saved Kotlin reviews carry the exact typed caller, explicit member declaration, model and direct base declarations, and same-controller Spring binder. A single visible direct implementation can supply context for a call through an interface. Competing implementations leave that relationship unresolved. These source facts use the existing review schema and support assessment of deployed dispatch and actual model binding.
+- Spring mutation review cites direct assignments to an injected receiver and follows a uniquely resolved member to a visible write one call away. Komga now covers `updateServerSettings`, `updateLibraryByIdDeprecated`, and `updateBookProgression`. Its marker count increased from 42 to 51. The first page admitted 48 and the continuation admitted the remaining three.
+- `FileChannel.open` and `Files.newByteChannel` capture the path and visible open options. Known read and write modes emit the corresponding filesystem evidence. Unresolved options retain the open observation and leave the direction unresolved.
+
+Against Rust v0.20.0, the 45 existing scopes still match all 819 Kotlin evidence sites and 57 exact paths. Two added NIO probes match the reference rule and span. Saved Value and Comprehensive bundles include the caller, binding policy, and model facts. The seven projects contain 114 Kotlin Value entries and 119 Comprehensive entries on the first marker page. Rebuild earlier Kotlin inventories to use the new analysis. [Rust release](https://github.com/meh-security/mehscan/releases/tag/v0.20.0)

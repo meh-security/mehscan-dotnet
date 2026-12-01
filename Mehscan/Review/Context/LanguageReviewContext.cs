@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Mehscan;
@@ -56,6 +57,11 @@ internal static partial class ReviewBundles
                     rendered["excerpt"] = V(fact, "value") + ". " + string.Join(" ", Words(fact, "remaining_checks")) + "\n" + V(rendered, "excerpt");
                 facts.Add(rendered);
             }
+            if (!ktorOnly && anchor["location"]?.Deserialize(OutputContext.Default.Location) is {} location)
+                foreach (var fact in input.Kotlin.Value.Facts(location).Distinct())
+                    facts.Add(SourceFact(fact.Role, fact.Symbol, JsonSerializer.SerializeToNode(fact.Location, OutputContext.Default.Location)!,
+                        fact.Location.Start.Line, fact.Location.End.Line, V(anchor, "id"), "mehscan Kotlin source declaration context 1",
+                        ref cut, exact: true, note: fact.Note));
             return cut;
         }
 

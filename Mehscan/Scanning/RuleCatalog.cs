@@ -62,7 +62,7 @@ internal static class RuleCatalog
                 if (!relation.TryGetProperty(role, out var spec)) continue;
                 if ((spec.TryGetProperty("capability", out var one) && one.GetString() == capability) ||
                     Values(spec, "capabilities").Contains(capability, StringComparer.Ordinal))
-                    links.Add(new JsonObject { ["id"] = Text(relation, "id"), ["role"] = role });
+                    links.Add((JsonNode)new JsonObject { ["id"] = Text(relation, "id"), ["role"] = role });
             }
             return new JsonObject
             {

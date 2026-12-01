@@ -122,6 +122,60 @@ public sealed class ManagedSyntaxTests
     }
 
     [Fact]
+    public void KotlinPatternsKeepMultiDollarStringsAndSkipNestedComments()
+    {
+        const string source = """"
+            fun greet(name: String) {
+                /* outer /* println("ignored") */ done */
+                println($$"""café $$name $${name.uppercase()} 🌱""")
+                println("done")
+            }
+            """";
+        var tree = new SyntaxTree(Language.Kotlin, Encoding.UTF8.GetBytes(source));
+        Assert.False(tree[0].HasError);
+
+        Assert.Equal(["$$\"\"\"café $$name $${name.uppercase()} 🌱\"\"\"", "\"done\""],
+            CaptureValues(tree, "println($VALUE)"));
+        var interpolations = Enumerable.Range(0, tree.Count)
+            .Where(index => tree.KindName(index) is "interpolation_identifier_start" or "interpolation_expression_start")
+            .Select(index => Encoding.UTF8.GetString(tree.Text(index)));
+        Assert.Equal(["$$", "$${"], interpolations);
+    }
+
+    [Fact]
+    public void RubyPatternsKeepHeredocBoundariesAndResumeAfterInterpolation()
+    {
+        const string source = """
+            greet(<<~TEXT)
+              café #{name} #@name #$0
+              TEXT
+            greet(%Q{résumé #{name}})
+            """;
+        var tree = new SyntaxTree(Language.Ruby, Encoding.UTF8.GetBytes(source));
+        Assert.False(tree[0].HasError);
+
+        Assert.Equal(["<<~TEXT", "%Q{résumé #{name}}"], CaptureValues(tree, "greet($VALUE)"));
+        int heredoc = Assert.Single(tree.Children(0), index => tree.KindName(index) == "heredoc_body");
+        Assert.True(tree[heredoc].Extra);
+        var interpolations = tree.Children(heredoc)
+            .Where(index => tree.KindName(index) == "interpolation")
+            .Select(index => Encoding.UTF8.GetString(tree.Text(index)));
+        Assert.Equal(["#{name}", "#@name", "#$0"], interpolations);
+    }
+
+    private static List<string> CaptureValues(SyntaxTree tree, string pattern)
+    {
+        var matcher = new Pattern(tree.Language, pattern).ForTree(tree);
+        var captures = new List<string>();
+        foreach (int _ in matcher.FindAll())
+        {
+            var range = Assert.IsType<CaptureRange>(matcher.Capture("VALUE"));
+            captures.Add(Encoding.UTF8.GetString(tree.Source[range.Start..range.End]));
+        }
+        return captures;
+    }
+
+    [Fact]
     public void FunctionFieldsAndAncestorsUseTheSameIndex()
     {
         var tree = new SyntaxTree(Language.Typescript, "function caption(name: string) { return name; }"u8.ToArray());

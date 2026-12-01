@@ -164,3 +164,24 @@ The Release and Linux x64 Native AOT inspection commands reproduced all 432 rule
 The final Linux x64 AOT executable is 25,930,864 bytes (SHA-256 `a59f81437ca47c74a6130fe85387aede7ad165b81ce80fff38df15a96971dc89`). This is 217,776 bytes smaller than the pre-pack reference and 8,224 bytes larger than the single-family pilot.
 
 On the pilot Java and mixed Java/C#/TypeScript fixtures, fresh-process AOT evidence scans with two workers produced identical output bytes in every pair. After one warm-up pair, seven alternating pairs had baseline/rollout medians of 64.1/25.1 ms for Java and 77.1/41.0 ms for mixed. The earlier in-process measurements above describe the pilot build.
+
+### Juice Shop Value → Comprehensive with Sol medium
+
+Compared the PR #3 Linux x64 binary to the pre-pack reference on [Juice Shop `266448a`](https://github.com/juice-shop/juice-shop/tree/266448aba68cd8ba5915f526a128da4fa7bc3f9f). Both scanners used the same checkout, project key and stream in separate state directories. The full native inventory and overview were byte-identical. Inventory SHA-256 was `d7461282b7dfd9ab9b560cc9fd0b2dd7507ff2754c6f482287af1e4ccff162b2`.
+
+| Regression check | Value | Comprehensive follow-up |
+| --- | ---: | ---: |
+| Native reviews selected on each build | 114 | 128 |
+| Native reviews deferred | 14 | 0 |
+| Default request files matched byte for byte | 23 | 27 |
+| Sol assessments in the closed smoke-test report | 1 | 2 (1 carried, 1 new) |
+
+The 14 additions were exactly the IDs deferred by Value. Both builds matched selected order, deferral reasons, every request and each mode's input binding. Native discovery recorded 1,489 files, including 371 scanned, 1,062 ignored, 17 unsupported and 39 parse failures.
+
+For the model smoke test, the in-session reviewer used GPT-6.1 Sol with medium reasoning and inspected two bounded operations. Value recorded a missing explicit SameSite option on a session cookie, with severity unknown. Comprehensive retained that assessment and dismissed the newly admitted profile redirect under its operator-controlled configuration assumption. The scanner checked citations, froze generation 1, and opened generation 2 from its close receipt. Only the job and bundle fingerprints changed on the carried question. The scanner re-finalized the saved assessment, linked the new decision to the exact Value parent and retained both decisions. The other 126 native IDs received no model disposition in this smoke test.
+
+Replaying the same Sol drafts and journals through the reference binary reproduced both complete JSON reports, decision IDs and the supersession link. In the saved two-space JSON serialization, the Value report SHA-256 was `c1a18799e521a7cf9b598358b959c7fe9b0fe9f6d62ab3d5c1767c6e97b41d42` and Comprehensive was `679e264e619a28bdb7aa37f6433d92bbe959a9c5bf0219ce2b1fc7e81152fad1`. This compares native handling of fixed model answers. Separate live assessments can vary.
+
+Two host compatibility details affect reproduction. Bind the skill runtime when creating the Value plan to extend a closed receipt. Both port revisions require that binding, including for in-session reviewers. The pinned worker's exhausted-allowance fixture passed on both binaries. Its completed-continuation fixture reached retention of four decisions on both, then failed a negative assertion because the .NET error for a second extension omits the word `closed`. A diagnostic run accepting that exact .NET message passed the remaining carry-forward, budget and immutability assertions.
+
+A separate unattended run used the pinned reviewer adapter and signed-in Codex CLI 0.172.0-alpha.2 with GPT-6.1 Sol medium. Its first Value request timed out at the 900-second deadline. The worker exited incomplete, recorded one dispatch with unknown usage and fenced its shared allowance. That attempt produced no validated answer, provider usage receipt or Comprehensive handoff. The successful in-session run above used a separate state stream and different source operation. Provider cache hits and billed usage were unverified in this test.

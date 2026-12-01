@@ -62,6 +62,9 @@ internal sealed class PythonProject
     internal (PythonDocument Document, int Class)? ExportedClass(PythonDocument importer, string name, int depth) =>
         depth > 0 && Export(importer, name) is {} target ? target.Document.ClassExport(target.Member, this, depth - 1) : null;
 
+    internal (PythonDocument Document, int Class)? ExportedInstance(PythonDocument importer, string name, int depth) =>
+        depth > 0 && Export(importer, name) is {} target ? target.Document.InstanceExport(target.Member, this, depth - 1) : null;
+
     internal bool WildcardClass(PythonDocument importer, string module, string name, int depth,
         out (PythonDocument Document, int Class)? definition)
     {

@@ -174,6 +174,10 @@ internal sealed partial class PythonDocument
             if (value >= 0 && Kind(target) == "identifier")
             {
                 contextBlocks[node] = body;
+                int context = value;
+                while (Kind(context) == "parenthesized_expression") context = Children(context).FirstOrDefault(-1);
+                if (Kind(context) == "call")
+                    enteredContexts[context] = tree.Children(statement).Any(child => Kind(child) == "async");
                 Declare(scope, target, node, value);
                 return;
             }

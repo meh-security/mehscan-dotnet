@@ -21,7 +21,7 @@ internal sealed partial class PythonDocument
     private void AddForwardedSink(int call, PythonEvidence evidence, Dictionary<string, int> operands, bool followComposition)
     {
         int scope = scopes[call];
-        if (Kind(scope) != "function_definition" || !ModuleFunction(scope) || Kind(tree[scope].Parent) == "decorated_definition") return;
+        if (Kind(scope) != "function_definition" || !(ModuleFunction(scope) || OwnedMethod(scope)) || HasDecorator(scope)) return;
         foreach (var relation in RuleCatalog.Relations.Value[evidence.Capability])
         foreach (string role in relation.Inputs)
             if (operands.TryGetValue(role, out int operand))
@@ -46,7 +46,7 @@ internal sealed partial class PythonDocument
         var importNames = names.Where(row => row.Value is {} binding && (binding.Canonical.StartsWith('.') ||
             Head(binding.Canonical) == "asyncio" || project.HasModuleRoot(Head(binding.Canonical))))
             .Select(row => row.Key.Name).ToHashSet(StringComparer.Ordinal);
-        if (importNames.Count == 0 && moduleFunctions.Count == 0) return;
+        if (importNames.Count == 0 && moduleFunctions.Count == 0 && classMethods.Count == 0 && moduleClasses.Count == 0) return;
         foreach (int call in calls)
         {
             if (!MightForward(Field(call, "function"), importNames) ||
@@ -68,12 +68,17 @@ internal sealed partial class PythonDocument
         PythonArguments? args = thread ? new(this, Field(call, "arguments")) : null;
         int reference = thread ? args!.Operand(0, null) : function;
         var targetSymbol = thread ? Resolve(reference, project.LocalModules, allowProject: true) : symbol;
-        if (CallableTarget(reference, project, targetSymbol) is not {} target || !Valid(call) ||
+        if ((CallableTarget(reference, project, targetSymbol) ?? MemberCallable(reference, project)) is not {} target || !Valid(call) ||
             !target.Document.PlainForwarder(target.Node)) return null;
         bool synchronous = target.Document.SynchronousFunction(target.Node);
         if ((thread || !synchronous) && !Awaited(call) || thread && !synchronous) return null;
         if (!signatures.TryGetValue(target, out var signature))
-            signature = signatures[target] = target.Document.Signature(target.Node);
+        {
+            signature = target.Document.Signature(target.Node);
+            if (target.Document.OwnedMethod(target.Node))
+                signature = signature is { Length: > 0 } ? signature[1..] : null;
+            signatures[target] = signature;
+        }
         args ??= new(this, Field(call, "arguments"));
         return signature != null && BindOperands(args, signature, thread ? 1 : 0) is {} operands
             ? (target, operands, thread) : null;
@@ -89,7 +94,10 @@ internal sealed partial class PythonDocument
         int receiver = function;
         for (int depth = 0; depth < 12 && Kind(receiver) == "attribute"; depth++)
             receiver = Field(receiver, "object");
-        return Kind(receiver) == "identifier" && importNames.Contains(Text(receiver));
+        if (Kind(receiver) != "identifier") return false;
+        string owner = Text(receiver);
+        return importNames.Contains(owner) || instanceParameters.GetValueOrDefault(scopes[function]) == owner ||
+            initializers.TryGetValue((0, owner), out var declaration) && Kind(declaration.Value) == "call";
     }
 
     private Callable? CallableTarget(int reference, PythonProject project, ResolvedSymbol? known)
@@ -99,9 +107,12 @@ internal sealed partial class PythonDocument
             string name = Text(reference);
             foreach (int scope in LookupScopes(reference))
             {
-                if (wildcardImports.Contains(scope)) return null;
-                if (!names.ContainsKey((scope, name))) continue;
-                if (scope == 0 && moduleFunctions.TryGetValue(name, out int function) && function < reference)
+                if (!names.ContainsKey((scope, name)))
+                {
+                    if (!WildcardsLeave(scope, name, -1)) return null;
+                    continue;
+                }
+                if (scope == 0 && moduleFunctions.TryGetValue(name, out int function) && function < reference && WildcardsLeave(scope, name, function))
                     return new(this, function);
                 break;
             }

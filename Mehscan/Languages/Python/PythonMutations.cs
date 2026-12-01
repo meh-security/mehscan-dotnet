@@ -13,6 +13,7 @@ internal sealed partial class PythonDocument
     {
         internal readonly List<MutationRegistration> Registrations = [];
         internal readonly Dictionary<int, string> Effects = [];
+        internal readonly Dictionary<int, Location> WriteCommits = [];
         internal readonly Dictionary<int, (Callable Target, bool Thread)?> Targets = [];
         internal ILookup<int, int>? Calls;
     }
@@ -129,6 +130,7 @@ internal sealed partial class PythonDocument
             return AsyncDatabaseOrigin(Initializer(node), localModules, depth - 1);
         }
         if (Kind(node) != "call") return false;
+        if (SessionProvider(node) is { Async: true }) return true;
         int function = Field(node, "function");
         if (IsAsyncDatabase(Resolve(function, localModules)?.Canonical)) return true;
         return Kind(function) == "identifier" ? AsyncDatabaseOrigin(Initializer(function), localModules, depth - 1) :
@@ -193,6 +195,8 @@ internal sealed partial class PythonDocument
                 {
                     facts.AddRange(current.Handoffs);
                     facts.Add(new("mutation_effect", "semantic_definition", document.Locate(call), effect, ["resource_scope", "authorization_policy"]));
+                    if (index.WriteCommits.TryGetValue(call, out var commit))
+                        facts.Add(new("mutation_effect", "semantic_definition", commit, "commit on the same SQLAlchemy session", ["runtime_transaction"]));
                     if (++effects == 6) break;
                 }
                 else if (current.Depth < 4 && document.MutationTarget(call, project, signatures) is {} bound && visited.Add(bound.Target))

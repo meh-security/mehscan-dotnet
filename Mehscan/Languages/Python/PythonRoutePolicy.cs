@@ -10,9 +10,9 @@ internal sealed partial class PythonDocument
 
     internal (PythonDocument Document, int Function)? FunctionExport(string name, PythonProject project, int depth)
     {
-        if (wildcardImports.Contains(0)) return null;
-        if (moduleFunctions.TryGetValue(name, out int function)) return (this, function);
-        return names.GetValueOrDefault((0, name)) is {} imported ? project.ExportedFunction(this, imported.Canonical, depth) : null;
+        if (moduleFunctions.TryGetValue(name, out int function) && WildcardsLeave(0, name, function)) return (this, function);
+        return names.GetValueOrDefault((0, name)) is {} imported && WildcardsLeave(0, name, imported.Location)
+            ? project.ExportedFunction(this, imported.Canonical, depth) : null;
     }
 
     private sealed record DjangoCallback(Callable Target, string Framework, string[] Methods, string Access, string[] Guards, OperandFact[] Facts);

@@ -143,3 +143,11 @@ Django and Flask rendering can bind named context values to a unique repository 
 The upload pass distinguishes a bound multipart filename from byte content and a server-generated temporary path. Source-file writes use the bound handle, write mode and destination suffix, and preserve content exposure independently of path selection. Credential logging requires an exact logger and a request-backed credential field. Bounded prefix output, length-only logging and unrelated receivers remain outside that finding.
 
 All 298 Release tests passed. Native AOT kept the three pinned apps at their previous Value and Comprehensive review counts. Open WebUI gained 12 upload observations. Median scan times were 97.6 ms for Flask, 947.9 ms for Open WebUI and 1,934.3 ms for NetBox over seven alternating fresh-process pairs after warm-up. One-worker and four-worker reports matched.
+
+## SQLAlchemy session providers and owned methods
+
+Bound source context managers can supply a SQLAlchemy session across files. The scanner checks the manager decorator, the entered context, and each reachable yield, including a session value narrowed by an exact `isinstance` branch. Query review retains provider source excerpts. An unentered manager remains an unresolved consumer.
+
+Stable source-owned class instances can supply methods across module aliases and re-exports. Argument flow accounts for the implicit receiver and requires the actual async handoff. Mutation review follows those calls to bound DML or staged SQLAlchemy writes with a commit on the same session and branch. The standard mutation budget retains one review per handler.
+
+On Open WebUI, Native AOT recognized 76 mutation handlers across two pages of 48 and 28. Comprehensive grew from 164 reviews in 144 groups to 234 in 214 groups, with Value staying at 65 in 61 groups. Scan evidence was identical on all three pinned apps. The median scan was 99.6 ms for Flask, 934.4 ms for Open WebUI and 2,041.9 ms for NetBox. All 299 Release tests passed.

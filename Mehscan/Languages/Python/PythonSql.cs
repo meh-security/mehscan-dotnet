@@ -28,6 +28,7 @@ internal sealed partial class PythonDocument
         BindMethodCalls();
         Dictionary<int, SqlCall> expressions = [];
         Dictionary<int, SqlCall> consumers = [];
+        Dictionary<int, Location[]>? expressionReceivers = null;
         foreach (int call in calls)
         {
             int function = Field(call, "function");
@@ -67,6 +68,9 @@ internal sealed partial class PythonDocument
             if (expressions.TryGetValue(root, out var expression))
             {
                 expressions[root] = expression with { Consumer = true };
+                int receiver = Field(Field(consumer.Call, "function"), "object");
+                if (SessionProvider(receiver) is {} session)
+                    (expressionReceivers ??= [])[expression.Call] = session.Sites;
                 if (mutations != null && IsAlchemyText(Resolve(Field(expression.Call, "function"), localModules)?.Canonical))
                     AddSqlMutation(consumer.Call, expression.Query, localModules, boundText: true);
                 AddParameterEvidence(consumer, expression.Query);
@@ -100,6 +104,11 @@ internal sealed partial class PythonDocument
             bool fixedText = FixedSqlText(sql.Query, ref budget);
             var match = Capture(sql.Query);
             OperandFact[]? facts = fixedText ? [new("query", "query_structure", match.Location, match.Text, [FixedSqlProof])] : null;
+            var provider = sql.Rule == SqlExpression ? expressionReceivers?.GetValueOrDefault(sql.Call) :
+                SessionProvider(Field(Field(sql.Call, "function"), "object"))?.Sites;
+            if (provider != null)
+                facts = [.. facts ?? [], .. provider.Select(site => new OperandFact("database_receiver", "semantic_definition",
+                    site, "bound SQLAlchemy session provider", ["runtime_driver"]))];
             if (sql.Rule != SqlExpression && (callbackOrigins.Count != 0 || methodInputs.Count != 0))
             {
                 int receiver = ReceiverOrigin(Field(Field(sql.Call, "function"), "object"), 6);
@@ -192,6 +201,7 @@ internal sealed partial class PythonDocument
             _ => TypedDatabase(canonical)
         };
         if (constructor != DatabaseType.None) return constructor;
+        if (SessionProvider(node) != null) return DatabaseType.AlchemySession;
         if (Kind(function) == "identifier" && DatabaseReceiver(Initializer(function), localModules, depth - 1) == DatabaseType.AlchemyFactory)
             return DatabaseType.AlchemySession;
         if (Kind(function) != "attribute") return DatabaseType.None;
@@ -224,7 +234,8 @@ internal sealed partial class PythonDocument
         "psycopg.Connection" or "psycopg.AsyncConnection" or "oracledb.Connection" => DatabaseType.DbConnection,
         "psycopg.Cursor" or "psycopg.AsyncCursor" or "oracledb.Cursor" => DatabaseType.DbCursor,
         "asyncpg.Connection" or "asyncpg.connection.Connection" => DatabaseType.AsyncPg,
-        "sqlalchemy.orm.Session" or "sqlalchemy.orm.session.Session" or "sqlalchemy.ext.asyncio.AsyncSession" => DatabaseType.AlchemySession,
+        "sqlalchemy.orm.Session" or "sqlalchemy.orm.session.Session" or "sqlalchemy.ext.asyncio.AsyncSession" or
+            "sqlalchemy.ext.asyncio.session.AsyncSession" => DatabaseType.AlchemySession,
         "sqlalchemy.Connection" or "sqlalchemy.engine.Connection" or "sqlalchemy.ext.asyncio.AsyncConnection" => DatabaseType.AlchemyConnection,
         "sqlalchemy.Engine" or "sqlalchemy.engine.Engine" or "sqlalchemy.ext.asyncio.AsyncEngine" => DatabaseType.AlchemyEngine,
         _ => DatabaseType.None

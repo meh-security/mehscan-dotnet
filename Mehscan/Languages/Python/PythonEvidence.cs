@@ -59,6 +59,7 @@ internal sealed partial class PythonDocument(SourceText source, SyntaxTree tree)
         AddSourceContentWrites(evidence, ingress, paths);
         AddCredentialLogging(ingress, evidence);
         AddSql(definitions, project, evidence, ingress, paths);
+        AddSessionWrites(localModules);
         AddDjangoQueries(project, definitions, evidence, ingress, paths);
         AddNoSql(project, definitions, evidence, ingress, paths);
         linkedPaths = paths;

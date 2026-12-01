@@ -138,6 +138,7 @@ internal static class PythonScanner
         source.IndexOf("register_blueprint"u8) >= 0 || source.IndexOf("urlpatterns"u8) >= 0 || source.IndexOf("django.contrib.auth"u8) >= 0 ||
         source.IndexOf("rest_framework"u8) >= 0 || source.IndexOf("django.views"u8) >= 0 || source.IndexOf("connexion"u8) >= 0 ||
         source.IndexOf("django.db"u8) >= 0 || source.IndexOf("class "u8) >= 0 && source.IndexOf("Model"u8) >= 0 ||
+        source.IndexOf("contextmanager"u8) >= 0 ||
         source.IndexOf("APIRouter"u8) >= 0 || source.IndexOf("FastAPI"u8) >= 0 || source.IndexOf("Blueprint"u8) >= 0 || source.IndexOf("Flask"u8) >= 0 ||
         source.IndexOf("getenv"u8) >= 0 || source.IndexOf("environ"u8) >= 0;
 }

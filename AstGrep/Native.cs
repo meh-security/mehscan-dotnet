@@ -19,6 +19,5 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial nint ts_language_symbol_name(nint language, ushort symbol);
     [LibraryImport(Library)] internal static partial nint tree_sitter_kotlin();
     [LibraryImport(Library)] internal static partial nint tree_sitter_python();
-    [LibraryImport(Library)] internal static partial nint tree_sitter_php();
     [LibraryImport(Library)] internal static partial nint tree_sitter_ruby();
 }

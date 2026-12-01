@@ -1,39 +1,45 @@
 # PHP port audit
 
-The rebuild starts from .NET commit `a94a62b`. The reference is Rust v0.19.0 at `29e75b008a1084e4cac5a5e12efe5e1cb9981614`. Its Linux executable has SHA-256 `3a59ec4b15851f85c736457634cb38eec25f75c8bf1260118d24537277bafbdc`. The three catalogs containing 35 PHP rule IDs and the shared path relation file have matching Git blob IDs. The Laravel middleware and mount pass incorporates the surviving recovery excerpts. [Reference](https://github.com/meh-security/mehscan/tree/29e75b008a1084e4cac5a5e12efe5e1cb9981614) · [Recovery record](https://github.com/meh-security/mehscan-dotnet/tree/recovery/2026-11-30/docs/recovery/2026-11-30)
+The rebuild starts from .NET commit `a94a62b`. The reference is Rust v0.19.0 at `29e75b008a1084e4cac5a5e12efe5e1cb9981614`. Its Linux executable has SHA-256 `3a59ec4b15851f85c736457634cb38eec25f75c8bf1260118d24537277bafbdc`. The three catalogs containing 35 PHP rule IDs retain their reference Git blob IDs. The port adds an Eloquent attribute relation to the shared relation catalog. The Laravel middleware and mount pass incorporates the surviving recovery excerpts. [Reference](https://github.com/meh-security/mehscan/tree/29e75b008a1084e4cac5a5e12efe5e1cb9981614) · [Recovery record](https://github.com/meh-security/mehscan-dotnet/tree/recovery/2026-11-30/docs/recovery/2026-11-30)
 
 ## Rebuilt behavior
 
 | Area | Supported behavior |
 | --- | --- |
-| Syntax and scope | The scanner walks the existing mixed PHP Tree-sitter grammar. The evidence pass binds imports, aliases, namespaces, native APIs and selected typed receivers in C#. It tracks ordered local assignments and rejects competing declarations. |
+| Syntax and scope | The scanner and ast-grep use the managed mixed PHP Tree-sitter grammar and external scanner. The evidence pass binds imports, aliases, namespaces, native APIs and selected typed receivers in C#. It tracks ordered local assignments and rejects competing declarations. |
 | Request data | Superglobal fields, native associative and object JSON bodies, bound Laravel request methods, and named route parameters can reach supported operands. Unknown calls that can replace a tracked variable interrupt the corresponding proof. |
 | Query text | PDO, mysqli, PostgreSQL and selected Laravel, Doctrine and MongoDB APIs retain their distinct query operands. A unique fixed code-relative include can supply a connection in the calling scope. Preparing fixed SQL and binding request values stay separate from executable text. Ordinary Laravel `where()` uses a structured predicate and does not establish a raw SQL sink. |
 | Files, process and network | Read and write operands, copy sources and destinations, uploads, file inclusion, commands, cURL handles, stream URLs and certificate verification have separate evidence. Direct process vectors retain the executable separately from arguments. A fixed URL authority stays closed when only its query values vary. Path canonicalization and shell quoting preserve origins for review. |
-| Routes and middleware | The project index composes literal Laravel routes, provider mounts, closure groups, fixed files and file arrays passed to `group()` and `withRouting()`, plus middleware exclusions. Controller-only scans can still use supporting registration and middleware files. Custom aliases retain their source declaration for review. |
-| Review admission | Fixed SQL and code-relative includes stay in inventory. A bound encoder preserves the source-to-output path with its context unresolved. The output encoding, unresolved inclusion, stream or TLS questions can enter Comprehensive. |
+| Framework data flow | Eloquent model selectors and attribute writes keep distinct operands. Typed repository calls can forward route inputs across files. A model attribute write can retain a subsequent save on the same receiver or a save in a directly supplied transaction closure. |
+| Routes and middleware | The project index composes literal Laravel routes, provider mounts, closure groups, fixed files and file arrays passed to `group()` and `withRouting()`, plus middleware exclusions. Controller-only scans can still use supporting registration and middleware files. Custom aliases retain their source declaration for review. Literal Symfony route attributes contribute class prefixes, verbs and local `IsGranted` attributes. |
+| Templates and configuration | PHP short echoes and raw Blade echoes retain original byte spans, local markup context, and explicit Blade caller data arrays where they can be resolved. Matching `php.ini` directives appear as checkout configuration facts. |
+| Review admission | Fixed SQL and existing code-relative source includes stay in inventory. Numeric output closes its exact CWE-79 review. A bound encoder retains its source path with the rendering contract open. Structured selectors, validated attribute writes, unresolved inclusion, stream and TLS questions can enter Comprehensive. |
 
 [PHP scanner](../Mehscan/Languages/Php/PhpScanner.cs) · [Evidence and paths](../Mehscan/Languages/Php/PhpEvidence.cs) · [Regression tests](../tests/Mehscan.Tests/Languages/Php/PhpScanTests.cs)
 
 ## Reference fixture checks
 
-The Release Native AOT build emitted all 35 PHP rule IDs across eight reference fixture groups and focused local probes. Included database, cURL and output handoff fixtures delivered the same number of paths as the reference. The native fixture emitted 166 observations and 47 paths compared with 164 and 50 in Rust. The JSON-body fixture treats `php://input` as a request-body reader and skips filesystem and network review for that literal. A PDO execute call with fixed query text retains its parameterization evidence. Its request-backed values stay out of the query-text path queue.
+The Release Native AOT build emitted all 35 PHP rule IDs across eight reference fixture groups and focused local probes. Included database, cURL and JSON body fixtures delivered the same number of paths as the reference. The mixed output handoff fixture emitted four paths compared with two in Rust. The native fixture emitted 166 observations and 47 paths compared with 164 and 50 in Rust. The JSON-body fixture treats `php://input` as a request-body reader and skips filesystem and network review for that literal. A PDO execute call with fixed query text retains its parameterization evidence. Its request-backed values stay out of the query-text path queue.
 
 The reference recorded ordinary Laravel `where()` filters among its raw SQL observations. These filters use structured columns, operators and bound values. The .NET port records raw SQL evidence for explicit raw clauses and query statements.
 
 ## Release Native AOT comparison
 
-Both engines scanned the same tracked PHP files under `app/` and `routes/` with matching per-file status and zero parse failures. The .NET JSON reports matched across one and four workers. Scan times are medians of five runs per engine after one warmup, with engine order alternating, four workers and JSON output. Review counts include all inventory pages. The .NET build used commit `37cabfa` and passed all 273 Release tests. [BookStack](https://github.com/BookStackApp/BookStack/tree/8291c026b9f8c4c803199d29727aba95623d666c) · [Snipe-IT](https://github.com/snipe/snipe-it/tree/34db21b61bce5ff1c80f4d1dbdad599bc83ee1b9)
+The managed runtime matched the native PHP syntax rows on all 1,492 PHP fixture and application files in the parser comparison, including byte ranges and hierarchy. The Native AOT executable uses the C# PHP grammar and scanner. Its companion native library no longer exports the PHP grammar. All 277 .NET 11 Release tests passed.
 
-| App | Files scanned | Scan median, Rust → .NET | Observations, Rust → .NET | Value reviews / groups, Rust → .NET | Comprehensive reviews / groups, Rust → .NET |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| BookStack | 531 | 1,531.7 → 584.0 ms | 42 → 1,089 | 131 / 104 → 47 / 37 | 134 / 107 → 68 / 55 |
-| Snipe-IT | 931 | 5,383.1 → 2,085.6 ms | 146 → 1,932 | 158 / 110 → 58 / 45 | 172 / 114 → 90 / 64 |
+The three builds scanned the same tracked PHP files under `app/` and `routes/` with matching per-file status and zero parse failures. The managed .NET reports matched across one and four workers. Scan times are medians of six fresh-process runs per engine after one warmup, with rotating engine order, four workers and JSON output. Review counts include all inventory pages. The builds use Rust v0.19.0, the initial .NET PHP pass at `37cabfa`, and the managed PHP follow-up at `44d6b41`. Each comparison column lists results in that order. [BookStack](https://github.com/BookStackApp/BookStack/tree/8291c026b9f8c4c803199d29727aba95623d666c) · [Snipe-IT](https://github.com/snipe/snipe-it/tree/34db21b61bce5ff1c80f4d1dbdad599bc83ee1b9)
 
-Both engines emitted zero source-to-sink paths in these app scopes. The .NET report bound 347 BookStack routes with unknown access and 500 Snipe-IT routes, split into 401 authenticated, 70 role-restricted and 29 unknown.
+| App | Files scanned | Scan median (ms) | Observations | Paths | Value reviews / groups | Comprehensive reviews / groups |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| BookStack | 531 | 1,411.9 → 546.7 → 700.8 | 42 → 1,089 → 939 | 0 → 0 → 166 | 131 / 104 → 47 / 37 → 116 / 62 | 134 / 107 → 68 / 55 → 235 / 88 |
+| Snipe-IT | 931 | 5,736.8 → 2,057.1 → 2,695.7 | 146 → 1,932 → 2,345 | 0 → 0 → 89 | 158 / 110 → 58 / 45 → 138 / 97 | 172 / 114 → 90 / 64 → 191 / 134 |
 
-## Remaining work
+BookStack's page update links the route request through the page repository to the base repository's `fill()` and cites the model's `save()` call. Its query helper retains both slug selectors as Eloquent predicates. Snipe-IT's asset update links the validated fields to `fill()` and cites `save()` inside the transaction closure. These paths record reviewable data relationships and the available route context. An AOT review sweep preserved the selector, model persistence, template caller and configuration facts in four review cards.
 
-- Restore cross-file Laravel model and query-helper flow through service calls and transaction closures. The historical BookStack page update and Snipe-IT asset update are the checks for recovery.
-- Audit Blade rendering and Symfony routes against pinned apps. Retain original template spans and caller or middleware context.
-- Finish PHP configuration, output context and per-operand guard parity. The scan still uses the existing native C PHP parser. Conditional or indirect producers and runtime-selected includes remain bounded by static evidence.
+The Blade scopes added 59 raw output observations in BookStack, with 33 citing literal view callers, and 115 in Snipe-IT, with 24 citing callers. Both parsers reported one failure in the BookStack Blade scope and zero in the Snipe-IT Blade scope. Symfony Demo produced 18 distinct declared method, path and access combinations across 34 source files. Eleven were role-restricted, one authenticated and six had unknown access. [Symfony Demo](https://github.com/symfony/demo/tree/f42980c690b4bf335fa41bbafdb075bb67b719c2)
+
+## Static analysis limits
+
+- Request and model propagation is bounded to supported argument slots, assignments and closures. Dynamic dispatch, general branch joins, separate persistence and retrieval requests, and arbitrary computed selectors require additional evidence.
+- Blade coverage is limited to raw output and literal view calls with explicit data arrays. Blade directives, framework-wide view composers and Twig output remain outside this slice. Symfony security and route configuration loaded by a running application may add conditions beyond the indexed attributes.
+- Checkout `php.ini` facts retain their exact declarations. Effective directives, deployment overrides and complete content trust remain review questions.

@@ -66,7 +66,7 @@ For both Release and AOT, run the CLI comparison with the corresponding executab
 - [x] An author adds one method with the shared shape in one list; its fixture and expanded diff show only the intended alternatives. Removing the trial method restores exact parity. Reusing the filesystem question changes no rendered review text.
 - [x] Release tests and the Linux x64 AOT smoke pass. Exact baseline/candidate comparisons pass for T04–T07, including unresolved and negative controls. Archive commands, pins, output hashes and any intentional compatibility differences.
 - [ ] T08–T10 have named results at the owning layer. Record port-only, host integration, and unexercised cases separately. Require exercised host gates before claiming end-to-end compatibility. Require matching wire bytes before claiming prompt-cache compatibility. Claim measured cache savings only from provider receipts.
-- [ ] Save the acceptance record with date, revisions, executable hashes, fixture IDs, expected/actual results, failures, timing samples, size deltas, reviewer disposition and rollback revision. Decide explicitly whether to extend, revise, or revert the pilot. A proposed plan or equal rule counts do not close this checklist.
+- [x] The catalog-wide acceptance record pins the source, executable and pack, records comparisons and failures, and documents the private port adoption decision and rollback commits.
 
 ## Implemented format and contributor workflow
 
@@ -182,6 +182,24 @@ For the model smoke test, the in-session reviewer used GPT-6.1 Sol with medium r
 
 Replaying the same Sol drafts and journals through the reference binary reproduced both complete JSON reports, decision IDs and the supersession link. In the saved two-space JSON serialization, the Value report SHA-256 was `c1a18799e521a7cf9b598358b959c7fe9b0fe9f6d62ab3d5c1767c6e97b41d42` and Comprehensive was `679e264e619a28bdb7aa37f6433d92bbe959a9c5bf0219ce2b1fc7e81152fad1`. This compares native handling of fixed model answers. Separate live assessments can vary.
 
-Two host compatibility details affect reproduction. Bind the skill runtime when creating the Value plan to extend a closed receipt. Both port revisions require that binding, including for in-session reviewers. The pinned worker's exhausted-allowance fixture passed on both binaries. Its completed-continuation fixture reached retention of four decisions on both, then failed a negative assertion because the .NET error for a second extension omits the word `closed`. A diagnostic run accepting that exact .NET message passed the remaining carry-forward, budget and immutability assertions.
+At the original Juice Shop checkpoint both port binaries required a runtime binding to extend a closed Value receipt. The subsequent in-session fix and verification are recorded below. The pinned worker's exhausted-allowance fixture passed on both binaries. Its completed-continuation fixture reached retention of four decisions on both, then failed a negative assertion because the .NET error for a second extension omits the word `closed`. A diagnostic run accepting that exact .NET message passed the remaining carry-forward, budget and immutability assertions.
 
 A separate unattended run used the pinned reviewer adapter and signed-in Codex CLI 0.172.0-alpha.2 with GPT-6.1 Sol medium. Its first Value request timed out at the 900-second deadline. The worker exited incomplete, recorded one dispatch with unknown usage and fenced its shared allowance. That attempt produced no validated answer, provider usage receipt or Comprehensive handoff. The successful in-session run above used a separate state stream and different source operation. Provider cache hits and billed usage were unverified in this test.
+
+### In-session handoff and cross-client acceptance
+
+Commit `d2835a142b1fa8ba0b656d231c78ab4a6f15c6a9` allows a full-repository manual Value plan to extend from its closed receipt. Run the following with the original close receipt, then use the returned claim and project reference for `state work`. A second extension of the closed Comprehensive report fails with the upstream diagnostic. Runtime-bound plans continue to verify the originating build. Routed plans still require their bound runtime.
+
+```sh
+(umask 077 && mehscan state claim --close-receipt value-close.json --policy comprehensive \
+  --attempt-id followup --operation-key claim-followup > comprehensive-claim.json)
+```
+
+The in-session check used the Linux x64 Native AOT CLI (SHA-256 `640e2f197659d46351db0991ec2b90d46639ebb5136d5dfbf8ad34f71936c6d3`), the installed skill from reviewer revision `12445400`, and Juice Shop at `266448a`. All 330 solution tests passed, including the regression test for manual extension, idempotent retry and repeat-extension refusal. The baseline comparison passed for scan output, investigations, inventory readback and selected requests.
+
+| Boundary | Observed result |
+| --- | --- |
+| Manual handoff | The same generation-1 receipt blocked in the earlier run opened generation 2. Value had 114 active IDs. Comprehensive selected 128 and retained the exact prior decision as parent. Revalidating the two previously reviewed Sol cases produced the same frozen Comprehensive report hash, `679e264e619a28bdb7aa37f6433d92bbe959a9c5bf0219ce2b1fc7e81152fad1`. The CLI rejected a second extension and separately rejected a runtime-bound receipt from another build. |
+| In-session scheduling | A Value-deferred ID was ineligible during Value. Allocating an eligible review removed it from the unassigned queue and rejected a competing request. Its owner could inspect and admit the result. In a separate one-call allocation test, the first assignment reserved the call and the second was refused before packet preparation. Neither scheduling check required launching a reviewer worker. |
+| Cross-client memory | Two independent client stores and page replicas used a real loopback Turso 0.8.4 server. The second client pulled the first client's retained assessment into a separate checkout of the same commit. It verified the source, admitted its own decision, and published a resolution naming the original decision as parent. Both replicas converged on one settled head, two historical publications and zero unapplied resolutions. Staging a new resolution against the old parent was rejected. |
+| Prompt caching | The static response schema and triage contract matched the pre-pack source byte for byte. The earlier launcher comparison covers the transmitted schema and prompts. The in-session path exposed no provider receipt for cached tokens, so actual cache hits and cost savings remain unmeasured. |

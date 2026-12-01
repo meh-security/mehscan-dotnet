@@ -2,11 +2,11 @@ using System.Buffers;
 using System.Text;
 using Microsoft.Data.Sqlite;
 
-namespace Mehscan;
+namespace Mehscan.Turso;
 
 // Turso sync v2 records the inserted row as a SQLite record. Insert the row and its change
 // into the same transaction so SDK clients can replay it, including after a failed push.
-internal sealed class PublicationChangeLog(SqliteCommand command)
+internal sealed class TursoChangeLog(SqliteCommand command)
 {
     private long? transactionId;
     private long time;

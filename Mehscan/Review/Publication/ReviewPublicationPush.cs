@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Mehscan.Turso;
 using Microsoft.Data.Sqlite;
 
 namespace Mehscan;
@@ -24,7 +25,7 @@ internal static partial class ReviewBundles
         return ReadReplica(root, replica, key, (cmd, info, tables) =>
         {
             Require(tables.Count != 0, "Replica contains no Mehscan publications to push");
-            using var session = new TursoSession(remote);
+            using var session = CreateTursoSession(remote);
             string client = Text(info, "client_unique_id");
             Bind(cmd, "SELECT COALESCE((SELECT pull_gen FROM turso_sync_last_change_id WHERE client_id=$p0),0)", client);
             long generation = (long)cmd.ExecuteScalar()!;
@@ -56,11 +57,7 @@ internal static partial class ReviewBundles
                     writes.Add(new("DROP TABLE temp.mehscan_publication_check"));
                     session.Commit(writes);
                 }
-                var metadata = JsonObject.Create(info)!;
-                metadata["last_pushed_pull_gen_hint"] = generation;
-                metadata["last_pushed_replay_floor_change_id_hint"] = floor;
-                metadata["last_pushed_change_id_hint"] = last;
-                metadata["last_push_unix_time"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                var metadata = TursoReplica.WithPushAcknowledgement(info, generation, floor, last);
                 SaveProjectFile(replica + "-info", JsonSerializer.SerializeToUtf8Bytes(metadata, OutputContext.Default.JsonObject), true);
                 info = JsonSerializer.SerializeToElement(metadata, OutputContext.Default.JsonObject);
             }

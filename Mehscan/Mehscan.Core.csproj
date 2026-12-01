@@ -23,6 +23,7 @@
     <EmbeddedResource Include="Contracts/review-inventory.schema.json" LogicalName="review-inventory.schema.json" />
     <EmbeddedResource Include="Contracts/review-bundle.schema.json" LogicalName="review-bundle.schema.json" />
     <ProjectReference Include="../AstGrep/AstGrep.csproj" />
+    <ProjectReference Include="../Mehscan.Turso/Mehscan.Turso.csproj" />
     <InternalsVisibleTo Include="mehscan" />
     <InternalsVisibleTo Include="Mehscan.Tests" />
     <None Include="../LICENSE;../THIRD-PARTY-NOTICES.txt" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

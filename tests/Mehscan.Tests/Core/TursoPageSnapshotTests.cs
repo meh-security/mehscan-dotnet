@@ -1,5 +1,6 @@
 using System.Text;
 using Mehscan.Testing;
+using Mehscan.Turso;
 
 namespace Mehscan.Core.Tests;
 
@@ -65,6 +66,52 @@ public sealed class TursoPageSnapshotTests
         var error = Assert.Throws<InvalidDataException>(() => TursoSession.ReadPageSnapshot(reply, path, "r1",
             target => File.WriteAllBytes(target, Page(10))));
         Assert.Contains("Incomplete Turso snapshot", error.Message);
+    }
+
+    [Fact]
+    public void CheckpointPreservesLocalRowsAndCanReconstructTheSynchronizedImage()
+    {
+        using var files = new TestRepository();
+        string replica = Path.Combine(files.Root, "replica.db");
+        string checkpoint = Path.Combine(files.Root, "checkpoint.db");
+        string restored = Path.Combine(files.Root, "restored.db");
+        File.WriteAllBytes(replica, []);
+        using (var db = TursoReplica.Open(replica))
+        using (var cmd = db.CreateCommand())
+        {
+            cmd.CommandText = """
+                PRAGMA page_size=4096;
+                PRAGMA journal_mode=WAL;
+                CREATE TABLE messages (body TEXT PRIMARY KEY);
+                INSERT INTO messages VALUES ('upstream');
+                PRAGMA wal_checkpoint(TRUNCATE);
+                """;
+            cmd.ExecuteNonQuery();
+            cmd.CommandText = "INSERT INTO messages VALUES ('local')";
+            cmd.ExecuteNonQuery();
+        }
+
+        var metadata = TursoReplica.CreatePageMetadata("http://localhost", "r1", "test-client", 0, null);
+        Assert.True(TursoReplica.HasWalFrames(replica));
+        TursoReplica.PrepareCheckpoint(replica, checkpoint, metadata);
+        Assert.False(TursoReplica.HasWalFrames(checkpoint));
+        Assert.True(File.Exists(checkpoint + "-wal-revert"));
+
+        TursoReplica.RestorePageBaseline(checkpoint, restored, metadata);
+        Assert.Equal(["local", "upstream"], ReadMessages(checkpoint));
+        Assert.Equal(["upstream"], ReadMessages(restored));
+        Assert.Equal(["local", "upstream"], ReadMessages(replica));
+
+        static string[] ReadMessages(string path)
+        {
+            using var db = TursoReplica.Open(path);
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT body FROM messages ORDER BY body";
+            using var rows = cmd.ExecuteReader();
+            List<string> messages = [];
+            while (rows.Read()) messages.Add(rows.GetString(0));
+            return messages.ToArray();
+        }
     }
 
     private static byte[] Page(byte value)

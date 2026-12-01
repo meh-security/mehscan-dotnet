@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Mehscan.Reporting;
+using Mehscan.Turso;
 using Microsoft.Data.Sqlite;
 
 namespace Mehscan;
@@ -38,7 +39,7 @@ internal static partial class ReviewBundles
         Require(Text(metadata, "version") == "v1" && Text(metadata, "remote_pull_protocol") == "pages" &&
             (!metadata.TryGetProperty("partial_bootstrap_server_revision", out var partial) || partial.ValueKind == JsonValueKind.Null),
             "Staging requires a full Turso page replica");
-        using var db = OpenPageReplica(replica);
+        using var db = TursoReplica.Open(replica);
         using var cmd = db.CreateCommand();
         Bind(cmd, "PRAGMA journal_mode");
         Require((string?)cmd.ExecuteScalar() == "wal", "Expected a Turso WAL replica");
@@ -56,7 +57,7 @@ internal static partial class ReviewBundles
                 Require(existing == bodyText, "Staged resolution content differs");
                 return PublicationStage.Local;
             }
-            using var session = new TursoSession(remote);
+            using var session = CreateTursoSession(remote);
             var (current, _, initialized) = ReadPublishedContext(session, key, input.Snapshot, input.Stream, null, null);
             Require(initialized && current["resolution_enabled"]!.GetValue<bool>(), "Upstream shared resolution schema is unavailable");
             var published = Objects(current["publications"]).FirstOrDefault(p => Str(p["id"]) == id);
@@ -79,7 +80,7 @@ internal static partial class ReviewBundles
         }
         using var tx = db.BeginTransaction();
         cmd.Transaction = tx;
-        var changes = new PublicationChangeLog(cmd);
+        var changes = new TursoChangeLog(cmd);
         bool added = changes.Insert("assessment_batches", id, key, input.Snapshot.RepositoryId, input.Snapshot.Id, input.Snapshot.Inventory, input.Stream, label, Str(input.Content["attempt_status"]));
         if (input.PreparedInventory != null && schema.Contains("publication_lineage")) changes.Insert("publication_lineage", id, input.PreparedInventory);
         if (added)
@@ -143,7 +144,7 @@ internal static partial class ReviewBundles
         return (assessments, dependencies, resolution);
     }
 
-    private static void StageAssessments(PublicationChangeLog changes, string id, string snapshot, JsonObject[] assessments, JsonObject[] dependencies)
+    private static void StageAssessments(TursoChangeLog changes, string id, string snapshot, JsonObject[] assessments, JsonObject[] dependencies)
     {
         var ids = new Dictionary<string,string>(StringComparer.Ordinal);
         foreach (var a in assessments)

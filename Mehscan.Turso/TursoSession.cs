@@ -3,7 +3,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Mehscan;
+namespace Mehscan.Turso;
 
 // Hrana v2 is supported by both the standalone sync server and hosted Turso.
 // Keep each transaction in one request. A write commits only when every preceding step succeeded.
@@ -20,12 +20,12 @@ internal sealed partial class TursoSession : IDisposable
     internal string? Revision { get; private set; }
     internal CancellationToken Cancellation => deadline.Token;
 
-    internal TursoSession(string remote, TimeSpan? timeout = null)
+    internal TursoSession(string remote, string? authenticationToken, TimeSpan? timeout = null)
     {
         deadline = new CancellationTokenSource(timeout ?? Timeout.InfiniteTimeSpan);
         string address = remote.StartsWith("turso://", StringComparison.Ordinal) ? "https://" + remote[8..] : remote;
         endpoint = new Uri(address.TrimEnd('/') + "/", UriKind.Absolute);
-        if (endpoint.Scheme == "https") token = Environment.GetEnvironmentVariable("MEHSCAN_TURSO_AUTH_TOKEN");
+        if (endpoint.Scheme == "https") token = authenticationToken;
     }
 
     internal List<JsonElement> Query(IReadOnlyList<Statement> statements) => Batch(statements, write: false);
@@ -60,7 +60,7 @@ internal sealed partial class TursoSession : IDisposable
         }
         else Step(new("ROLLBACK"), Ok(0));
         var body = new JsonObject { ["requests"] = new JsonArray((JsonNode)new JsonObject { ["type"] = "batch", ["batch"] = new JsonObject { ["steps"] = steps } }) };
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(body, OutputContext.Default.JsonObject);
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(body, TursoJsonContext.Default.JsonObject);
         using var req = new HttpRequestMessage(HttpMethod.Post, new Uri(endpoint, "v2/pipeline")) { Content = new ByteArrayContent(bytes) };
         req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         if (!string.IsNullOrEmpty(token)) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);

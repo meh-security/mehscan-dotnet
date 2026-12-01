@@ -1,12 +1,10 @@
 using System.Net.Http.Headers;
 using System.Text;
 
-namespace Mehscan;
+namespace Mehscan.Turso;
 
 internal sealed partial class TursoSession
 {
-    private const int PageSize = 4096;
-
     // Turso /pull-updates uses length-delimited protobuf messages. An empty request
     // asks for all pages. A client revision requests pages changed since that revision.
     internal string? DownloadSnapshot(string destination, string? previous = null, Action<string>? restore = null)
@@ -67,8 +65,8 @@ internal sealed partial class TursoSession
             restore(destination);
         }
         using var file = new FileStream(destination, incremental ? FileMode.Open : FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        if (file.Length % PageSize != 0) throw new InvalidDataException("Invalid previous Turso page image");
-        long existingPages = file.Length / PageSize;
+        if (file.Length % TursoReplica.PageSize != 0) throw new InvalidDataException("Invalid previous Turso page image");
+        long existingPages = file.Length / TursoReplica.PageSize;
         long appended = 0;
         var seen = new HashSet<long>();
         while (true)
@@ -83,18 +81,18 @@ internal sealed partial class TursoSession
                 if (field == 8) index = number;
                 if (field == 18)
                 {
-                    if (data.Length != PageSize) throw new InvalidDataException("Invalid Turso page size");
+                    if (data.Length != TursoReplica.PageSize) throw new InvalidDataException("Invalid Turso page size");
                     pageStart = length - message.Length - data.Length;
                 }
             }
             if (pageStart < 0 || index < 0 || index >= size || !seen.Add(index)) throw new InvalidDataException("Invalid or duplicate Turso snapshot page");
             if (index >= existingPages) appended++;
-            file.Position = index * PageSize;
-            file.Write(buffer.AsSpan(pageStart, PageSize));
+            file.Position = index * TursoReplica.PageSize;
+            file.Write(buffer.AsSpan(pageStart, TursoReplica.PageSize));
         }
         if (appended != Math.Max(0, size - existingPages) || incremental && seen.Count == 0)
             throw new InvalidDataException("Incomplete Turso snapshot");
-        file.SetLength(size * PageSize);
+        file.SetLength(size * TursoReplica.PageSize);
         file.Flush(flushToDisk: true);
         return revision;
     }

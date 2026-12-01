@@ -40,7 +40,7 @@ Run the xUnit suites with `dotnet test --solution Mehscan.slnx -c Release`. [Tes
 
 ## Source layout
 
-`Mehscan.Cli` owns command parsing, dispatch and terminal output. It references `Mehscan.Core`, the scanner and workflow library in the `Mehscan/` directory. Core references `AstGrep` for structural matching and the managed parser. Native AOT publishes one `mehscan` executable with the native filesystem helper library beside it.
+`Mehscan.Cli` owns command parsing, dispatch and terminal output. It references `Mehscan.Core`, the scanner and workflow library in the `Mehscan/` directory. Core references `AstGrep` for structural matching and the managed parser, and `Mehscan.Turso` for sync transport and replica handling. Native AOT publishes one `mehscan` executable with the native filesystem helper library beside it.
 
 | Location | Responsibility |
 | --- | --- |
@@ -49,6 +49,7 @@ Run the xUnit suites with `dotnet test --solution Mehscan.slnx -c Release`. [Tes
 | [Scanning](Mehscan/Scanning) and [Languages](Mehscan/Languages) | Scan orchestration, evidence, path candidates and language adapters |
 | [Queries](Mehscan/Queries) | Structural, symbol, text and evidence queries |
 | [Review](Mehscan/Review) | Inventories, jobs, bundles, planning, state, memory and publication |
+| [Mehscan.Turso](Mehscan.Turso) | Hrana transactions, page updates, SQLite WAL and Turso replica formats |
 | [Reporting](Mehscan/Reporting) and [Contracts](Mehscan/Contracts) | Output formats, JSON serialization and persisted schemas |
 | [Evaluation](Mehscan/Evaluation) | Scan benchmarks and offline review evaluation |
 

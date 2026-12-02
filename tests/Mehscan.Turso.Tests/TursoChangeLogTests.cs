@@ -110,19 +110,21 @@ public sealed class TursoChangeLogTests
         cmd.CommandText = """
             INSERT INTO turso_cdc(change_id, change_txn_id, change_type, table_name)
             VALUES (1,1,1,'messages'), (2,1,2,NULL), (3,2,1,'messages'),
-                   (4,2,1,'turso_sync_last_change_id'), (5,2,2,NULL);
+                   (4,2,1,'sqlite_schema'), (5,2,1,'turso_sync_last_change_id'),
+                   (6,2,1,'turso_cdc'), (7,2,1,'turso_cdc_version'),
+                   (8,2,1,'sqlite_sequence'), (9,2,1,'__turso_internal_metadata'), (10,2,2,NULL);
             """;
         cmd.ExecuteNonQuery();
         using var initial = JsonDocument.Parse("""{"last_pushed_change_id_hint":0,"client_unique_id":"client"}""");
-        Assert.Equal(2L, TursoReplica.PendingChanges(cmd, initial.RootElement));
+        Assert.Equal(3L, TursoReplica.PendingChanges(cmd, initial.RootElement));
 
         var metadata = TursoReplica.WithPushAcknowledgement(initial.RootElement, generation: 3, floor: 0, last: 1);
         using var acknowledged = JsonDocument.Parse(metadata.ToJsonString());
         Assert.Equal("client", acknowledged.RootElement.GetProperty("client_unique_id").GetString());
         Assert.Equal(3L, acknowledged.RootElement.GetProperty("last_pushed_pull_gen_hint").GetInt64());
-        Assert.Equal(1L, TursoReplica.PendingChanges(cmd, acknowledged.RootElement));
+        Assert.Equal(2L, TursoReplica.PendingChanges(cmd, acknowledged.RootElement));
 
-        metadata = TursoReplica.WithPushAcknowledgement(acknowledged.RootElement, generation: 3, floor: 1, last: 3);
+        metadata = TursoReplica.WithPushAcknowledgement(acknowledged.RootElement, generation: 3, floor: 1, last: 4);
         using var complete = JsonDocument.Parse(metadata.ToJsonString());
         Assert.Equal(1L, complete.RootElement.GetProperty("last_pushed_replay_floor_change_id_hint").GetInt64());
         Assert.Equal(0L, TursoReplica.PendingChanges(cmd, complete.RootElement));

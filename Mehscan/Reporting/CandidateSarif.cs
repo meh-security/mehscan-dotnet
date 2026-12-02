@@ -45,7 +45,7 @@ internal static class CandidateSarif
             ["scanSchemaVersion"] = report["scan_schema_version"]!.DeepClone(), ["scanRoot"] = ".", ["evidenceCount"] = report["evidence_count"]!.DeepClone(),
             ["securityPathCount"] = results.Count, ["candidateCount"] = results.Count, ["coverage"] = report["coverage"]!.DeepClone() };
         if (report["impact_scope"] is {} scope) properties["impactScope"] = scope.DeepClone();
-        var driver = new JsonObject { ["name"] = "Mehscan", ["semanticVersion"] = "0.19.0", ["rules"] = rules };
+        var driver = new JsonObject { ["name"] = "Mehscan", ["semanticVersion"] = Scanner.EngineVersion, ["rules"] = rules };
         var run = new JsonObject { ["tool"] = new JsonObject { ["driver"] = driver }, ["columnKind"] = "unicodeCodePoints",
             ["results"] = results, ["properties"] = properties };
         return new() { ["$schema"] = "https://docs.oasis-open.org/sarif/sarif/v2.1.0/os/schemas/sarif-schema-2.1.0.json",

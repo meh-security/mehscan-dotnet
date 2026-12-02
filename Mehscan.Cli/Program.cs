@@ -11,7 +11,7 @@ internal static partial class Program
             if (args.Length == 0 || args[0] is "help" or "--help" or "-h")
                 Console.WriteLine(Help);
             else if (args is ["version" or "--version" or "-V"])
-                Console.WriteLine("mehscan 0.19.0 (C# port)");
+                Console.WriteLine($"mehscan {Scanner.EngineVersion} (C# port)");
             else if (args is ["catalog", "explain", var id] && id is not ("-h" or "--help"))
                 Write(RuleCatalog.Explain(id), OutputContext.Default.JsonObject);
             else if (args[0] == "catalog" && (args.Length == 1 || args[^1] is "--help" or "-h"))

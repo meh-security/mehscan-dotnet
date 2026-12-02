@@ -31,7 +31,7 @@ internal static partial class ReviewBundles
             var current = stream.Current;
             if (current.Generation != generation || current.ClosedAt != Num(parent["sequence"]) || current.ReportDigest != Str(parent["findings_sha256"])) return;
             if (current.Plans.LastOrDefault()?["plan"]?["runtime"] is {} runtime)
-                Require(Str(runtime["engine_version"]) == "0.19.0" && Str(runtime["engine_sha256"]) == digest, "Follow-up review requires the build that closed the parent plan");
+                Require(Str(runtime["engine_version"]) == Scanner.EngineVersion && Str(runtime["engine_sha256"]) == digest, "Follow-up review requires the build that closed the parent plan");
         }
 
         private static JsonObject? AuditPlan(StreamState stream, JsonObject cmd, string snapshot)

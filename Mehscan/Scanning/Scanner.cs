@@ -8,6 +8,8 @@ internal sealed record MatchReport(string Root, string Analysis, FileMatches<Rul
 
 internal static class Scanner
 {
+    internal const string EngineVersion = "0.19.0";
+
     internal readonly record struct Hit(RulePattern Rule, Pattern.Matcher Matcher, int Node, Location Location,
         (string Variable, int Node)? CaptureOverride)
     {

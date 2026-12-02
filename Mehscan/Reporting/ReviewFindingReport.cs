@@ -41,7 +41,7 @@ internal static partial class ReviewBundles
         if (decisions.Count > 0) report.Add("decision_records", decisions);
         report["schema_version"] = "1.0";
         report["report_kind"] = "triaged_findings";
-        report["tool"] = new JsonObject { ["name"] = "Mehscan", ["version"] = "0.19.0" };
+        report["tool"] = new JsonObject { ["name"] = "Mehscan", ["version"] = Scanner.EngineVersion };
         report["scan"] = scan;
         report["triage"] = triage;
         report["summary"] = new JsonObject

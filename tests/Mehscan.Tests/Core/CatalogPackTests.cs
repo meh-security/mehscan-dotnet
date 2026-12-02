@@ -25,6 +25,24 @@ public sealed class CatalogPackTests
                 captures: { query: Q }
         """;
     private const string Questions = """{"definitions":{"boundary":"Which boundary?"},"controls":{"Read":{"ref":"boundary"},"Write":{"ref":"boundary"}}}""";
+    private const string TypedRule = """
+        - id: new-jdbc-detector
+          language: kotlin
+          kind: sink
+          capability: database_query
+          version: 1
+          title: Query
+          ai: {}
+          provenance: { note: fixture }
+          match:
+            typed_call:
+              receiver: java.sql.Statement
+              methods:
+                executeQuery: [1]
+                executeLargeUpdate: [1, 2]
+              captures:
+                query: { argument: 0, reject_known_non_string: true }
+        """;
 
     private static void Build(TestRepository repo, string name)
     {
@@ -77,6 +95,53 @@ public sealed class CatalogPackTests
           sink: { capability: write, input_roles: [path] }
           strategy: stored
         """;
+
+    [Fact]
+    public void TypedCallCompilesOrderedMethodsAndCapturesFromOneRule()
+    {
+        using var repo = Fixture();
+        repo.Write("database/kotlin.yml", TypedRule);
+        Build(repo, "catalog.zip");
+        using var zip = ZipFile.OpenRead(Path.Combine(repo.Root, "catalog.zip"));
+        using var shard = Read(zip, "rules/kotlin.json");
+        var rule = Assert.Single(shard.RootElement.EnumerateArray());
+        var match = rule.GetProperty("match");
+        Assert.Equal("new-jdbc-detector", rule.GetProperty("id").GetString());
+        Assert.Equal("java.sql.Statement", match.GetProperty("typed_call").GetProperty("receiver").GetString());
+        var patterns = match.GetProperty("any").EnumerateArray().ToArray();
+        Assert.Equal(["$RECEIVER.executeQuery($ARG0)", "$RECEIVER.executeLargeUpdate($ARG0)",
+            "$RECEIVER.executeLargeUpdate($ARG0, $ARG1)"], patterns.Select(p => p.GetProperty("pattern").GetString()));
+        Assert.All(patterns, p => Assert.Equal("ARG0", p.GetProperty("captures").GetProperty("query").GetString()));
+    }
+
+    [Theory]
+    [InlineData("java.sql.Statement", "Statement", "qualified type")]
+    [InlineData("[1, 2]", "[1, 1]", "duplicate arity")]
+    [InlineData("argument: 0", "argument: 1", "outside the arguments")]
+    [InlineData("reject_known_non_string: true", "reject_known_non_string: maybe", "expected true or false")]
+    [InlineData("language: kotlin", "language: java", "supported by the Kotlin pass")]
+    [InlineData("receiver: java.sql.Statement", "receiver: java.sql.Statement\n      after_match: jdbc_prepared_uses", "requires a JDBC preparation sink")]
+    public void InvalidTypedCallIdentifiesTheRuleAndField(string oldValue, string newValue, string diagnostic)
+    {
+        using var repo = Fixture();
+        repo.Write("database/kotlin.yml", TypedRule.Replace(oldValue, newValue, StringComparison.Ordinal));
+        var failure = Assert.Throws<InvalidDataException>(() => Build(repo, "catalog.zip"));
+        Assert.Contains("database/kotlin.yml: new-jdbc-detector", failure.Message);
+        Assert.Contains(diagnostic, failure.Message);
+    }
+
+    [Fact]
+    public void TypedJdbcExplanationShowsTheActualSinkRoleAndPreparedAnalysis()
+    {
+        var jdbc = RuleCatalog.Explain("kotlin-jdbc-statement-query");
+        Assert.Equal("KotlinScanner", (string?)jdbc["detector"]!["consumer"]);
+        var relationship = Assert.Single(jdbc["applicable_sink_relationships"]!.AsArray());
+        Assert.Equal("cwe-89-remote-request-to-database-query", (string?)relationship!["id"]);
+        Assert.Equal("query", (string?)relationship["input_role"]);
+        Assert.Equal("KotlinScanner", (string?)relationship["path_consumer"]);
+        var prepared = RuleCatalog.Explain("kotlin-jdbc-prepare-query");
+        Assert.Equal("jdbc_prepared_uses", (string?)prepared["detector"]!["after_match"]);
+    }
 
     [Fact]
     public void VariantSharesOrderedContextPatternsButKeepsItsOwnIdentityAndGuide()

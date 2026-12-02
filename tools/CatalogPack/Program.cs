@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -79,8 +80,15 @@ internal static class CatalogCompiler
                 var language = Required(rule, "language");
                 if (!Regex.IsMatch(language, "^[a-z][a-z0-9]*$")) throw new InvalidDataException("invalid language");
                 var match = rule["match"]!.AsObject();
-                if (match.ContainsKey("any") && match.ContainsKey("native_captures")) throw new InvalidDataException("conflicting matcher kinds");
-                if (match["any"] is JsonArray alternatives) match["any"] = Expand(alternatives);
+                if (match.ContainsKey("typed_call"))
+                {
+                    if (match.Count != 1) throw new InvalidDataException("conflicting matcher kinds");
+                    if (language != "kotlin") throw new InvalidDataException("typed_call is supported by the Kotlin pass");
+                    match["any"] = ExpandTypedCall(match["typed_call"]!.AsObject(), rule);
+                }
+                else if (match.ContainsKey("any") && match.ContainsKey("native_captures"))
+                    throw new InvalidDataException("conflicting matcher kinds");
+                else if (match["any"] is JsonArray alternatives) match["any"] = Expand(alternatives);
                 else if (!match.ContainsKey("native_captures")) throw new InvalidDataException("missing matcher");
                 var guide = new JsonObject();
                 foreach (string key in new[] { "title", "provenance", "ai" })
@@ -184,6 +192,62 @@ internal static class CatalogCompiler
 
     private static string Required(JsonObject row, string field) =>
         row[field]?.GetValue<string>() is { Length: > 0 } value ? value : throw new InvalidDataException($"missing {field}");
+
+    private static JsonArray ExpandTypedCall(JsonObject call, JsonObject rule)
+    {
+        if (call.Any(p => p.Key is not ("receiver" or "methods" or "captures" or "after_match")))
+            throw new InvalidDataException("unknown typed_call field");
+        var receiver = Required(call, "receiver");
+        if (!Regex.IsMatch(receiver, @"\A[A-Za-z_]\w*(\.[A-Za-z_]\w*)+\z"))
+            throw new InvalidDataException("typed_call receiver must be a qualified type");
+        if (call["methods"] is not JsonObject { Count: > 0 } methods)
+            throw new InvalidDataException("typed_call requires methods");
+        if (call["captures"] is not JsonObject { Count: > 0 } roles)
+            throw new InvalidDataException("typed_call requires captures");
+
+        var positions = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var (role, value) in roles)
+        {
+            if (!Regex.IsMatch(role, @"\A[a-z][a-z0-9_]*\z") || value is not JsonObject operand ||
+                operand.Any(p => p.Key is not ("argument" or "reject_known_non_string")))
+                throw new InvalidDataException($"invalid typed_call capture '{role}'");
+            positions.Add(role, JvmArgumentNumber(Required(operand, "argument")));
+            if (operand.ContainsKey("reject_known_non_string") &&
+                Required(operand, "reject_known_non_string") is not ("true" or "false"))
+                throw new InvalidDataException($"expected true or false for typed_call capture '{role}'");
+        }
+
+        if (call.ContainsKey("after_match") &&
+            (Required(call, "after_match") != "jdbc_prepared_uses" || receiver != "java.sql.Connection" ||
+             Required(rule, "kind") != "sink" || Required(rule, "capability") != "database_query" ||
+             !positions.TryGetValue("query", out int query) || query != 0 ||
+             methods.Any(p => p.Key is not ("prepareStatement" or "prepareCall"))))
+            throw new InvalidDataException("jdbc_prepared_uses requires a JDBC preparation sink with query at argument 0");
+
+        var patterns = new JsonArray();
+        foreach (var (method, _) in methods)
+        {
+            if (!Regex.IsMatch(method, @"\A[A-Za-z_]\w*\z"))
+                throw new InvalidDataException($"invalid typed_call method '{method}'");
+            var arities = new HashSet<int>();
+            foreach (string value in Strings(methods, method))
+            {
+                int arity = JvmArgumentNumber(value);
+                if (!arities.Add(arity)) throw new InvalidDataException($"duplicate arity for typed_call method '{method}'");
+                if (positions.Values.Any(position => position >= arity))
+                    throw new InvalidDataException($"typed_call capture is outside the arguments of '{method}' with arity {arity}");
+                var arguments = string.Join(", ", Enumerable.Range(0, arity).Select(i => $"$ARG{i}"));
+                var captures = new JsonObject();
+                foreach (var (role, position) in positions) captures.Add(role, $"ARG{position}");
+                patterns.Add(new JsonObject { ["pattern"] = $"$RECEIVER.{method}({arguments})", ["captures"] = captures });
+            }
+        }
+        return patterns;
+    }
+
+    private static int JvmArgumentNumber(string value) =>
+        int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int number) && number <= 255
+            ? number : throw new InvalidDataException($"invalid JVM argument index or arity '{value}'");
 
     private static JsonArray Expand(JsonArray alternatives)
     {

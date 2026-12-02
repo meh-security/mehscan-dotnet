@@ -268,3 +268,17 @@ The third migration moves 35 rules for upload APIs, uploaded content and paths, 
 The upload family owns the streamed-content relationship because its sink is `file_upload`. Upload paths reaching filesystem writes still resolve through `rules/filesystem/relations.yml`. Uploaded content reaching deserialization and XML parsing follows the same sink ownership. The discovery test resolves a C# multipart rule and its storage operation, then finds the filesystem relationship through the Kotlin filename rule.
 
 All 463 solution tests passed. The layout comparison against the filesystem pilot matched all 432 ordered rules, all 52 ordered relationships, every payload byte and the semantic revision. Release and Linux x64 Native AOT matched scan results, saved Value and Comprehensive requests and bindings, and offline launcher prompts and response schema. The Release comparison on the pinned Juice Shop checkout matched 896 evidence rows and 97 paths, including all 13 upload evidence rows.
+
+## Kotlin JDBC typed rule pilot
+
+The two JDBC rules now own their receiver and call shapes in a Kotlin `typed_call` model. Prepared statement tracking is selected explicitly by `jdbc_prepared_uses` and runs in the existing C# analysis. The two shipped rules cover their original call shapes. Try the following edits in a separate copy when changing the authoring model.
+
+| Edit | Expected result |
+| --- | --- |
+| Allow two arguments for `executeLargeUpdate` on the existing Statement model | Only the typed Statement call emits the existing rule ID. The same-name local method yields no evidence. |
+| Add a fresh rule ID for the two-argument `executeUpdate` call | The new model emits its own evidence ID and query capture through the existing resolver. |
+| Add `setNString` to the binding methods in `AddPreparedUses` | The added binding is attributed to its own prepared statement alongside that statement's execution. A neighboring preparation retains its own facts. |
+
+The isolated build passed all three authoring trials. The shipped Release suite passed 471 tests. The Release comparison against `d4c10c3` matched complete reports across 37 Kotlin fixtures, including 57 paths and 35 JDBC observations. Six JDBC fixture review-job comparisons also matched. The generated pack differs in the two JDBC entries and manifest. The model transition has a new catalog revision, so rebuild saved inventories before preparing further review work. The compatibility check compares rebuilt Value and Comprehensive requests after verifying each request's binding. [Authoring reference](rule-catalog.md#express-a-matcher-once)
+
+Linux x64 Native AOT matched scan reports and review jobs on the six JDBC fixtures. Both Release and Native AOT matched the offline launcher's initial and continuation prompts and transmitted response schema.

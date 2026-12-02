@@ -73,12 +73,16 @@
   capability: database_query
   cwe: [CWE-89]
   match:
-    any:
-      - calls:
-          receiver: $STATEMENT
-          methods: [executeQuery, execute, executeUpdate, executeLargeUpdate, addBatch]
-          arguments: ['($QUERY)']
-        captures: { query: QUERY }
+    typed_call:
+      receiver: java.sql.Statement
+      methods:
+        executeQuery: [1]
+        execute: [1]
+        executeUpdate: [1]
+        executeLargeUpdate: [1]
+        addBatch: [1]
+      captures:
+        query: { argument: 0, reject_known_non_string: true }
   tags: [kotlin, jvm, sql, jdbc]
   ai: *guidance
   provenance:
@@ -95,17 +99,14 @@
   capability: database_query
   cwe: [CWE-89]
   match:
-    any:
-      - calls:
-          receiver: $CONNECTION
-          methods: [prepareStatement]
-          arguments: ['($QUERY)', '($QUERY, $OPTION)', '($QUERY, $TYPE, $CONCURRENCY)', '($QUERY, $TYPE, $CONCURRENCY, $HOLDABILITY)']
-        captures: { query: QUERY }
-      - calls:
-          receiver: $CONNECTION
-          methods: [prepareCall]
-          arguments: ['($QUERY)', '($QUERY, $TYPE, $CONCURRENCY)', '($QUERY, $TYPE, $CONCURRENCY, $HOLDABILITY)']
-        captures: { query: QUERY }
+    typed_call:
+      receiver: java.sql.Connection
+      methods:
+        prepareStatement: [1, 2, 3, 4]
+        prepareCall: [1, 3, 4]
+      captures:
+        query: { argument: 0, reject_known_non_string: true }
+      after_match: jdbc_prepared_uses
   tags: [kotlin, jvm, sql, jdbc, preparation]
   ai:
     investigate:

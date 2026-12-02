@@ -5,7 +5,9 @@ using System.Text.Json.Nodes;
 namespace Mehscan;
 
 internal sealed record RuleSymbol(string Canonical, Dictionary<string, int> Captures);
-internal sealed record RuleDefinition(string Id, string Kind, string Capability, string Confidence, int Version, string[] Cwe, string[] Tags, RuleSymbol[] Symbols);
+internal sealed record TypedCall(string Receiver, Dictionary<string, bool> RejectKnownNonString, string? AfterMatch);
+internal sealed record RuleDefinition(string Id, string Kind, string Capability, string Confidence, int Version, string[] Cwe,
+    string[] Tags, RuleSymbol[] Symbols, TypedCall? TypedCall = null);
 internal sealed record RulePattern(RuleDefinition Definition, Pattern Pattern, Dictionary<string, string> Captures);
 
 internal sealed record RuleGuidance(string Title, string Note, string[] Investigate, string[] Verify, string[] Exclude);
@@ -107,7 +109,7 @@ internal static class RuleCatalog
                 if (RelationCapabilities(spec).Contains(capability, StringComparer.Ordinal))
                     links.Add((JsonNode)new JsonObject { ["id"] = Text(relation, "id"), ["role"] = role });
             }
-            return new JsonObject
+            var result = new JsonObject
             {
                 ["source"] = "rules/" + Text(member, "source"),
                 ["registered_language_pass"] = LanguageScan.RegisteredPass(language),
@@ -115,6 +117,34 @@ internal static class RuleCatalog
                 ["guidance"] = JsonNode.Parse(Guidance.Value.GetProperty(id).GetRawText()),
                 ["relations_by_capability"] = links
             };
+            if (rule.GetProperty("match").TryGetProperty("typed_call", out var call))
+            {
+                var detector = new JsonObject { ["kind"] = "typed_call", ["consumer"] = nameof(KotlinScanner) };
+                if (call.TryGetProperty("after_match", out var afterMatch))
+                    detector["after_match"] = afterMatch.GetString();
+                result["detector"] = detector;
+                var applicable = new JsonArray();
+                if (Text(rule, "kind") == "sink" &&
+                    KotlinDocument.RelationshipInputRole(capability, id) is {} input &&
+                    call.GetProperty("captures").TryGetProperty(input, out _))
+                {
+                    foreach (var relation in relations.EnumerateArray())
+                    {
+                        var sink = relation.GetProperty("sink");
+                        if (Text(sink, "capability") != capability || !Values(sink, "input_roles").Contains(input)) continue;
+                        string relationId = Text(relation, "id");
+                        applicable.Add((JsonNode)new JsonObject
+                        {
+                            ["id"] = relationId,
+                            ["source"] = pack.RelationSource(relationId),
+                            ["input_role"] = input,
+                            ["path_consumer"] = nameof(KotlinScanner)
+                        });
+                    }
+                }
+                result["applicable_sink_relationships"] = applicable;
+            }
+            return result;
         }
         throw new ArgumentException($"Unknown rule or relationship ID '{id}'");
     }
@@ -159,7 +189,18 @@ internal static class RuleCatalog
             Values(rule, "cwe"), Values(rule, "tags"), includeSymbols && rule.TryGetProperty("symbols", out var symbols)
                 ? symbols.EnumerateArray().Select(sym => new RuleSymbol(Text(sym, "canonical"),
                     sym.TryGetProperty("captures", out var operands) ? operands.EnumerateObject().ToDictionary(p => p.Name,
-                        p => int.Parse(p.Value.GetString()!, System.Globalization.CultureInfo.InvariantCulture)) : [])).ToArray() : []);
+                        p => int.Parse(p.Value.GetString()!, System.Globalization.CultureInfo.InvariantCulture)) : [])).ToArray() : [],
+            ReadTypedCall(rule.GetProperty("match")));
+
+    private static TypedCall? ReadTypedCall(JsonElement match)
+    {
+        if (!match.TryGetProperty("typed_call", out var call)) return null;
+        var operands = call.GetProperty("captures").EnumerateObject().ToDictionary(role => role.Name,
+            role => role.Value.TryGetProperty("reject_known_non_string", out var flag) && flag.GetString() == "true",
+            StringComparer.Ordinal);
+        return new(Text(call, "receiver"), operands,
+            call.TryGetProperty("after_match", out var afterMatch) ? afterMatch.GetString() : null);
+    }
 
     public static Dictionary<Language, PatternSet<RulePattern>> Compile(HashSet<Language> requested, Func<string, bool>? acceptRule = null, bool includeSymbols = false, ScanProfile? profile = null)
     {

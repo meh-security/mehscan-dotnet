@@ -51,6 +51,23 @@ Follow the sink when ownership crosses families. Streamed content that reaches u
 
 ## Express a matcher once
 
+Use `typed_call` for a Kotlin instance method when the existing resolver can establish the receiver type. The model owns the receiver, permitted argument counts and captured roles. Argument positions start at zero. The compiler expands the methods in declaration order and validates that every captured position exists for every admitted count.
+
+```yaml
+match:
+  typed_call:
+    receiver: java.sql.Statement
+    methods:
+      executeQuery: [1]
+      executeLargeUpdate: [1]
+    captures:
+      query: { argument: 0, reject_known_non_string: true }
+```
+
+Add an API or overload with the same role map in `methods`, then test the expected receiver and a same-name lookalike. A new typed rule ID runs through the same Kotlin resolver. The resolver handles the supported declared, inferred and inherited receivers. The argument counts describe positional call shapes.
+
+The prepared-statement model explicitly selects `after_match: jdbc_prepared_uses`. This calls `AddPreparedUses` in `KotlinOperands.cs` to track bindings, execution and lifecycle events on the same receiver. Change that implementation and its fixture when the lifecycle analysis changes. [Prepared-statement model](../rules/database/kotlin-queries.yml) · [Prepared-use analysis](../Mehscan/Languages/Kotlin/KotlinOperands.cs)
+
 Keep one explicit `pattern` for a unique shape. Use `patterns` for an ordered list with a common role map. Use `calls` when every listed method accepts every listed argument shape with the same roles. Method order is outermost, argument order innermost. A signature that binds a different operand gets a separate entry.
 
 ```yaml
@@ -88,6 +105,7 @@ dotnet run --no-build -c Release --project Mehscan.Cli -- catalog list --capabil
 dotnet run --no-build -c Release --project Mehscan.Cli -- catalog list --cwe CWE-22 --capability filesystem_write
 dotnet run --no-build -c Release --project Mehscan.Cli -- catalog list --cwe CWE-434 --capability uploaded_file_content
 dotnet run --no-build -c Release --project Mehscan.Cli -- catalog explain javascript-extended-sql-query
+dotnet run --no-build -c Release --project Mehscan.Cli -- catalog explain kotlin-jdbc-prepare-query
 dotnet run --no-build -c Release --project Mehscan.Cli -- catalog explain cwe-89-remote-request-to-database-query
 dotnet run --no-build -c Release --project Mehscan.Cli -- catalog explain cwe-22-archive-entry-to-filesystem-write
 ```
@@ -95,5 +113,7 @@ dotnet run --no-build -c Release --project Mehscan.Cli -- catalog explain cwe-22
 `catalog list` returns rule and relationship IDs with their source paths. Combine filters to narrow the result. A language filter lists rules in that language. With no language filter, relationships can match by candidate CWE or by a capability in any of their roles.
 
 `catalog explain` shows a rule's source path, expanded definition, guidance and relationship IDs by matching capability and role. A registered language pass identifies the available implementation for that language. Individual rule selection and actual evidence depend on the pass and the scanned code. A null pass denotes a catalog-only language. For a relationship, the command shows its source file and complete expanded row, including its operand and protection bindings. The ZIP in `Mehscan/obj/catalog/Release/net11.0/` can also be inspected with ordinary ZIP and JSON tools.
+
+For a typed Kotlin rule, `detector` names the executable pass and any selected C# analysis. `applicable_sink_relationships` shows the intersection of the rule's captured roles, the sink roles and the Kotlin path collector's input role. The listed pass can attempt path tracing through that operand. Protection bindings in the expanded relationship describe declared policy.
 
 Run the solution tests after an edit. For a format-only migration, run the independent catalog, CLI and adapter comparisons against the pinned baseline. For an intentional behavior change, verify the expected expansion diff and exercise the emitting pass and any affected review outcomes. Saved inventories bind to the expanded catalog revision. [Test matrix, commands and compatibility record](rule-catalog-pilot.md)

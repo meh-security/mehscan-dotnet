@@ -4,6 +4,31 @@ namespace Mehscan;
 
 internal static partial class Program
 {
+    private static string RequireOption(Dictionary<string, string> options, string name) =>
+        options.TryGetValue(name, out string? value) ? value : throw new ArgumentException($"Expected {name}");
+
+    private static int ReadPositiveNumber(Dictionary<string, string> options, string name, int? fallback = null)
+    {
+        if (!options.ContainsKey(name) && fallback.HasValue) return fallback.Value;
+        return int.TryParse(RequireOption(options, name), out int number) && number > 0
+            ? number : throw new ArgumentException($"Expected a positive integer for {name}");
+    }
+
+    private static int ReadNonNegativeSetting(Dictionary<string, string> options, string name, int fallback)
+    {
+        if (!options.TryGetValue(name, out var value)) return fallback;
+        return int.TryParse(value, NumberStyles.None, null, out int number)
+            ? number : throw new ArgumentException($"Expected a nonnegative integer for {name}");
+    }
+
+    private static bool ReadReviewFlag(Dictionary<string, string> options, string name) =>
+        options.GetValueOrDefault(name)?.ToLowerInvariant() switch
+        {
+            null or "false" or "no" or "0" => false,
+            "true" or "yes" or "1" => true,
+            _ => throw new ArgumentException($"Expected true or false for {name}")
+        };
+
     private static ChangeRequest? ReadChanges(Repository repo, Dictionary<string, string> options, string defaultMode) =>
         ChangeRequest.Read(repo, options.GetValueOrDefault("--changed-from"), options.GetValueOrDefault("--files-from"),
             options.GetValueOrDefault("--target"), options.ContainsKey("--merge-base"), options.GetValueOrDefault("--diff-mode"), defaultMode);

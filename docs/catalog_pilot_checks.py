@@ -55,6 +55,33 @@ def expanded(baseline, pack):
     print(f"PASS: {len(actual)} ordered rules, all relationship fields and rendered questions")
 
 
+def layout(baseline, candidate):
+    with zipfile.ZipFile(baseline) as before, zipfile.ZipFile(candidate) as after:
+        old = json.loads(before.read("manifest.json"))
+        new = json.loads(after.read("manifest.json"))
+        for field in ("version", "revision", "sha256"):
+            if old[field] != new[field]:
+                raise ValueError(f"catalog manifest {field} changed")
+        if set(before.namelist()) != set(after.namelist()):
+            raise ValueError("catalog entries changed")
+        for name in before.namelist():
+            if name != "manifest.json" and before.read(name) != after.read(name):
+                raise ValueError(f"catalog section {name} changed")
+        def identity(members):
+            return [{key: value for key, value in row.items() if key not in ("source", "capability")}
+                    for row in members]
+        if identity(old["rules"]) != identity(new["rules"]):
+            raise ValueError("ordered catalog membership changed")
+        rules = {row["id"]: row["capability"] for name in new["sha256"] if name.startswith("rules/")
+                 for row in json.loads(after.read(name))}
+        if any(row["capability"] != rules[row["id"]] for row in new["rules"]):
+            raise ValueError("manifest capability differs from its expanded rule")
+        ids = {row["id"] for row in json.loads(after.read("relations.json"))}
+        if new["relation_sources"].keys() != ids:
+            raise ValueError("relation source paths do not cover exactly the expanded relationships")
+    print(f"PASS: {len(rules)} ordered rules, {len(ids)} ordered relationships, all payload bytes and semantic revision")
+
+
 def invoke(executable, args):
     run = subprocess.run([str(executable.resolve()), *map(str, args)],
                          check=True, stdout=subprocess.PIPE, timeout=120)
@@ -231,8 +258,8 @@ function catalog(PDO $pdo, string $lookup, bool $archive) {
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["contracts", "pack", "cli", "explain"])
-    parser.add_argument("baseline", type=Path, help="baseline checkout or CLI executable")
+    parser.add_argument("mode", choices=["contracts", "pack", "cli", "explain", "layout"])
+    parser.add_argument("baseline", type=Path, help="baseline checkout, pack ZIP, or CLI executable")
     parser.add_argument("candidate", type=Path, help="candidate checkout, pack ZIP, or CLI executable")
     parser.add_argument("--catalog-changed", action="store_true", help="Compare rebuilt inventories after an expected catalog revision change")
     parser.add_argument("--php", action="store_true", help="Add the managed PHP fixture to the CLI parity comparison")
@@ -243,5 +270,7 @@ if __name__ == "__main__":
         expanded(args.baseline, args.candidate)
     elif args.mode == "explain":
         explanations(args.baseline, args.candidate)
+    elif args.mode == "layout":
+        layout(args.baseline, args.candidate)
     else:
         parity(args.baseline, args.candidate, args.catalog_changed, args.php)

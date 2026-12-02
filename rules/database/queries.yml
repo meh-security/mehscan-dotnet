@@ -1,0 +1,858 @@
+- id: csharp-database-query
+  version: 1
+  title: .NET database query construction and execution
+  language: csharp
+  kind: sink
+  capability: database_query
+  cwe: [CWE-89]
+  match:
+    any:
+      - patterns:
+          - 'new SqlCommand($QUERY)'
+          - 'new SqlCommand($QUERY, $$$ARGUMENTS)'
+          - 'new NpgsqlCommand($QUERY, $$$ARGUMENTS)'
+          - 'new MySqlCommand($QUERY, $$$ARGUMENTS)'
+          - 'new SQLiteCommand($QUERY, $$$ARGUMENTS)'
+          - 'new NpgsqlCommand($QUERY)'
+          - 'new MySqlCommand($QUERY)'
+          - 'new SqliteCommand($QUERY)'
+          - 'new SqliteCommand($QUERY, $$$ARGUMENTS)'
+          - 'new SQLiteCommand($QUERY)'
+          - 'new OracleCommand($QUERY, $$$ARGUMENTS)'
+          - 'new OdbcCommand($QUERY, $$$ARGUMENTS)'
+          - 'new OleDbCommand($QUERY, $$$ARGUMENTS)'
+          - 'new SqlBatchCommand($QUERY)'
+          - 'new NpgsqlBatchCommand($QUERY)'
+          - 'new MySqlBatchCommand($QUERY)'
+          - 'new SqlDataAdapter($QUERY, $$$ARGUMENTS)'
+          - 'new NpgsqlDataAdapter($QUERY, $$$ARGUMENTS)'
+          - 'new MySqlDataAdapter($QUERY, $$$ARGUMENTS)'
+          - 'new SQLiteDataAdapter($QUERY, $$$ARGUMENTS)'
+          - 'new OracleDataAdapter($QUERY, $$$ARGUMENTS)'
+          - 'new OdbcDataAdapter($QUERY, $$$ARGUMENTS)'
+          - 'new OleDbDataAdapter($QUERY, $$$ARGUMENTS)'
+        captures: { query: QUERY }
+      - calls:
+          receiver: $DATABASE
+          methods: [ExecuteSqlRawAsync, ExecuteSqlRaw, FromSqlRaw]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGUMENTS)']
+        captures: { query: QUERY }
+  tags: [database, sql]
+  ai: &database_guidance
+    investigate:
+      - origin and construction of the query text
+      - parameter binding versus string interpolation or concatenation
+      - authorization and tenant constraints around the queried data
+  provenance:
+    note: .NET SQL command APIs mapped to the CWE-89 investigation surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/89.html
+      - https://learn.microsoft.com/en-us/dotnet/api/system.data.sqlclient.sqlcommand
+
+- id: java-database-query
+  version: 1
+  title: Java database query construction and execution
+  language: java
+  kind: sink
+  capability: database_query
+  cwe: [CWE-89]
+  match:
+    any:
+      - patterns:
+          - '$STATEMENT.execute($QUERY)'
+          - '$STATEMENT.execute($QUERY, $$$ARGUMENTS)'
+          - '$STATEMENT.executeUpdate($QUERY, $$$ARGUMENTS)'
+          - '$STATEMENT.executeLargeUpdate($QUERY)'
+          - '$STATEMENT.executeLargeUpdate($QUERY, $$$ARGUMENTS)'
+          - '$STATEMENT.addBatch($QUERY)'
+          - '$CONNECTION.prepareCall($QUERY)'
+          - '$CONNECTION.prepareStatement($QUERY, $$$ARGUMENTS)'
+          - '$CONNECTION.prepareCall($QUERY, $$$ARGUMENTS)'
+          - '$STATEMENT.executeQuery($QUERY)'
+          - '$STATEMENT.executeUpdate($QUERY)'
+          - '$CONNECTION.prepareStatement($QUERY)'
+          - '$ENTITY_MANAGER.createNativeQuery($QUERY)'
+        captures: { query: QUERY }
+  tags: [database, sql]
+  ai: *database_guidance
+  provenance:
+    note: JDBC statement APIs mapped to the CWE-89 investigation surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/89.html
+      - https://docs.oracle.com/en/java/javase/25/docs/api/java.sql/java/sql/Statement.html
+
+- id: javascript-database-query
+  version: 1
+  title: JavaScript database query execution
+  language: javascript
+  kind: sink
+  capability: database_query
+  cwe: [CWE-89]
+  match:
+    any:
+      - calls:
+          receiver: $DATABASE
+          methods: [query, execute, $queryRawUnsafe, $executeRawUnsafe]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGUMENTS)']
+        captures: { database: DATABASE, query: QUERY }
+  tags: [database, sql, nodejs]
+  ai: *database_guidance
+  provenance:
+    note: Common Node.js database query APIs mapped to the CWE-89 investigation surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/89.html
+      - https://node-postgres.com/features/queries
+  variants:
+    - id: typescript-database-query
+      language: typescript
+      title: TypeScript database query execution
+    - id: tsx-database-query
+      language: tsx
+      title: TSX database query execution
+
+- id: python-database-query
+  version: 1
+  title: Python database query execution
+  language: python
+  kind: sink
+  capability: database_query
+  cwe: [CWE-89]
+  match:
+    any:
+      - patterns:
+          - '$DATABASE.execute($QUERY)'
+          - '$DATABASE.execute($QUERY, $$$ARGUMENTS)'
+          - '$DATABASE.executemany($QUERY, $$$ARGUMENTS)'
+          - '$DATABASE.executescript($QUERY)'
+        captures: { query: QUERY }
+  tags: [database, sql]
+  ai: *database_guidance
+  provenance:
+    note: Python DB-API query methods mapped to the CWE-89 investigation surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/89.html
+      - https://docs.python.org/3/library/sqlite3.html#sqlite3.Cursor.execute
+
+- id: python-stored-procedure-call
+  version: 1
+  title: Python DB-API stored-procedure selection
+  language: python
+  kind: sink
+  capability: database_query
+  cwe: [CWE-89]
+  match:
+    any:
+      - patterns:
+          - '$DATABASE.callproc($QUERY)'
+          - '$DATABASE.callproc($QUERY, $$$ARGUMENTS)'
+        captures: { database: DATABASE, query: QUERY }
+  tags: [database, sql, stored-procedure, query-role:stored-procedure-name]
+  ai: *database_guidance
+  provenance:
+    note: Python DB-API procedure-name operands are mapped separately from bound procedure arguments.
+    references:
+      - https://peps.python.org/pep-0249/#callproc
+      - https://cwe.mitre.org/data/definitions/89.html
+
+- id: go-database-query
+  version: 1
+  title: Go database query execution
+  language: go
+  kind: sink
+  capability: database_query
+  cwe: [CWE-89]
+  match:
+    any:
+      - pattern: $DB.Query($QUERY)
+        context: |
+          package pattern
+          func patternContext() { $DB.Query($QUERY) }
+        selector: call_expression
+        captures: { query: QUERY }
+      - patterns:
+          - '$DB.Query($QUERY, $$$ARGUMENTS)'
+          - '$DB.QueryRow($QUERY, $$$ARGUMENTS)'
+        captures: { query: QUERY }
+      - pattern: $DB.QueryRowContext($CONTEXT, $QUERY, $$$ARGUMENTS)
+        captures: { query: QUERY, context: CONTEXT }
+      - pattern: $DB.Prepare($QUERY)
+        context: |
+          package pattern
+          func patternContext() { $DB.Prepare($QUERY) }
+        selector: call_expression
+        captures: { query: QUERY }
+      - patterns:
+          - '$DB.PrepareContext($CONTEXT, $QUERY)'
+          - '$DB.QueryContext($CONTEXT, $QUERY, $$$ARGUMENTS)'
+        captures: { query: QUERY, context: CONTEXT }
+      - pattern: $DB.Exec($QUERY)
+        context: |
+          package pattern
+          func patternContext() { $DB.Exec($QUERY) }
+        selector: call_expression
+        captures: { query: QUERY }
+      - pattern: $DB.Exec($QUERY, $$$ARGUMENTS)
+        captures: { query: QUERY }
+      - pattern: $DB.ExecContext($CONTEXT, $QUERY, $$$ARGUMENTS)
+        captures: { query: QUERY, context: CONTEXT }
+  tags: [database, sql]
+  ai: *database_guidance
+  provenance:
+    note: Go database/sql query APIs mapped to the CWE-89 investigation surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/89.html
+      - https://pkg.go.dev/database/sql
+
+- id: rust-database-query
+  version: 1
+  title: Rust SQL query execution
+  language: rust
+  kind: sink
+  capability: database_query
+  cwe: [CWE-89]
+  match:
+    any:
+      - pattern: $QUERY_FUNCTION($QUERY)
+        captures: { query: QUERY }
+      - pattern: $QUERY_FUNCTION($QUERY, $PARAMETERS)
+        captures: { query: QUERY, parameters: PARAMETERS }
+      - pattern: $DATABASE.query($QUERY, $PARAMETERS)
+        captures: { database: DATABASE, query: QUERY, parameters: PARAMETERS }
+      - patterns:
+          - '$DATABASE.simple_query($QUERY)'
+          - '$DATABASE.batch_execute($QUERY)'
+        captures: { database: DATABASE, query: QUERY }
+      - calls:
+          receiver: $DATABASE
+          methods: [query_one, query_opt, execute]
+          arguments: ['($QUERY, $PARAMETERS)']
+        captures: { database: DATABASE, query: QUERY, parameters: PARAMETERS }
+  tags: [database, sql, rust]
+  ai: *database_guidance
+  provenance:
+    note: Exact SQLx and Diesel function identities plus locally proven postgres Client receivers are mapped to review; unrelated same-name functions and receiver methods are excluded.
+    references:
+      - https://cwe.mitre.org/data/definitions/89.html
+      - https://docs.rs/sqlx/latest/sqlx/fn.query.html
+
+- id: c-sqlite-query
+  version: 1
+  title: C SQLite query execution or preparation
+  language: c
+  kind: sink
+  capability: database_query
+  cwe: [CWE-89]
+  match:
+    any:
+      - patterns:
+          - 'sqlite3_exec($DATABASE, $QUERY, $CALLBACK, $CONTEXT, $ERROR)'
+          - 'sqlite3_prepare($DATABASE, $QUERY, $LENGTH, $STATEMENT, $TAIL)'
+          - 'sqlite3_prepare_v2($DATABASE, $QUERY, $LENGTH, $STATEMENT, $TAIL)'
+          - 'sqlite3_prepare_v3($DATABASE, $QUERY, $LENGTH, $FLAGS, $STATEMENT, $TAIL)'
+          - 'sqlite3_prepare16($DATABASE, $QUERY, $LENGTH, $STATEMENT, $TAIL)'
+          - 'sqlite3_prepare16_v2($DATABASE, $QUERY, $LENGTH, $STATEMENT, $TAIL)'
+          - 'sqlite3_prepare16_v3($DATABASE, $QUERY, $LENGTH, $FLAGS, $STATEMENT, $TAIL)'
+        context: |
+          void pattern_context() { {pattern}; }
+        selector: call_expression
+        captures: { database: DATABASE, query: QUERY }
+  tags: [database, sql, sqlite, native]
+  ai:
+    investigate:
+      - origin and construction of the SQL text
+      - whether values are embedded in SQL or bound to the prepared statement
+      - statement lifetime, error handling, authorization, and tenant constraints
+    verify:
+      - distinguish sqlite3_exec text execution from prepared SQL with correctly bound values
+      - confirm external data influences SQL syntax rather than only a bound value
+    exclude:
+      - do not report a constant query or a prepared statement merely because the API is observed
+  provenance:
+    note: SQLite query text entrypoints are mapped to the shared CWE-89 evidence surface while binding remains statement-oriented review context.
+    references:
+      - https://cwe.mitre.org/data/definitions/89.html
+      - https://sqlite.org/c3ref/exec.html
+  variants:
+    - id: cpp-sqlite-query
+      language: cpp
+      title: C++ SQLite query execution or preparation
+      tags: [database, sql, sqlite, native, cpp]
+
+- id: c-client-database-query
+  version: 1
+  title: C PostgreSQL, MySQL and ODBC query text entrypoints
+  language: c
+  kind: sink
+  capability: database_query
+  cwe: [CWE-89]
+  match:
+    any:
+      - patterns:
+          - 'PQexec($DATABASE, $QUERY)'
+          - 'PQexecParams($DATABASE, $QUERY, $$$ARGUMENTS)'
+          - 'PQprepare($DATABASE, $NAME, $QUERY, $$$ARGUMENTS)'
+          - 'PQsendQuery($DATABASE, $QUERY)'
+          - 'PQsendQueryParams($DATABASE, $QUERY, $$$ARGUMENTS)'
+          - 'PQsendPrepare($DATABASE, $NAME, $QUERY, $$$ARGUMENTS)'
+          - 'mysql_query($DATABASE, $QUERY)'
+          - 'mysql_real_query($DATABASE, $QUERY, $LENGTH)'
+          - 'mysql_send_query($DATABASE, $QUERY, $LENGTH)'
+        context: 'void pattern_context() { {pattern}; }'
+        selector: call_expression
+        captures: { database: DATABASE, query: QUERY }
+      - patterns:
+          - 'mysql_stmt_prepare($STATEMENT, $QUERY, $LENGTH)'
+          - 'SQLExecDirect($STATEMENT, $QUERY, $LENGTH)'
+          - 'SQLExecDirectA($STATEMENT, $QUERY, $LENGTH)'
+          - 'SQLExecDirectW($STATEMENT, $QUERY, $LENGTH)'
+          - 'SQLPrepare($STATEMENT, $QUERY, $LENGTH)'
+          - 'SQLPrepareA($STATEMENT, $QUERY, $LENGTH)'
+          - 'SQLPrepareW($STATEMENT, $QUERY, $LENGTH)'
+        context: 'void pattern_context() { {pattern}; }'
+        selector: call_expression
+        captures: { query: QUERY }
+  tags: [database, sql, native]
+  ai:
+    investigate:
+      - origin and construction of the SQL text, including dynamic identifiers and clauses
+      - separately bound values versus data concatenated into the SQL argument
+    verify:
+      - confirm the exact client API identity and query-text argument position
+      - confirm external data influences SQL syntax rather than only a bound value
+    exclude:
+      - a constant query, prepared handle, or separately bound values alone are not vulnerability proof
+  provenance:
+    note: Query-text positions in PostgreSQL libpq, MySQL C client and ODBC APIs; prepared handles and bound values alone are not query text.
+    references:
+      - https://www.postgresql.org/docs/current/libpq-exec.html
+      - https://dev.mysql.com/doc/c-api/8.4/en/mysql-real-query.html
+      - https://learn.microsoft.com/en-us/sql/odbc/reference/syntax/sqlexecdirect-function
+  variants:
+    - id: cpp-client-database-query
+      language: cpp
+      title: C++ PostgreSQL, MySQL and ODBC query text entrypoints
+      tags: [database, sql, native, cpp]
+
+- id: javascript-extended-sql-query
+  version: 1
+  title: Extended raw SQL and client query entrypoints
+  language: javascript
+  kind: sink
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-89]
+  match:
+    any:
+      - calls:
+          receiver: $DATABASE
+          methods: [raw, fromRaw, whereRaw, orWhereRaw, andWhereRaw, havingRaw, orderByRaw, groupByRaw, joinRaw, batch, run, get, all, each, exec, prepare]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGS)']
+        captures: { database: DATABASE, query: QUERY }
+  tags: [database, extended-rules, sql, raw-query]
+  ai: &extended_sql_guidance
+    investigate:
+      - Trace SQL text and raw clauses to their producers; separately bound values do not change query syntax.
+    verify:
+      - Confirm the canonical driver API, argument role, downstream query use and request influence before reporting an issue.
+    exclude:
+      - Fixed SQL, prepared handles, typed builder values and separately bound values alone are not injection proof.
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://knexjs.org/guide/raw
+      - https://github.com/TryGhost/node-sqlite3/wiki/API
+      - https://github.com/tediousjs/node-mssql#queries
+      - https://cwe.mitre.org/data/definitions/89.html
+  variants:
+    - id: typescript-extended-sql-query
+      language: typescript
+    - id: tsx-extended-sql-query
+      language: tsx
+
+- id: python-extended-sql-query
+  version: 1
+  title: Extended asynchronous and native SQL text entrypoints
+  language: python
+  kind: sink
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-89]
+  match:
+    any:
+      - calls:
+          receiver: $DATABASE
+          methods: [fetch, fetchrow, fetchval, prepare, mogrify, exec_driver_sql]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGS)']
+        captures: { database: DATABASE, query: QUERY }
+  tags: [database, extended-rules, sql, raw-query]
+  ai: *extended_sql_guidance
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://magicstack.github.io/asyncpg/current/api/index.html
+      - https://docs.sqlalchemy.org/en/20/core/connections.html#sqlalchemy.engine.Connection.exec_driver_sql
+      - https://cwe.mitre.org/data/definitions/89.html
+
+- id: python-extended-sql-expression
+  version: 2
+  title: Extended raw SQL expression construction
+  language: python
+  kind: sink
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-89]
+  match:
+    any:
+      - patterns:
+          - '$TYPE($QUERY, $$$ARGS)'
+          - '$TYPE($QUERY)'
+        captures: { query: QUERY }
+  tags: [database, extended-rules, sql, raw-query]
+  ai: *extended_sql_guidance
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://docs.djangoproject.com/en/5.2/ref/models/expressions/#raw-sql-expressions
+      - https://docs.sqlalchemy.org/en/20/core/sqlelement.html#sqlalchemy.sql.expression.text
+      - https://cwe.mitre.org/data/definitions/89.html
+
+- id: python-extended-django-query
+  version: 1
+  title: Extended Django model raw SQL queries
+  language: python
+  kind: sink
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-89]
+  match:
+    any:
+      - patterns:
+          - '$DATABASE.raw($QUERY)'
+          - '$DATABASE.raw($QUERY, $$$ARGS)'
+        captures: { database: DATABASE, query: QUERY }
+  tags: [database, extended-rules, sql, raw-query]
+  ai: *extended_sql_guidance
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://docs.djangoproject.com/en/5.2/topics/db/sql/
+      - https://cwe.mitre.org/data/definitions/89.html
+
+- id: java-extended-sql-query
+  version: 1
+  title: Extended JVM raw query and clause entrypoints
+  language: java
+  kind: sink
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-89]
+  match:
+    any:
+      - calls:
+          receiver: $DATABASE
+          methods: [createQuery, createNativeQuery, createSQLQuery, setFilter, setGrouping, query, preparedQuery]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGS)']
+        captures: { database: DATABASE, query: QUERY }
+  tags: [database, extended-rules, sql, raw-query]
+  ai: *extended_sql_guidance
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://docs.jboss.org/hibernate/orm/6.6/javadocs/org/hibernate/Session.html
+      - https://vertx.io/docs/apidocs/io/vertx/sqlclient/SqlClient.html
+      - https://cwe.mitre.org/data/definitions/89.html
+  variants:
+    - id: kotlin-extended-sql-query
+      language: kotlin
+
+- id: php-extended-sql-facade
+  version: 1
+  title: Extended Laravel raw SQL facade entrypoints
+  language: php
+  kind: sink
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-89]
+  match:
+    any:
+      - patterns:
+          - '$TYPE::select($QUERY)'
+          - '$TYPE::select($QUERY, $$$ARGS)'
+          - '$TYPE::selectOne($QUERY)'
+          - '$TYPE::selectOne($QUERY, $$$ARGS)'
+          - '$TYPE::statement($QUERY)'
+          - '$TYPE::statement($QUERY, $$$ARGS)'
+          - '$TYPE::unprepared($QUERY)'
+          - '$TYPE::unprepared($QUERY, $$$ARGS)'
+          - '$TYPE::raw($QUERY)'
+          - '$TYPE::raw($QUERY, $$$ARGS)'
+          - '$TYPE::insert($QUERY)'
+          - '$TYPE::insert($QUERY, $$$ARGS)'
+          - '$TYPE::update($QUERY)'
+          - '$TYPE::update($QUERY, $$$ARGS)'
+          - '$TYPE::delete($QUERY)'
+          - '$TYPE::delete($QUERY, $$$ARGS)'
+          - '$TYPE::cursor($QUERY)'
+          - '$TYPE::cursor($QUERY, $$$ARGS)'
+        context: '<?php {pattern};'
+        selector: scoped_call_expression
+        captures: { query: QUERY }
+  tags: [database, extended-rules, sql, raw-query]
+  ai: *extended_sql_guidance
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://laravel.com/docs/12.x/database#running-sql-queries
+      - https://cwe.mitre.org/data/definitions/89.html
+
+- id: php-extended-sql-builder
+  version: 1
+  title: Extended Doctrine and Laravel raw query clauses
+  language: php
+  kind: sink
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-89]
+  match:
+    any:
+      - patterns:
+          - '$DATABASE->executeQuery($QUERY)'
+          - '$DATABASE->executeQuery($QUERY, $$$ARGS)'
+          - '$DATABASE->executeStatement($QUERY)'
+          - '$DATABASE->executeStatement($QUERY, $$$ARGS)'
+          - '$DATABASE->fetchAllAssociative($QUERY)'
+          - '$DATABASE->fetchAllAssociative($QUERY, $$$ARGS)'
+          - '$DATABASE->fetchAssociative($QUERY)'
+          - '$DATABASE->fetchAssociative($QUERY, $$$ARGS)'
+          - '$DATABASE->fetchOne($QUERY)'
+          - '$DATABASE->fetchOne($QUERY, $$$ARGS)'
+          - '$DATABASE->createQuery($QUERY)'
+          - '$DATABASE->createQuery($QUERY, $$$ARGS)'
+          - '$DATABASE->where($QUERY)'
+          - '$DATABASE->where($QUERY, $$$ARGS)'
+          - '$DATABASE->andWhere($QUERY)'
+          - '$DATABASE->andWhere($QUERY, $$$ARGS)'
+          - '$DATABASE->orWhere($QUERY)'
+          - '$DATABASE->orWhere($QUERY, $$$ARGS)'
+          - '$DATABASE->having($QUERY)'
+          - '$DATABASE->having($QUERY, $$$ARGS)'
+          - '$DATABASE->andHaving($QUERY)'
+          - '$DATABASE->andHaving($QUERY, $$$ARGS)'
+          - '$DATABASE->orHaving($QUERY)'
+          - '$DATABASE->orHaving($QUERY, $$$ARGS)'
+          - '$DATABASE->orderBy($QUERY)'
+          - '$DATABASE->orderBy($QUERY, $$$ARGS)'
+          - '$DATABASE->groupBy($QUERY)'
+          - '$DATABASE->groupBy($QUERY, $$$ARGS)'
+          - '$DATABASE->whereRaw($QUERY)'
+          - '$DATABASE->whereRaw($QUERY, $$$ARGS)'
+          - '$DATABASE->orWhereRaw($QUERY)'
+          - '$DATABASE->orWhereRaw($QUERY, $$$ARGS)'
+          - '$DATABASE->havingRaw($QUERY)'
+          - '$DATABASE->havingRaw($QUERY, $$$ARGS)'
+          - '$DATABASE->selectRaw($QUERY)'
+          - '$DATABASE->selectRaw($QUERY, $$$ARGS)'
+          - '$DATABASE->orderByRaw($QUERY)'
+          - '$DATABASE->orderByRaw($QUERY, $$$ARGS)'
+          - '$DATABASE->groupByRaw($QUERY)'
+          - '$DATABASE->groupByRaw($QUERY, $$$ARGS)'
+        context: '<?php {pattern};'
+        selector: member_call_expression
+        captures: { query: QUERY }
+  tags: [database, extended-rules, sql, raw-query]
+  ai: *extended_sql_guidance
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://www.doctrine-project.org/projects/doctrine-dbal/en/4.4/reference/query-builder.html#security-safely-preventing-sql-injection
+      - https://laravel.com/docs/12.x/queries#raw-expressions
+      - https://cwe.mitre.org/data/definitions/89.html
+
+- id: php-extended-pgsql-query
+  version: 1
+  title: Extended PostgreSQL native query text entrypoints
+  language: php
+  kind: sink
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-89]
+  match:
+    any:
+      - patterns:
+          - 'pg_query($QUERY)'
+          - 'pg_query($CONNECTION, $QUERY)'
+          - 'pg_send_query($QUERY)'
+          - 'pg_send_query($CONNECTION, $QUERY)'
+          - 'pg_query_params($QUERY, $PARAMETERS)'
+          - 'pg_query_params($CONNECTION, $QUERY, $PARAMETERS)'
+          - 'pg_send_query_params($QUERY, $PARAMETERS)'
+          - 'pg_send_query_params($CONNECTION, $QUERY, $PARAMETERS)'
+          - 'pg_prepare($NAME, $QUERY)'
+          - 'pg_prepare($CONNECTION, $NAME, $QUERY)'
+          - 'pg_send_prepare($NAME, $QUERY)'
+          - 'pg_send_prepare($CONNECTION, $NAME, $QUERY)'
+        context: '<?php {pattern};'
+        selector: function_call_expression
+        captures: { query: QUERY }
+  tags: [database, extended-rules, sql, raw-query]
+  ai: *extended_sql_guidance
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://www.php.net/manual/en/ref.pgsql.php
+      - https://cwe.mitre.org/data/definitions/89.html
+
+- id: rust-extended-sql-query
+  version: 1
+  title: Extended Rust typed SQL client entrypoints
+  language: rust
+  kind: sink
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-89]
+  match:
+    any:
+      - calls:
+          receiver: $DATABASE
+          methods: [prepare, prepare_cached, execute_batch, query_row, query, query_one, query_opt, execute, simple_query, batch_execute, query_drop, exec, exec_drop]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGS)']
+        captures: { database: DATABASE, query: QUERY }
+  tags: [database, extended-rules, sql, raw-query]
+  ai: *extended_sql_guidance
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://docs.rs/rusqlite/latest/rusqlite/struct.Connection.html
+      - https://docs.rs/tokio-postgres/latest/tokio_postgres/struct.Client.html
+      - https://cwe.mitre.org/data/definitions/89.html
+
+- id: go-extended-pgx-query
+  version: 1
+  title: Extended pgx context-aware SQL text entrypoints
+  language: go
+  kind: sink
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-89]
+  match:
+    any:
+      - pattern: "$DATABASE.Query($CONTEXT, $QUERY)"
+        context: "package pattern\nfunc patternContext() { $DATABASE.Query($CONTEXT, $QUERY) }"
+        selector: call_expression
+        captures: { database: DATABASE, query: QUERY }
+      - pattern: "$DATABASE.Query($CONTEXT, $QUERY, $$$ARGS)"
+        context: "package pattern\nfunc patternContext() { $DATABASE.Query($CONTEXT, $QUERY, $$$ARGS) }"
+        selector: call_expression
+        captures: { database: DATABASE, query: QUERY }
+      - pattern: "$DATABASE.QueryRow($CONTEXT, $QUERY)"
+        context: "package pattern\nfunc patternContext() { $DATABASE.QueryRow($CONTEXT, $QUERY) }"
+        selector: call_expression
+        captures: { database: DATABASE, query: QUERY }
+      - pattern: "$DATABASE.QueryRow($CONTEXT, $QUERY, $$$ARGS)"
+        context: "package pattern\nfunc patternContext() { $DATABASE.QueryRow($CONTEXT, $QUERY, $$$ARGS) }"
+        selector: call_expression
+        captures: { database: DATABASE, query: QUERY }
+      - pattern: "$DATABASE.Exec($CONTEXT, $QUERY)"
+        context: "package pattern\nfunc patternContext() { $DATABASE.Exec($CONTEXT, $QUERY) }"
+        selector: call_expression
+        captures: { database: DATABASE, query: QUERY }
+      - pattern: "$DATABASE.Exec($CONTEXT, $QUERY, $$$ARGS)"
+        context: "package pattern\nfunc patternContext() { $DATABASE.Exec($CONTEXT, $QUERY, $$$ARGS) }"
+        selector: call_expression
+        captures: { database: DATABASE, query: QUERY }
+      - pattern: "$DATABASE.Prepare($CONTEXT, $NAME, $QUERY)"
+        context: "package pattern\nfunc patternContext() { $DATABASE.Prepare($CONTEXT, $NAME, $QUERY) }"
+        selector: call_expression
+        captures: { database: DATABASE, query: QUERY }
+  tags: [database, extended-rules, sql, raw-query]
+  ai: *extended_sql_guidance
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://pkg.go.dev/github.com/jackc/pgx/v5#Conn.Query
+      - https://pkg.go.dev/github.com/jackc/pgx/v5#Conn.Prepare
+      - https://cwe.mitre.org/data/definitions/89.html
+
+- id: go-extended-sqlx-query
+  version: 1
+  title: Extended sqlx raw query text entrypoints
+  language: go
+  kind: sink
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-89]
+  match:
+    any:
+      - pattern: "$DATABASE.Get($DEST, $QUERY)"
+        context: "package pattern\nfunc patternContext() { $DATABASE.Get($DEST, $QUERY) }"
+        selector: call_expression
+        captures: { database: DATABASE, query: QUERY }
+      - pattern: "$DATABASE.Get($DEST, $QUERY, $$$ARGS)"
+        context: "package pattern\nfunc patternContext() { $DATABASE.Get($DEST, $QUERY, $$$ARGS) }"
+        selector: call_expression
+        captures: { database: DATABASE, query: QUERY }
+      - pattern: "$DATABASE.Select($DEST, $QUERY)"
+        context: "package pattern\nfunc patternContext() { $DATABASE.Select($DEST, $QUERY) }"
+        selector: call_expression
+        captures: { database: DATABASE, query: QUERY }
+      - pattern: "$DATABASE.Select($DEST, $QUERY, $$$ARGS)"
+        context: "package pattern\nfunc patternContext() { $DATABASE.Select($DEST, $QUERY, $$$ARGS) }"
+        selector: call_expression
+        captures: { database: DATABASE, query: QUERY }
+      - pattern: "$DATABASE.GetContext($CONTEXT, $DEST, $QUERY)"
+        context: "package pattern\nfunc patternContext() { $DATABASE.GetContext($CONTEXT, $DEST, $QUERY) }"
+        selector: call_expression
+        captures: { database: DATABASE, query: QUERY }
+      - pattern: "$DATABASE.GetContext($CONTEXT, $DEST, $QUERY, $$$ARGS)"
+        context: "package pattern\nfunc patternContext() { $DATABASE.GetContext($CONTEXT, $DEST, $QUERY, $$$ARGS) }"
+        selector: call_expression
+        captures: { database: DATABASE, query: QUERY }
+      - pattern: "$DATABASE.SelectContext($CONTEXT, $DEST, $QUERY)"
+        context: "package pattern\nfunc patternContext() { $DATABASE.SelectContext($CONTEXT, $DEST, $QUERY) }"
+        selector: call_expression
+        captures: { database: DATABASE, query: QUERY }
+      - pattern: "$DATABASE.SelectContext($CONTEXT, $DEST, $QUERY, $$$ARGS)"
+        context: "package pattern\nfunc patternContext() { $DATABASE.SelectContext($CONTEXT, $DEST, $QUERY, $$$ARGS) }"
+        selector: call_expression
+        captures: { database: DATABASE, query: QUERY }
+      - pattern: "$DATABASE.NamedQuery($QUERY, $VALUES)"
+        context: "package pattern\nfunc patternContext() { $DATABASE.NamedQuery($QUERY, $VALUES) }"
+        selector: call_expression
+        captures: { database: DATABASE, query: QUERY }
+      - pattern: "$DATABASE.NamedExec($QUERY, $VALUES)"
+        context: "package pattern\nfunc patternContext() { $DATABASE.NamedExec($QUERY, $VALUES) }"
+        selector: call_expression
+        captures: { database: DATABASE, query: QUERY }
+      - pattern: "$DATABASE.NamedQueryContext($CONTEXT, $QUERY, $VALUES)"
+        context: "package pattern\nfunc patternContext() { $DATABASE.NamedQueryContext($CONTEXT, $QUERY, $VALUES) }"
+        selector: call_expression
+        captures: { database: DATABASE, query: QUERY }
+      - pattern: "$DATABASE.NamedExecContext($CONTEXT, $QUERY, $VALUES)"
+        context: "package pattern\nfunc patternContext() { $DATABASE.NamedExecContext($CONTEXT, $QUERY, $VALUES) }"
+        selector: call_expression
+        captures: { database: DATABASE, query: QUERY }
+  tags: [database, extended-rules, sql, raw-query]
+  ai: *extended_sql_guidance
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://pkg.go.dev/github.com/jmoiron/sqlx
+      - https://cwe.mitre.org/data/definitions/89.html
+
+- id: php-mysqli-query
+  version: 1
+  title: mysqli SQL query
+  language: php
+  kind: sink
+  capability: database_query
+  cwe:
+  - CWE-89
+  match:
+    any:
+    - pattern: $FUNCTION($CONNECTION, $QUERY)
+      context: <?php $FUNCTION($CONNECTION, $QUERY);
+      selector: function_call_expression
+      captures: &id002
+        query: QUERY
+    - pattern: $FUNCTION($CONNECTION, $QUERY, $$$REST)
+      context: <?php $FUNCTION($CONNECTION, $QUERY, $$$REST);
+      selector: function_call_expression
+      captures: *id002
+  tags:
+  - php
+  - sql
+  ai:
+    investigate:
+    - Check whether request values enter SQL syntax rather than separately bound driver parameters.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/89.html
+
+- id: php-pdo-query
+  version: 1
+  title: PDO SQL query or preparation
+  language: php
+  kind: sink
+  capability: database_query
+  cwe:
+  - CWE-89
+  match:
+    any:
+    - pattern: $DATABASE->$METHOD($QUERY)
+      context: <?php $DATABASE->$METHOD($QUERY);
+      selector: member_call_expression
+      captures: &id003
+        query: QUERY
+    - pattern: $DATABASE->$METHOD($QUERY, $$$REST)
+      context: <?php $DATABASE->$METHOD($QUERY, $$$REST);
+      selector: member_call_expression
+      captures: *id003
+  tags:
+  - php
+  - sql
+  - pdo
+  ai:
+    investigate:
+    - Verify the exact PDO receiver and SQL construction. Preparing interpolated SQL does not protect
+      it.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only. A unique unconditional constructor assignment identifies exact same-class database properties.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/89.html
+
+- id: php-mysqli-method-query
+  version: 1
+  title: mysqli method SQL query or preparation
+  language: php
+  kind: sink
+  capability: database_query
+  cwe:
+  - CWE-89
+  match:
+    any:
+    - pattern: $DATABASE->$METHOD($QUERY)
+      context: <?php $DATABASE->$METHOD($QUERY);
+      selector: member_call_expression
+      captures: &mysqli_method_query
+        query: QUERY
+    - pattern: $DATABASE->$METHOD($QUERY, $$$REST)
+      context: <?php $DATABASE->$METHOD($QUERY, $$$REST);
+      selector: member_call_expression
+      captures: *mysqli_method_query
+  tags:
+  - php
+  - sql
+  - mysqli
+  ai:
+    investigate:
+    - Verify the exact mysqli receiver and SQL construction. Preparing interpolated SQL does not protect
+      it.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven native database identity; bounded source review
+      only. A unique unconditional constructor assignment identifies exact same-class database properties.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/89.html

@@ -1,0 +1,25 @@
+- id: kotlin-script-eval
+  version: 1
+  title: Kotlin script evaluation
+  language: kotlin
+  kind: sink
+  capability: dynamic_code_execution
+  cwe: [CWE-94]
+  match:
+    any:
+      - patterns:
+          - '$ENGINE.eval($CODE)'
+          - '$ENGINE.eval($CODE, $CONTEXT)'
+        captures: { code: CODE }
+  tags: [kotlin, jvm, code]
+  ai:
+    investigate:
+      - Establish whether untrusted input is interpreted as code by this exact engine, the source contract and any rejecting allowlist.
+      - Provider selection and bindings are not automatically a sandbox. Do not assume a provider exists from getEngineByName alone.
+    exclude:
+      - Exclude fixed trusted scripts, unconsumed source and branches restricted to exact trusted script values.
+  provenance:
+    note: Canonical javax.script.ScriptEngine receiver and ScriptEngineManager factories with immutable aliases; provider execution is not inferred.
+    references:
+      - https://docs.oracle.com/en/java/javase/25/docs/api/java.scripting/javax/script/ScriptEngine.html
+      - https://cwe.mitre.org/data/definitions/94.html

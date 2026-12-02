@@ -12,11 +12,7 @@ internal static partial class Program
                 Console.WriteLine(Help);
             else if (args is ["version" or "--version" or "-V"])
                 Console.WriteLine($"mehscan {Scanner.EngineVersion} (C# port)");
-            else if (args is ["catalog", "explain", var id] && id is not ("-h" or "--help"))
-                Write(RuleCatalog.Explain(id), OutputContext.Default.JsonObject);
-            else if (args[0] == "catalog" && (args.Length == 1 || args[^1] is "--help" or "-h"))
-                Console.WriteLine("mehscan catalog explain RULE_OR_RELATION_ID");
-            else if (args[0] == "catalog") throw new ArgumentException("Expected catalog explain RULE_OR_RELATION_ID");
+            else if (args[0] == "catalog") Catalog(args.AsSpan(1));
             else if (args[0] == "evaluate") Evaluate(args.AsSpan(1));
             else if (args[0] == "benchmark") Benchmark(args.AsSpan(1));
             else if (args[0] == "report" && !args.Skip(1).Any(a => a is "--help" or "-h")) Report(args.AsSpan(1));

@@ -205,3 +205,68 @@
       - https://docs.rs/sqlx/latest/sqlx/fn.query.html
       - https://docs.rs/diesel/latest/diesel/query_builder/struct.SqlQuery.html
       - https://docs.rs/postgres/latest/postgres/struct.Client.html
+
+- id: php-mysqli-parameterization
+  version: 1
+  title: mysqli separately bound query values
+  language: php
+  kind: validation
+  capability: sql_parameterization
+  cwe:
+  - CWE-89
+  match:
+    any:
+    - pattern: $FUNCTION($CONNECTION, $QUERY, $PARAMETERS)
+      context: <?php $FUNCTION($CONNECTION, $QUERY, $PARAMETERS);
+      selector: function_call_expression
+      captures:
+        query: QUERY
+        parameters: PARAMETERS
+  tags:
+  - php
+  - sql
+  - parameters
+  - control
+  ai:
+    investigate:
+    - Fixed SQL and separate driver parameters protect values; dynamic identifiers or interpolated SQL
+      remain distinct.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/89.html
+
+- id: php-pdo-statement-parameters
+  version: 1
+  title: Native PDO statement with separately supplied values
+  language: php
+  kind: validation
+  capability: sql_parameterization
+  cwe: [CWE-89]
+  match:
+    any:
+    - pattern: $STATEMENT->$METHOD($PARAMETERS)
+      context: <?php $STATEMENT->$METHOD($PARAMETERS);
+      selector: member_call_expression
+      captures: {parameters: PARAMETERS}
+  tags: [php, pdo, parameters, control]
+  ai:
+    investigate:
+    - Inspect the exact native PDO prepare owner, fixed SQL template and separately supplied execute values.
+    verify:
+    - Protection applies to values in this statement; interpolated SQL, dynamic identifiers and unrelated queries remain separate.
+    exclude:
+    - Unknown or helper-replaced statement identities and dynamic SQL cannot establish parameter protection.
+  provenance:
+    note: One mandatory same-owner statement assignment from verified native PDO prepare with literal SQL; exact template and producer are supplied as captures.
+    references:
+    - https://www.php.net/manual/en/pdostatement.execute.php
+    - https://cwe.mitre.org/data/definitions/89.html

@@ -38,6 +38,49 @@ internal static class RuleCatalog
                 Values(ai, "investigate"), Values(ai, "verify"), Values(ai, "exclude"));
         }, StringComparer.Ordinal));
 
+    internal static JsonObject List(string? cwe, string? language, string? capability)
+    {
+        var pack = CatalogPack.Bundled;
+        var rules = new JsonArray();
+        foreach (var member in pack.Members.EnumerateArray())
+        {
+            string ruleLanguage = Text(member, "language");
+            if (language != null && !string.Equals(language, ruleLanguage, StringComparison.OrdinalIgnoreCase)) continue;
+            if (cwe != null && !Values(member, "cwe").Contains(cwe, StringComparer.OrdinalIgnoreCase)) continue;
+            string ruleCapability = Text(member, "capability");
+            if (capability != null && !string.Equals(capability, ruleCapability, StringComparison.OrdinalIgnoreCase)) continue;
+            rules.Add((JsonNode)new JsonObject
+            {
+                ["id"] = Text(member, "id"),
+                ["source"] = "rules/" + Text(member, "source"),
+                ["language"] = ruleLanguage,
+                ["capability"] = ruleCapability
+            });
+        }
+
+        var relationships = new JsonArray();
+        if (language == null)
+        {
+            foreach (var relation in RelationRows.Value.EnumerateArray())
+            {
+                if (cwe != null && !Values(relation, "cwe_candidates").Contains(cwe, StringComparer.OrdinalIgnoreCase)) continue;
+                if (capability != null && !RelationRoles.Any(role => relation.TryGetProperty(role, out var spec)
+                    && RelationCapabilities(spec).Contains(capability, StringComparer.OrdinalIgnoreCase))) continue;
+                string id = Text(relation, "id");
+                relationships.Add((JsonNode)new JsonObject
+                {
+                    ["id"] = id,
+                    ["source"] = pack.RelationSource(id),
+                    ["sink_capability"] = Text(relation.GetProperty("sink"), "capability")
+                });
+            }
+        }
+
+        return new JsonObject { ["rules"] = rules, ["relationships"] = relationships };
+    }
+
+    private static readonly string[] RelationRoles = ["source", "sink", "protection"];
+
     internal static JsonObject Explain(string id)
     {
         var pack = CatalogPack.Bundled;
@@ -46,7 +89,7 @@ internal static class RuleCatalog
             if (Text(relation, "id") == id)
                 return new JsonObject
                 {
-                    ["source"] = "rules/relations/security-paths.yml",
+                    ["source"] = pack.RelationSource(id),
                     ["relation"] = JsonNode.Parse(relation.GetRawText())
                 };
 
@@ -58,7 +101,7 @@ internal static class RuleCatalog
             var capability = Text(rule, "capability");
             var links = new JsonArray();
             foreach (var relation in relations.EnumerateArray())
-            foreach (string role in new[] { "source", "sink", "protection" })
+            foreach (string role in RelationRoles)
             {
                 if (!relation.TryGetProperty(role, out var spec)) continue;
                 if (RelationCapabilities(spec).Contains(capability, StringComparer.Ordinal))

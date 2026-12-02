@@ -112,3 +112,43 @@
     references:
       - https://cwe.mitre.org/data/definitions/434.html
       - https://pkg.go.dev/net/http#Request.FormFile
+
+- id: php-upload-move
+  version: 1
+  title: PHP uploaded-file move
+  language: php
+  kind: sink
+  capability: file_upload
+  cwe:
+  - CWE-22
+  - CWE-434
+  match:
+    any:
+    - pattern: $FUNCTION($CONTENT, $PATH)
+      context: <?php $FUNCTION($CONTENT, $PATH);
+      selector: function_call_expression
+      captures: &upload_move
+        path: PATH
+        content: CONTENT
+    - pattern: $FUNCTION($CONTENT, $PATH, $$$REST)
+      context: <?php $FUNCTION($CONTENT, $PATH, $$$REST);
+      selector: function_call_expression
+      captures: *upload_move
+  tags:
+  - php
+  - filesystem
+  ai:
+    investigate:
+    - Inspect destination containment, filename/type/content validation, server execution policy, and upload authenticity. A valid uploaded temporary file does not authorize its destination or content.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/function.move-uploaded-file.php
+    - https://cwe.mitre.org/data/definitions/22.html

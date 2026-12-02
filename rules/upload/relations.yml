@@ -1,0 +1,6 @@
+- id: cwe-434-streamed-content-to-file-storage
+  version: 1
+  source: { capabilities: [uploaded_file_content, http_request_data] }
+  sink: { capability: file_upload, input_roles: [content] }
+  cwe_candidates: [CWE-434]
+  strategy: bounded_local_value

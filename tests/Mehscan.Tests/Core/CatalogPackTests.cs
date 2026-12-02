@@ -35,6 +35,7 @@ public sealed class CatalogPackTests
     {
         var repo = new TestRepository();
         repo.Write("legacy-rule-order.txt", "sample-sql\n");
+        repo.Write("legacy-relation-order.txt", "query-path\nfile-path\n");
         repo.Write("code/sql.yml", Rule);
         repo.Write("relations/security-paths.yml", "[]");
         repo.Write("questions.json", Questions);
@@ -165,7 +166,9 @@ public sealed class CatalogPackTests
         Assert.NotNull(info["guidance"]!["provenance"]);
         Assert.Contains(info["relations_by_capability"]!.AsArray(), r =>
             (string?)r!["id"] == "cwe-89-remote-request-to-database-query" && (string?)r["role"] == "sink");
-        var relation = RuleCatalog.Explain("cwe-89-remote-request-to-database-query")["relation"];
+        var explanation = RuleCatalog.Explain("cwe-89-remote-request-to-database-query");
+        Assert.Equal("rules/database/relations.yml", (string?)explanation["source"]);
+        var relation = explanation["relation"];
         Assert.Equal("query", (string?)relation!["protection"]!["relation_role"]);
         var php = RuleCatalog.Explain("php-http-request-data");
         Assert.Equal("PhpScanner", (string?)php["registered_language_pass"]);
@@ -178,12 +181,69 @@ public sealed class CatalogPackTests
     }
 
     [Fact]
+    public void ListFiltersByLanguageCweAndProtectionCapability()
+    {
+        var kotlin = RuleCatalog.List("cwe-89", "Kotlin", null);
+        Assert.Contains(kotlin["rules"]!.AsArray(), row => (string?)row!["id"] == "kotlin-exposed-sql-exec"
+            && (string?)row["source"] == "rules/database/kotlin-queries.yml");
+        Assert.All(kotlin["rules"]!.AsArray(), row => Assert.Equal("kotlin", (string?)row!["language"]));
+        Assert.Empty(kotlin["relationships"]!.AsArray());
+
+        var protection = RuleCatalog.List("CWE-89", null, "sql_parameterization");
+        Assert.NotEmpty(protection["rules"]!.AsArray());
+        Assert.All(protection["rules"]!.AsArray(), row => Assert.Equal("rules/database/parameterization.yml", (string?)row!["source"]));
+        var link = Assert.Single(protection["relationships"]!.AsArray());
+        Assert.Equal("cwe-89-remote-request-to-database-query", (string?)link!["id"]);
+        Assert.Equal("rules/database/relations.yml", (string?)link["source"]);
+
+        var database = RuleCatalog.List(null, null, "database_query");
+        Assert.Contains(database["relationships"]!.AsArray(), row =>
+            (string?)row!["id"] == "cwe-943-remote-request-to-nosql-query"
+            && (string?)row["source"] == "rules/database/relations.yml");
+    }
+
+    [Fact]
+    public void FilesystemDiscoveryFollowsTheSinkAcrossCweBoundaries()
+    {
+        var include = RuleCatalog.List("CWE-98", "php", "filesystem_read");
+        Assert.Contains(include["rules"]!.AsArray(), row => (string?)row!["id"] == "php-file-inclusion"
+            && (string?)row["source"] == "rules/filesystem/php-files.yml");
+
+        var archive = RuleCatalog.Explain("cwe-22-archive-entry-to-filesystem-write");
+        Assert.Equal("rules/filesystem/relations.yml", (string?)archive["source"]);
+        Assert.Equal("archive_entry_path", (string?)archive["relation"]!["source"]!["capability"]);
+        Assert.Equal("path", (string?)archive["relation"]!["protection"]!["relation_role"]);
+
+        var uploadPath = RuleCatalog.Explain("cwe-434-uploaded-path-to-filesystem-write");
+        Assert.Equal("rules/filesystem/relations.yml", (string?)uploadPath["source"]);
+    }
+
+    [Fact]
+    public void UploadDiscoveryLocatesStorageAndFollowsPathsAcrossFamilies()
+    {
+        var content = RuleCatalog.List("CWE-434", "csharp", "uploaded_file_content");
+        Assert.Contains(content["rules"]!.AsArray(), row => (string?)row!["id"] == "csharp-multipart-section-body"
+            && (string?)row["source"] == "rules/upload/streaming.yml");
+
+        var uploadStorage = RuleCatalog.Explain("cwe-434-streamed-content-to-file-storage");
+        Assert.Equal("rules/upload/relations.yml", (string?)uploadStorage["source"]);
+        Assert.Equal("file_upload", (string?)uploadStorage["relation"]!["sink"]!["capability"]);
+        Assert.Equal("content", (string?)uploadStorage["relation"]!["sink"]!["input_roles"]![0]);
+
+        var filename = RuleCatalog.Explain("kotlin-upload-filename");
+        Assert.Equal("rules/upload/kotlin-multipart.yml", (string?)filename["source"]);
+        Assert.Contains(filename["relations_by_capability"]!.AsArray(), row =>
+            (string?)row!["id"] == "cwe-434-uploaded-path-to-filesystem-write" && (string?)row["role"] == "source");
+    }
+
+    [Fact]
     public void SourceMoveChangesProvenanceAndPreservesRevisionAndOrder()
     {
         using var repo = Fixture();
         repo.Write("code/a.yml", Rule.Replace("sample-sql", "additional-sql"));
         Build(repo, "before.zip");
-        File.Move(Path.Combine(repo.Root, "code/sql.yml"), Path.Combine(repo.Root, "code/other.yml"));
+        Directory.CreateDirectory(Path.Combine(repo.Root, "database"));
+        File.Move(Path.Combine(repo.Root, "code/sql.yml"), Path.Combine(repo.Root, "database/queries.yml"));
         Build(repo, "after.zip");
         using var first = ZipFile.OpenRead(Path.Combine(repo.Root, "before.zip"));
         using var second = ZipFile.OpenRead(Path.Combine(repo.Root, "after.zip"));
@@ -192,8 +252,49 @@ public sealed class CatalogPackTests
         Assert.Equal(before.RootElement.GetProperty("revision").GetString(), after.RootElement.GetProperty("revision").GetString());
         var entries = after.RootElement.GetProperty("rules");
         Assert.Equal("sample-sql", entries[0].GetProperty("id").GetString());
-        Assert.Equal("code/other.yml", entries[0].GetProperty("source").GetString());
+        Assert.Equal("database/queries.yml", entries[0].GetProperty("source").GetString());
         Assert.Equal("additional-sql", entries[1].GetProperty("id").GetString());
+    }
+
+    [Fact]
+    public void RelationshipMovePreservesExpandedOrderAndRecordsItsNewSource()
+    {
+        using var repo = Fixture();
+        repo.Write("relations/security-paths.yml", Relations);
+        Build(repo, "before.zip");
+        repo.Write("shared/source-sets.yml", "request: [http, rpc]");
+        int split = Relations.IndexOf("- id: file-path", StringComparison.Ordinal);
+        repo.Write("z-database/relations.yml", Relations[Relations.IndexOf("- id: query-path", StringComparison.Ordinal)..split]
+            + "\n  strategy: bounded\n");
+        repo.Write("relations/security-paths.yml", Relations[split..]);
+        Build(repo, "after.zip");
+
+        using var first = ZipFile.OpenRead(Path.Combine(repo.Root, "before.zip"));
+        using var second = ZipFile.OpenRead(Path.Combine(repo.Root, "after.zip"));
+        using var firstRows = Read(first, "relations.json");
+        using var secondRows = Read(second, "relations.json");
+        Assert.Equal(firstRows.RootElement.GetRawText(), secondRows.RootElement.GetRawText());
+        using var before = Read(first, "manifest.json");
+        using var after = Read(second, "manifest.json");
+        Assert.Equal(before.RootElement.GetProperty("revision").GetString(), after.RootElement.GetProperty("revision").GetString());
+        Assert.Equal("z-database/relations.yml", after.RootElement.GetProperty("relation_sources").GetProperty("query-path").GetString());
+    }
+
+    [Theory]
+    [InlineData("query-path")]
+    [InlineData("sample-sql")]
+    public void RejectsDuplicateRelationshipOrRuleIdAcrossFiles(string id)
+    {
+        using var repo = Fixture();
+        repo.Write("relations/security-paths.yml", Relations);
+        repo.Write("z-database/relations.yml", $$"""
+            - id: {{id}}
+              source: { capability: http }
+              sink: { capability: database_query, input_roles: [query] }
+              strategy: bounded
+            """);
+        var failure = Assert.Throws<InvalidDataException>(() => Build(repo, "test.zip"));
+        Assert.Contains($"z-database/relations.yml: {id}: duplicate catalog ID", failure.Message);
     }
 
     [Theory]
@@ -209,7 +310,7 @@ public sealed class CatalogPackTests
         var original = File.ReadAllBytes(output);
         switch (error)
         {
-            case "duplicate": repo.Write("code/duplicate.yml", Rule); break;
+            case "duplicate": repo.Write("database/duplicate.yml", Rule); break;
             case "capture": repo.Write("code/sql.yml", Rule.Replace("query: Q", "query: LOST")); break;
             case "conflict": repo.Write("code/sql.yml", Rule.Replace("receiver: $DB", "extra: value\n          receiver: $DB")); break;
             case "reference": repo.Write("questions.json", Questions.Replace("\"ref\":\"boundary\"", "\"ref\":\"unknown\"")); break;

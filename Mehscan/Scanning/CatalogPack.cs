@@ -33,6 +33,10 @@ internal sealed class CatalogPack
     internal string Revision => manifest.Value.GetProperty("revision").GetString()!;
     internal JsonElement Members => manifest.Value.GetProperty("rules");
 
+    internal string RelationSource(string id) => manifest.Value.TryGetProperty("relation_sources", out var sources)
+        ? "rules/" + sources.GetProperty(id).GetString()
+        : "rules/relations/security-paths.yml";
+
     internal JsonElement Read(string path) =>
         Parse(path, manifest.Value.GetProperty("sha256").GetProperty(path).GetString());
 

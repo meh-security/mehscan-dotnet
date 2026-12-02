@@ -198,3 +198,40 @@
       language: cpp
       title: C++ filesystem path canonicalization
       tags: [filesystem, path, canonicalization, native, cpp]
+
+- id: php-path-canonicalization
+  version: 1
+  title: PHP realpath normalization
+  language: php
+  kind: validation
+  capability: path_canonicalization
+  cwe:
+  - CWE-22
+  match:
+    any:
+    - pattern: $FUNCTION($PATH)
+      context: <?php $FUNCTION($PATH);
+      selector: function_call_expression
+      captures:
+        path: PATH
+  tags:
+  - php
+  - filesystem
+  - normalization
+  - control
+  ai:
+    investigate:
+    - realpath normalizes an existing path; it does not independently enforce an allowed directory or
+      no-follow policy.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/22.html

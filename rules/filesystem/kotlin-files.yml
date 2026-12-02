@@ -1,0 +1,132 @@
+- id: kotlin-files-read
+  version: 1
+  title: Kotlin JVM filesystem read
+  language: kotlin
+  kind: sink
+  capability: filesystem_read
+  cwe: [CWE-22]
+  match:
+    any:
+      - patterns:
+          - 'java.nio.file.Files.readAllBytes($PATH)'
+          - 'java.nio.file.Files.readString($PATH)'
+          - '$FILES.readAllBytes($PATH)'
+          - '$FILES.readString($PATH)'
+        captures: { path: PATH }
+      - pattern: $FILES.copy($PATH, $DESTINATION)
+        captures: { path: PATH, destination: DESTINATION }
+  tags: [kotlin, jvm, filesystem]
+  ai: &guidance
+    investigate:
+      - Verify API identity, input origin, execution context and applicable controls.
+      - This boundary is a review lead and does not establish attacker control.
+      - At canonical Spring MVC mappings, a non-simple unannotated handler parameter normally uses model-attribute request binding. Verify the supplied model property and applicable binder policy; binding=false and another argument resolver can disable that binding.
+    verify:
+      - Confirm the API resolves to the JVM library and the call executes in production.
+      - For digests, verify the selected algorithm and whether the use needs cryptographic strength.
+    exclude:
+      - Exclude local package lookalikes and inert examples.
+      - Exclude strong digest choices and non-security checksums from weak-cryptography findings.
+  provenance: &filesystem_provenance
+    note: JVM Files identity resolved from fully qualified names, imports or aliases with lexical shadow guards.
+    references:
+      - https://cwe.mitre.org/data/definitions/22.html
+      - https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/Files.html
+
+- id: kotlin-files-write
+  version: 2
+  title: Kotlin JVM filesystem write
+  language: kotlin
+  kind: sink
+  capability: filesystem_write
+  cwe: [CWE-22]
+  match:
+    any:
+      - patterns:
+          - 'java.nio.file.Files.write($PATH, $CONTENT)'
+          - 'java.nio.file.Files.writeString($PATH, $CONTENT)'
+          - '$FILES.write($PATH, $CONTENT)'
+          - '$FILES.writeString($PATH, $CONTENT)'
+        captures: { path: PATH, content: CONTENT }
+      - pattern: $FILES.copy($SOURCE, $PATH)
+        captures: { source: SOURCE, path: PATH }
+      - pattern: $FILES.move($SOURCE, $PATH)
+        captures: { source: SOURCE, filesystem_source: SOURCE, path: PATH }
+      - patterns:
+          - '$FILES.delete($PATH)'
+          - '$FILES.deleteIfExists($PATH)'
+        captures: { path: PATH }
+  tags: [kotlin, jvm, filesystem]
+  ai:
+    investigate:
+      - Verify canonical Files identity, execution context and the path capture's exact value origin.
+      - This CWE-22 candidate concerns selection of the target path. Track path and content arguments separately; request content does not establish attacker-selected path syntax.
+    verify:
+      - Establish whether the caller can escape the intended target directory through the path argument, accounting for containment and symlink policy.
+    exclude:
+      - Writing request content to a fixed server-owned path alone is ordinary file-output behavior, not path traversal. Do not infer an authorization or integrity policy violation without supplied evidence of that policy.
+  provenance: *filesystem_provenance
+
+- id: kotlin-file-read
+  version: 1
+  title: Kotlin JVM File resource read
+  language: kotlin
+  kind: sink
+  capability: filesystem_read
+  cwe: [CWE-22]
+  match:
+    any:
+      - patterns:
+          - '$FILE.readText()'
+          - '$FILE.readText($CHARSET)'
+          - '$FILE.readText(charset = $CHARSET)'
+          - '$FILE.readBytes()'
+          - '$FILE.inputStream()'
+        captures: { path: FILE }
+  tags: [kotlin, jvm]
+  ai:
+    investigate:
+      - "Canonical java.io.File receiver; inspect construction, input origin, containment and symlink policy. Kotlin extension resolution must be unambiguous."
+    verify:
+      - Verify exact API ownership, effective execution and supplied source controls.
+    exclude:
+      - Exclude lookalikes and claims requiring unavailable caller, configuration or deployment evidence.
+  provenance:
+    note: Exact declared receiver or enumerated immutable-local JVM factory identity; no compiler overload or helper-effect inference.
+    references:
+      - https://docs.oracle.com/en/java/javase/25/docs/api/index.html
+      - https://cwe.mitre.org/data/definitions/22.html
+
+- id: kotlin-file-write
+  version: 1
+  title: Kotlin JVM File resource write
+  language: kotlin
+  kind: sink
+  capability: filesystem_write
+  cwe: [CWE-22]
+  match:
+    any:
+      - calls:
+          receiver: $FILE
+          methods: [writeText, appendText]
+          arguments: ['($CONTENT)', '($CONTENT, $CHARSET)', '(text = $CONTENT, charset = $CHARSET)', '(charset = $CHARSET, text = $CONTENT)']
+        captures: { path: FILE, content: CONTENT }
+      - patterns:
+          - '$FILE.appendBytes($CONTENT)'
+          - '$FILE.writeBytes($CONTENT)'
+        captures: { path: FILE, content: CONTENT }
+      - pattern: "$FILE.outputStream()"
+        captures: {"path": "FILE"}
+  tags: [kotlin, jvm]
+  ai:
+    investigate:
+      - "Path selection and written content are distinct. Request content written to a fixed server-owned path does not alone establish traversal."
+    verify:
+      - Verify exact API ownership, effective execution and supplied source controls.
+    exclude:
+      - Exclude lookalikes and claims requiring unavailable caller, configuration or deployment evidence.
+  provenance:
+    note: Exact declared receiver or enumerated immutable-local JVM factory identity; no compiler overload or helper-effect inference.
+    references:
+      - https://docs.oracle.com/en/java/javase/25/docs/api/index.html
+      - https://cwe.mitre.org/data/definitions/22.html

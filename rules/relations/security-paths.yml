@@ -1,20 +1,5 @@
-source_sets:
-  request: [http_request_data, rpc_request_data]
-  external_request: [http_request_data, rpc_request_data, external_input]
-  external_request_or_upload: [http_request_data, rpc_request_data, external_input, uploaded_file_content]
 default_strategy: bounded_local_value
 relations:
-- id: cwe-89-remote-request-to-database-query
-  version: 3
-  source: { set: external_request }
-  sink: { capability: database_query, input_roles: [query] }
-  protection:
-    capability: sql_parameterization
-    application: related_capture
-    relation_role: query
-    value_roles: [parameters, parameter, value]
-  cwe_candidates: [CWE-89]
-
 - id: cwe-78-remote-request-to-process-execution
   version: 4
   source: { set: external_request }
@@ -169,30 +154,6 @@ relations:
   sink: { capability: browser_message_send, input_roles: [message] }
   cwe_candidates: [CWE-200]
 
-- id: cwe-22-remote-request-to-filesystem-read
-  version: 4
-  source: { set: external_request }
-  sink: { capability: filesystem_read, input_roles: [path, root] }
-  protection: &path_containment_check_path
-    capability: path_containment_check
-    application: related_capture
-    relation_role: path
-    value_roles: [base]
-  cwe_candidates: [CWE-22]
-
-- id: cwe-22-remote-request-to-filesystem-write
-  version: 4
-  source: { set: external_request }
-  sink: { capability: filesystem_write, input_roles: [path, filesystem_source] }
-  protection: *path_containment_check_path
-  cwe_candidates: [CWE-22]
-
-- id: cwe-94-remote-request-to-python-source-content-write
-  version: 1
-  source: { set: external_request_or_upload }
-  sink: { capability: filesystem_write, input_roles: [content] }
-  cwe_candidates: [CWE-94]
-
 - id: cwe-918-remote-request-to-outbound-network
   version: 4
   source: { set: external_request }
@@ -234,12 +195,6 @@ relations:
   sink: { capability: cryptographic_hash, input_roles: [password] }
   cwe_candidates: [CWE-916]
 
-- id: cwe-943-remote-request-to-nosql-query
-  version: 1
-  source: { capability: http_request_data }
-  sink: { capability: database_query, input_roles: [nosql_query, nosql_expression] }
-  cwe_candidates: [CWE-943]
-
 - id: cwe-915-remote-object-to-sensitive-model
   version: 1
   source: { capability: http_request_data }
@@ -251,26 +206,6 @@ relations:
   source: { capability: http_request_data }
   sink: { capability: resource_access, input_roles: [property_key] }
   cwe_candidates: [CWE-1321]
-
-- id: cwe-434-uploaded-path-to-filesystem-write
-  version: 2
-  source: { capability: uploaded_file_path }
-  sink: { capability: filesystem_write, input_roles: [path] }
-  protection: *path_containment_check_path
-  cwe_candidates: [CWE-434, CWE-22]
-
-- id: cwe-22-archive-entry-to-filesystem-write
-  version: 1
-  source: { capability: archive_entry_path }
-  sink: { capability: filesystem_write, input_roles: [path] }
-  protection: *path_containment_check_path
-  cwe_candidates: [CWE-22]
-
-- id: cwe-434-streamed-content-to-file-storage
-  version: 1
-  source: { capabilities: [uploaded_file_content, http_request_data] }
-  sink: { capability: file_upload, input_roles: [content] }
-  cwe_candidates: [CWE-434]
 
 - id: cwe-502-remote-request-to-deserialization
   version: 3

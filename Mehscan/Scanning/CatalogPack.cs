@@ -63,7 +63,7 @@ internal sealed class CatalogPack
     internal int SectionCount => manifest.Value.GetProperty("sha256").GetPropertyCount();
 
     internal string RelationSource(string id) => manifest.Value.TryGetProperty("relation_sources", out var sources)
-        ? "rules/" + sources.GetProperty(id).GetString()
+        ? "rules/" + RequiredString(sources, id, "relationship source")
         : "rules/relations/security-paths.yml";
 
     internal JsonElement Read(string path)
@@ -78,7 +78,7 @@ internal sealed class CatalogPack
 
     internal void Verify()
     {
-        var shards = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var shards = new Dictionary<string, List<JsonElement>>(StringComparer.Ordinal);
         var rules = new HashSet<string>(StringComparer.Ordinal);
         foreach (var member in Members.EnumerateArray())
         {
@@ -86,11 +86,12 @@ internal sealed class CatalogPack
                 language.ValueKind != JsonValueKind.String || !Enum.TryParse<Language>(language.GetString(), true, out var syntax) ||
                 !string.Equals(Enum.GetName(syntax)?.ToLowerInvariant(), language.GetString(), StringComparison.Ordinal))
                 throw new InvalidDataException("Invalid catalog rule language");
-            string id = RuleId(member);
+            string id = RequiredString(member, "id", "rule");
+            RequiredString(member, "source", "rule");
             if (!rules.Add(id)) throw new InvalidDataException($"Duplicate catalog rule ID: {id}");
             string shard = "rules/" + language.GetString() + ".json";
-            if (!shards.TryGetValue(shard, out var ids)) shards.Add(shard, ids = []);
-            ids.Add(id);
+            if (!shards.TryGetValue(shard, out var members)) shards.Add(shard, members = []);
+            members.Add(member);
         }
         HashSet<string> sections = new(["guidance.json", "questions.json", "relations.json"], StringComparer.Ordinal);
         sections.UnionWith(shards.Keys);
@@ -110,18 +111,60 @@ internal sealed class CatalogPack
             var contents = Read(section);
             var expected = section is "guidance.json" or "questions.json" ? JsonValueKind.Object : JsonValueKind.Array;
             if (contents.ValueKind != expected) throw new InvalidDataException($"Invalid catalog section: {section}");
-            if (shards.TryGetValue(section, out var ids) && !ids.SequenceEqual(contents.EnumerateArray().Select(RuleId), StringComparer.Ordinal))
-                throw new InvalidDataException($"Rule catalog membership does not match {section}");
+            if (shards.TryGetValue(section, out var members)) VerifyShard(section, contents, members);
             if (section == "guidance.json" &&
                 (contents.GetPropertyCount() != rules.Count || !rules.SetEquals(contents.EnumerateObject().Select(guide => guide.Name))))
                 throw new InvalidDataException("Rule catalog guidance does not match its rules");
+            if (section == "relations.json") VerifyRelationSources(contents, rules);
+        }
+    }
+
+    private static void VerifyShard(string section, JsonElement contents, List<JsonElement> members)
+    {
+        if (contents.GetArrayLength() != members.Count)
+            throw new InvalidDataException($"Rule catalog membership does not match {section}");
+        for (int i = 0; i < members.Count; ++i)
+        {
+            var member = members[i];
+            var rule = contents[i];
+            string id = RequiredString(member, "id", "rule");
+            if (id != RequiredString(rule, "id", "rule"))
+                throw new InvalidDataException($"Rule catalog membership does not match {section}");
+            if (RequiredString(member, "language", "rule") != RequiredString(rule, "language", "rule") ||
+                RequiredString(member, "capability", "rule") != RequiredString(rule, "capability", "rule") ||
+                !SameCwes(member, rule))
+                throw new InvalidDataException($"Rule catalog metadata does not match {section}: {id}");
         }
 
-        static string RuleId(JsonElement rule) =>
-            rule.ValueKind == JsonValueKind.Object && rule.TryGetProperty("id", out var id) &&
-            id.ValueKind == JsonValueKind.String && id.GetString() is { Length: > 0 } text
-                ? text : throw new InvalidDataException("Invalid catalog rule ID");
+        static bool SameCwes(JsonElement member, JsonElement rule)
+        {
+            bool hasExpected = member.TryGetProperty("cwe", out var expected) && expected.ValueKind != JsonValueKind.Null;
+            bool hasActual = rule.TryGetProperty("cwe", out var actual) && actual.ValueKind != JsonValueKind.Null;
+            return hasExpected == hasActual && (!hasExpected ||
+                expected.ValueKind == JsonValueKind.Array && expected.EnumerateArray().All(cwe => cwe.ValueKind == JsonValueKind.String) &&
+                JsonElement.DeepEquals(expected, actual));
+        }
     }
+
+    private void VerifyRelationSources(JsonElement contents, HashSet<string> rules)
+    {
+        var relationIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var relation in contents.EnumerateArray())
+        {
+            string id = RequiredString(relation, "id", "relationship");
+            if (rules.Contains(id) || !relationIds.Add(id)) throw new InvalidDataException($"Duplicate catalog ID: {id}");
+        }
+        if (!manifest.Value.TryGetProperty("relation_sources", out var sources)) return;
+        if (sources.ValueKind != JsonValueKind.Object || sources.GetPropertyCount() != relationIds.Count ||
+            !relationIds.SetEquals(sources.EnumerateObject().Select(source => source.Name)))
+            throw new InvalidDataException("Rule catalog relationship sources do not match its relationships");
+        foreach (string id in relationIds) RequiredString(sources, id, "relationship source");
+    }
+
+    private static string RequiredString(JsonElement row, string key, string field) =>
+        row.ValueKind == JsonValueKind.Object && row.TryGetProperty(key, out var value) &&
+        value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text
+            ? text : throw new InvalidDataException($"Invalid catalog {field} {key}");
 
     private byte[] ReadEntry(string path)
     {

@@ -235,6 +235,7 @@ class Catalog {
             raise ValueError("standalone catalog does not match the installed scanner")
         if run(scan, external_env) != bundled:
             raise ValueError("standalone pack differs from the embedded catalog")
+        check_catalog_selection_errors(executable, pack, scan, bundled, work, env)
 
         original = work / "original"
         run(["investigate", "review-inventory", source, "--output", original])
@@ -288,6 +289,68 @@ class Catalog {
         check_inventory_refused(executable, source, updated, ids, work / "rolled-back", catalog=pack)
         print("PASS: catalog-only rule update, inventory rejection in both directions, and rebuilt review bundles")
         check_scoped_catalog(executable, pack, work, env)
+        check_question_update(executable, compiler, checkout, work, env)
+
+
+def check_catalog_selection_errors(executable, pack, scan, bundled, work, env):
+    corrupt = work / "corrupt.zip"
+    corrupt.write_bytes(b"not a ZIP archive")
+    missing = work / "missing.zip"
+    invalid_env = dict(env, MEHSCAN_CATALOG=str(corrupt))
+    for args, selected_env in ((["--catalog"], env),
+                               (["--catalog", missing, "catalog", "info"], env),
+                               (["--catalog", corrupt, "catalog", "verify"], env),
+                               (["catalog", "info"], invalid_env)):
+        result = subprocess.run([str(executable.resolve()), *map(str, args)], env=selected_env,
+                                capture_output=True, timeout=30)
+        if result.returncode != 2 or result.stdout or not result.stderr.startswith(b"error: "):
+            raise ValueError("invalid catalog selection did not fail with a CLI diagnostic")
+    if invoke(executable, ["--catalog", pack, *scan], env=invalid_env) != bundled:
+        raise ValueError("explicit valid catalog did not override the corrupt environment selection")
+    print("PASS: missing and corrupt catalogs fail cleanly, and an explicit valid ZIP restores normal output")
+
+
+def check_question_update(executable, compiler, checkout, work, env):
+    source = work / "question-source"
+    source.mkdir()
+    (source / "Catalog.cs").write_text("""using System.Data.SqlClient;
+using Microsoft.AspNetCore.Mvc;
+class Catalog : ControllerBase {
+    [HttpGet] public object Read([FromQuery] string query) => new SqlCommand(query);
+}
+""", encoding="utf-8")
+    questions = json.loads((checkout / "Mehscan/Contracts/review-questions.json").read_bytes())
+    original = questions["controls"]["DatabaseQuery"]
+    replacement = "Verify the fixture query binds its parameters."
+    questions["controls"]["DatabaseQuery"] = replacement
+    updated_questions = work / "review-questions.json"
+    updated_questions.write_text(json.dumps(questions), encoding="utf-8")
+    revised = work / "question-update.zip"
+    subprocess.run(["dotnet", compiler.resolve(), checkout / "rules", updated_questions, revised], check=True, timeout=120)
+    schemas, review_ids, fingerprints = [], [], []
+    for prefix, text, label in (([], original, "original"), (["--catalog", revised], replacement, "updated")):
+        output = work / f"questions-{label}"
+        manifest = invoke(executable, [*prefix, "investigate", "review-bundles", source, "--output", output], env=env)
+        if manifest["review_count"] != 1:
+            raise ValueError("question fixture must render one review")
+        request, = (output / "requests").glob("*.json")
+        payload = request.read_text(encoding="utf-8")
+        if text not in payload:
+            raise ValueError(f"{label} review request is missing the selected catalog's question")
+        sweep = invoke(executable, [*prefix, "investigate", "review-sweep", "--bundle", request], env=env)
+        if sum(question.get("open_questions", []).count(text) for question in sweep["questions"]) != 1:
+            raise ValueError(f"{label} compact review must carry the selected catalog's question once")
+        bundle = json.loads(payload)
+        review_ids.append(bundle["review_ids"])
+        schema = invoke(executable, [*prefix, "investigate", "review-response-schema", "--bundle", request], env=env)
+        fingerprint = schema["properties"]["bundle_fingerprint"].pop("const")
+        if fingerprint != bundle["bundle_fingerprint"]:
+            raise ValueError("native response schema does not bind to its own bundle")
+        fingerprints.append(fingerprint)
+        schemas.append(schema)
+    if review_ids[0] != review_ids[1] or fingerprints[0] == fingerprints[1] or schemas[0] != schemas[1]:
+        raise ValueError("question update must preserve the review ID and schema shape and rebind the bundle")
+    print("PASS: question-only update reaches the compact review, rebinds the bundle, and preserves the response contract")
 
 
 def check_scoped_catalog(executable, pack, work, env):

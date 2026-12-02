@@ -583,20 +583,83 @@ public sealed class CatalogPackTests
         repo.Write("code/sql.yml", Rule + "\n" + Rule.Replace("sample-sql", "extra-sql", StringComparison.Ordinal));
         Build(repo, "catalog.zip");
         string path = Path.Combine(repo.Root, "catalog.zip");
-        using (var zip = ZipFile.Open(path, ZipArchiveMode.Update))
+        EditManifest(path, manifest =>
         {
-            var entry = zip.GetEntry("manifest.json")!;
-            JsonObject manifest;
-            using (var input = entry.Open()) manifest = JsonNode.Parse(input)!.AsObject();
             var rules = manifest["rules"]!.AsArray();
             rules.Add(rules[0]!.DeepClone());
             rules.RemoveAt(0);
-            entry.Delete();
-            using var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open());
-            writer.Write(manifest.ToJsonString());
-        }
+        });
         var failure = Assert.Throws<InvalidDataException>(CatalogPack.FromFile(path).Verify);
         Assert.Contains("membership does not match", failure.Message);
+    }
+
+    [Theory]
+    [InlineData("capability")]
+    [InlineData("cwe")]
+    public void VerificationRejectsRuleMetadataThatDiffersFromTheShard(string field)
+    {
+        using var repo = Fixture();
+        Build(repo, "catalog.zip");
+        string path = Path.Combine(repo.Root, "catalog.zip");
+        EditManifest(path, manifest =>
+        {
+            var member = manifest["rules"]![0]!;
+            member[field] = field == "capability" ? JsonValue.Create("filesystem_read") : new JsonArray((JsonNode)"CWE-22");
+        });
+        var failure = Assert.Throws<InvalidDataException>(CatalogPack.FromFile(path).Verify);
+        Assert.Contains("metadata does not match rules/javascript.json: sample-sql", failure.Message);
+    }
+
+    [Theory]
+    [InlineData("missing", "relationship sources do not match")]
+    [InlineData("wrong-id", "relationship sources do not match")]
+    [InlineData("empty-path", "Invalid catalog relationship source")]
+    public void VerificationRejectsInvalidRelationshipSourceMappings(string change, string diagnostic)
+    {
+        using var repo = Fixture();
+        repo.Write("queries/relations.yml", Relations);
+        Build(repo, "catalog.zip");
+        string path = Path.Combine(repo.Root, "catalog.zip");
+        EditManifest(path, manifest =>
+        {
+            var sources = manifest["relation_sources"]!.AsObject();
+            if (change == "empty-path") sources["query-path"] = "";
+            else
+            {
+                sources.Remove("query-path");
+                if (change == "wrong-id") sources["other-path"] = "queries/relations.yml";
+            }
+        });
+        var pack = CatalogPack.FromFile(path);
+        var failure = Assert.Throws<InvalidDataException>(pack.Verify);
+        Assert.Contains(diagnostic, failure.Message);
+        Assert.Throws<InvalidDataException>(() => pack.RelationSource("query-path"));
+    }
+
+    [Fact]
+    public void VerificationAcceptsTheLegacyRelationshipSourceFallback()
+    {
+        using var repo = Fixture();
+        repo.Write("queries/relations.yml", Relations);
+        Build(repo, "catalog.zip");
+        string path = Path.Combine(repo.Root, "catalog.zip");
+        EditManifest(path, manifest => manifest.Remove("relation_sources"));
+        var pack = CatalogPack.FromFile(path);
+        pack.Verify();
+        Assert.Equal("rules/relations/security-paths.yml", pack.RelationSource("query-path"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void VerificationRejectsInvalidAndTruncatedArchives(bool truncated)
+    {
+        using var repo = Fixture();
+        Build(repo, "catalog.zip");
+        string path = Path.Combine(repo.Root, "catalog.zip");
+        byte[] bytes = truncated ? File.ReadAllBytes(path)[..^22] : "not a ZIP archive"u8.ToArray();
+        File.WriteAllBytes(path, bytes);
+        Assert.Throws<InvalidDataException>(CatalogPack.FromFile(path).Verify);
     }
 
     [Fact]
@@ -622,5 +685,17 @@ public sealed class CatalogPackTests
     {
         using var stream = archive.GetEntry(name)!.Open();
         return JsonDocument.Parse(stream);
+    }
+
+    private static void EditManifest(string path, Action<JsonObject> edit)
+    {
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Update);
+        var entry = zip.GetEntry("manifest.json")!;
+        JsonObject manifest;
+        using (var input = entry.Open()) manifest = JsonNode.Parse(input)!.AsObject();
+        edit(manifest);
+        entry.Delete();
+        using var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open());
+        writer.Write(manifest.ToJsonString());
     }
 }

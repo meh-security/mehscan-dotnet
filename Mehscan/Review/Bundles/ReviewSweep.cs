@@ -64,6 +64,7 @@ internal static partial class ReviewBundles
                 card.Remove(field, out var node);
                 question[field] = node;
             }
+            if (card.Remove("open_questions", out var openQuestions)) question["open_questions"] = openQuestions;
             int index = questions.FindIndex(q => JsonNode.DeepEquals(question, q));
             if (index < 0) { index = questions.Count; questions.Add(question); }
             card["question_id"] = "question-" + (index + 1).ToString(CultureInfo.InvariantCulture);

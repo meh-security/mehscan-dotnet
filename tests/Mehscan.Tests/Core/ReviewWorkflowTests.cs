@@ -7,6 +7,36 @@ namespace Mehscan.Core.Tests;
 public sealed class ReviewWorkflowTests
 {
     [Fact]
+    public void ReviewSweepSharesCatalogQuestionsAcrossMatchingReviews()
+    {
+        using var source = new TestRepository();
+        using var artifacts = new TestRepository();
+        source.Write("Catalog.cs", """
+            using System.Data.SqlClient;
+            using Microsoft.AspNetCore.Mvc;
+            class Catalog : ControllerBase {
+                [HttpGet] public object Read([FromQuery] string query) => new SqlCommand(query);
+                [HttpGet] public object Find([FromQuery] string query) => new SqlCommand(query);
+            }
+            """);
+        string output = Path.Combine(artifacts.Root, "run");
+        var manifest = ReviewBundles.BuildRun(source.Root, output, 6, false, 128_000, 5, null, default, null);
+        Assert.Equal(2, (int?)manifest["review_count"]);
+        string request = Assert.Single(Directory.GetFiles(Path.Combine(output, "requests"), "*.json"));
+        var sweep = ReviewBundles.View(request, null);
+        var question = Assert.Single(sweep["questions"]!.AsArray())!;
+        string? control = CatalogPack.Current.Read("questions.json").GetProperty("controls").GetProperty("DatabaseQuery").GetString();
+        Assert.Single(question["open_questions"]!.AsArray(), item => (string?)item == control);
+        var reviews = sweep["reviews"]!.AsArray();
+        Assert.Equal(2, reviews.Count);
+        Assert.All(reviews, review =>
+        {
+            Assert.Equal((string?)question["id"], (string?)review!["question_id"]);
+            Assert.Null(review!["open_questions"]);
+        });
+    }
+
+    [Fact]
     public void ClosedManualValuePlanExtendsOnceAndKeepsItsOriginalReceipt()
     {
         using var source = new TestRepository();

@@ -19,7 +19,7 @@ Set `MEHSCAN_CATALOG` to an absolute ZIP path for a workflow that invokes the sc
 
 The **Build standalone rule catalog** job publishes the ZIP and its SHA-256 file as the `mehscan-rule-catalog` artifact. Select **Build only the standalone rule catalog** when dispatching **Build and test** to run this job by itself.
 
-`catalog info` reports the active source, catalog format version, semantic revision, rule count, and section count. `catalog verify` reads every declared section and checks JSON shape, checksums, and exact ZIP membership, including duplicate or missing entries. Ordinary scan commands continue to load sections on demand.
+`catalog info` reports the active source, catalog format version, semantic revision, rule count, and section count. `catalog verify` reads every declared section and checks JSON shape, checksums, and exact ZIP membership, including duplicate or missing entries. It also checks that manifest rule metadata and relationship sources match their sections. Ordinary scan commands continue to load sections on demand.
 
 ## Test the catalog transition
 
@@ -32,7 +32,7 @@ python3 -B docs/catalog_pilot_checks.py corpus "$SCANNER" "$CATALOG" --fixtures 
 MEHSCAN_CATALOG="$CATALOG" python3 -B docs/catalog_adapter_checks.py "$REVIEWER" "$SCANNER"
 ```
 
-The external check adds a rule using the standalone compiler, scans with the same binary, and exercises inventory rejection after upgrades and rollbacks. It also compares file-list and Git scopes in files, full, and impact modes. The corpus check compares evidence, JSON reports, review jobs, and raw JavaScript and TypeScript matches. Each platform package runs the installed review workflow with the external catalog.
+The external check adds a rule using the standalone compiler, scans with the same binary, and exercises inventory rejection after upgrades and rollbacks. It compares file-list and Git scopes in files, full, and impact modes. It also changes a catalog question and checks that the compact review carries the new text once and the native response schema binds to the new bundle. The corpus check compares evidence, JSON reports, review jobs, and raw JavaScript and TypeScript matches. Each platform package runs the installed review workflow with the external catalog.
 
 ## Find the owning family
 

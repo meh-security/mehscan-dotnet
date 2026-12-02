@@ -551,6 +551,52 @@ public sealed class CatalogPackTests
         var pack = CatalogPack.FromFile(path);
         var failure = Assert.Throws<InvalidDataException>(() => pack.Read("questions.json"));
         Assert.Contains(diagnostic, failure.Message);
+        var verification = Assert.Throws<InvalidDataException>(pack.Verify);
+        Assert.Contains(diagnostic, verification.Message);
+    }
+
+    [Theory]
+    [InlineData("duplicate")]
+    [InlineData("missing")]
+    [InlineData("unlisted")]
+    public void VerificationRequiresTheExactDeclaredZipEntries(string change)
+    {
+        using var repo = Fixture();
+        Build(repo, "catalog.zip");
+        string path = Path.Combine(repo.Root, "catalog.zip");
+        CatalogPack.FromFile(path).Verify();
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Update))
+        {
+            if (change == "missing") zip.GetEntry("questions.json")!.Delete();
+            else zip.CreateEntry(change == "duplicate" ? "questions.json" : "extra.json");
+        }
+        var pack = CatalogPack.FromFile(path);
+        Assert.Equal(1, pack.FormatVersion);
+        var failure = Assert.Throws<InvalidDataException>(pack.Verify);
+        Assert.Contains("ZIP entries do not match", failure.Message);
+    }
+
+    [Fact]
+    public void VerificationRejectsManifestMembershipThatDiffersFromTheShard()
+    {
+        using var repo = Fixture();
+        repo.Write("code/sql.yml", Rule + "\n" + Rule.Replace("sample-sql", "extra-sql", StringComparison.Ordinal));
+        Build(repo, "catalog.zip");
+        string path = Path.Combine(repo.Root, "catalog.zip");
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Update))
+        {
+            var entry = zip.GetEntry("manifest.json")!;
+            JsonObject manifest;
+            using (var input = entry.Open()) manifest = JsonNode.Parse(input)!.AsObject();
+            var rules = manifest["rules"]!.AsArray();
+            rules.Add(rules[0]!.DeepClone());
+            rules.RemoveAt(0);
+            entry.Delete();
+            using var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open());
+            writer.Write(manifest.ToJsonString());
+        }
+        var failure = Assert.Throws<InvalidDataException>(CatalogPack.FromFile(path).Verify);
+        Assert.Contains("membership does not match", failure.Message);
     }
 
     [Fact]

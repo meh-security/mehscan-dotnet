@@ -6,13 +6,47 @@ on:
     branches: [main]
     tags: ['v*.*.*']
   workflow_dispatch:
+    inputs:
+      catalog_only:
+        description: Build only the standalone rule catalog
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  catalog:
+    name: Build standalone rule catalog
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: 11.0.100
+
+      - name: Compile the YAML catalog
+        run: |
+          dotnet build tools/CatalogPack --configuration Release
+          dotnet tools/CatalogPack/bin/Release/net11.0/CatalogPack.dll \
+            rules Mehscan/Contracts/review-questions.json "$RUNNER_TEMP/catalog/rule-catalog.zip"
+          cd "$RUNNER_TEMP/catalog"
+          sha256sum rule-catalog.zip > rule-catalog.zip.sha256
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mehscan-rule-catalog
+          path: ${{ runner.temp }}/catalog/
+          if-no-files-found: error
+
   build-and-test:
     name: ${{ matrix.name }}
+    if: ${{ !inputs.catalog_only }}
+    needs: catalog
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -54,6 +88,11 @@ jobs:
       - name: Run solution tests
         run: dotnet test --solution Mehscan.slnx --configuration Release --no-build
 
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: mehscan-rule-catalog
+          path: ${{ runner.temp }}/catalog
+
       - name: Publish Native AOT
         shell: pwsh
         env:
@@ -72,6 +111,7 @@ jobs:
           git -C reviewer apply (Join-Path $env:GITHUB_WORKSPACE "scripts/installed-review-dotnet.patch")
           python scripts/build-package.py --rid $env:TARGET_RID --reviewer reviewer `
             --publish (Join-Path $env:RUNNER_TEMP "mehscan-publish") `
+            --catalog (Join-Path $env:RUNNER_TEMP "catalog/rule-catalog.zip") `
             --output (Join-Path $env:RUNNER_TEMP "mehscan-artifacts")
 
       - name: Verify catalog and advisory Action compatibility
@@ -82,20 +122,13 @@ jobs:
           MEHSCAN_REQUIRE_NATIVE_TESTS: 'true'
         run: |
           python -m pip install -r scripts/requirements-ci.txt
-          catalog="$RUNNER_TEMP/rule-catalog.zip"
+          catalog="$RUNNER_TEMP/catalog/rule-catalog.zip"
           compiler="../tools/CatalogPack/bin/Release/net11.0/CatalogPack.dll"
-          dotnet "$compiler" ../rules ../Mehscan/Contracts/review-questions.json "$catalog"
           python -B ../docs/catalog_pilot_checks.py external "$MEHSCAN_TEST_SCANNER" "$catalog" --compiler "$compiler"
+          python -B ../docs/catalog_pilot_checks.py corpus "$MEHSCAN_TEST_SCANNER" "$catalog" --fixtures tests/fixtures
           python -B ../docs/catalog_pilot_checks.py inventory "$MEHSCAN_TEST_SCANNER"
           MEHSCAN_CATALOG="$catalog" python -B ../docs/catalog_adapter_checks.py . "$MEHSCAN_TEST_SCANNER"
           python -B -m unittest discover -s tests/github_action
-
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: matrix.rid == 'linux-x64'
-        with:
-          name: mehscan-rule-catalog
-          path: ${{ runner.temp }}/rule-catalog.zip
-          if-no-files-found: error
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -132,7 +165,7 @@ jobs:
           shopt -s nullglob
           archives=(mehscan-dotnet-*.zip)
           test "${#archives[@]}" -eq 4
-          test -s rule-catalog.zip
+          sha256sum --check rule-catalog.zip.sha256
           for archive in "${archives[@]}"; do
             [[ "$archive" == "mehscan-dotnet-${GITHUB_REF_NAME}-"* ]]
             sha256sum --check "$archive.sha256"

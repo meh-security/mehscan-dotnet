@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using AstGrep;
 
 namespace Mehscan;
 
@@ -18,8 +19,9 @@ internal sealed class CatalogPack
     private readonly Lazy<ZipArchive> archive;
     private readonly Lazy<JsonElement> manifest;
 
-    private CatalogPack(Func<Stream> open)
+    private CatalogPack(Func<Stream> open, string? path = null)
     {
+        SourcePath = path;
         archive = new(() =>
         {
             var stream = open();
@@ -31,8 +33,9 @@ internal sealed class CatalogPack
 
     internal static CatalogPack FromFile(string path)
     {
+        path = Path.GetFullPath(path);
         byte[] snapshot = File.ReadAllBytes(path);
-        return new(() => new MemoryStream(snapshot, writable: false));
+        return new(() => new MemoryStream(snapshot, writable: false), path);
     }
 
     private JsonElement ReadManifest()
@@ -53,8 +56,11 @@ internal sealed class CatalogPack
     // v38 inventories produced before packs have no catalog revision. This is
     // the digest of the sections expanded from that exact legacy catalog.
     internal const string LegacyRevision = "90b811502729a3e85cc4ff0cc21eda91a016204e2e9fff2a1f01640fc10efa4c";
+    internal string? SourcePath { get; }
+    internal int FormatVersion => manifest.Value.GetProperty("version").GetInt32();
     internal string Revision => manifest.Value.GetProperty("revision").GetString()!;
     internal JsonElement Members => manifest.Value.GetProperty("rules");
+    internal int SectionCount => manifest.Value.GetProperty("sha256").GetPropertyCount();
 
     internal string RelationSource(string id) => manifest.Value.TryGetProperty("relation_sources", out var sources)
         ? "rules/" + sources.GetProperty(id).GetString()
@@ -68,6 +74,53 @@ internal sealed class CatalogPack
         if (Checksum(bytes) != expected.GetString())
             throw new InvalidDataException($"Rule catalog checksum mismatch: {path}");
         return JsonElement.Parse(bytes);
+    }
+
+    internal void Verify()
+    {
+        var shards = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var rules = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var member in Members.EnumerateArray())
+        {
+            if (member.ValueKind != JsonValueKind.Object || !member.TryGetProperty("language", out var language) ||
+                language.ValueKind != JsonValueKind.String || !Enum.TryParse<Language>(language.GetString(), true, out var syntax) ||
+                !string.Equals(Enum.GetName(syntax)?.ToLowerInvariant(), language.GetString(), StringComparison.Ordinal))
+                throw new InvalidDataException("Invalid catalog rule language");
+            string id = RuleId(member);
+            if (!rules.Add(id)) throw new InvalidDataException($"Duplicate catalog rule ID: {id}");
+            string shard = "rules/" + language.GetString() + ".json";
+            if (!shards.TryGetValue(shard, out var ids)) shards.Add(shard, ids = []);
+            ids.Add(id);
+        }
+        HashSet<string> sections = new(["guidance.json", "questions.json", "relations.json"], StringComparer.Ordinal);
+        sections.UnionWith(shards.Keys);
+        var hashes = manifest.Value.GetProperty("sha256");
+        if (SectionCount != sections.Count || !sections.SetEquals(hashes.EnumerateObject().Select(section => section.Name)))
+            throw new InvalidDataException("Rule catalog checksum index does not match its declared sections");
+        var zip = archive.Value;
+        lock (zip)
+        {
+            sections.Add("manifest.json");
+            if (zip.Entries.Count != sections.Count || !sections.SetEquals(zip.Entries.Select(entry => entry.FullName)))
+                throw new InvalidDataException("Rule catalog ZIP entries do not match its checksum index");
+            sections.Remove("manifest.json");
+        }
+        foreach (string section in sections.Order(StringComparer.Ordinal))
+        {
+            var contents = Read(section);
+            var expected = section is "guidance.json" or "questions.json" ? JsonValueKind.Object : JsonValueKind.Array;
+            if (contents.ValueKind != expected) throw new InvalidDataException($"Invalid catalog section: {section}");
+            if (shards.TryGetValue(section, out var ids) && !ids.SequenceEqual(contents.EnumerateArray().Select(RuleId), StringComparer.Ordinal))
+                throw new InvalidDataException($"Rule catalog membership does not match {section}");
+            if (section == "guidance.json" &&
+                (contents.GetPropertyCount() != rules.Count || !rules.SetEquals(contents.EnumerateObject().Select(guide => guide.Name))))
+                throw new InvalidDataException("Rule catalog guidance does not match its rules");
+        }
+
+        static string RuleId(JsonElement rule) =>
+            rule.ValueKind == JsonValueKind.Object && rule.TryGetProperty("id", out var id) &&
+            id.ValueKind == JsonValueKind.String && id.GetString() is { Length: > 0 } text
+                ? text : throw new InvalidDataException("Invalid catalog rule ID");
     }
 
     private byte[] ReadEntry(string path)

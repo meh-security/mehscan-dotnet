@@ -11,6 +11,7 @@ internal sealed class JavaScriptNavigation
 {
     private const int MaxDepth = 8, MaxNodes = 128, MaxEdges = 128, MaxFiles = 32;
     private const int MaxFileBytes = 262_144, MaxTotalBytes = 1_048_576;
+    private const int MaxCandidateVisits = 256;
     private readonly Dictionary<string, SourceFile> files;
     private readonly JavaScriptImports resolver;
 
@@ -80,6 +81,13 @@ internal sealed class JavaScriptNavigation
         internal JsonObject Follow(string path, string name)
         {
             var entry = new Member(path, name);
+            ReadReachableExports(entry);
+            var (candidates, incomplete) = ResolveCandidates(entry);
+            return BuildResult(entry, candidates, incomplete);
+        }
+
+        private void ReadReachableExports(Member entry)
+        {
             var queue = new Queue<(Member Item, int Depth)>();
             var seen = new HashSet<Member>();
             queue.Enqueue((entry, 0));
@@ -123,29 +131,20 @@ internal sealed class JavaScriptNavigation
                 }
                 nodes.Add((JsonNode)new JsonObject { ["path"] = item.Path, ["name"] = item.Name, ["hops"] = hops });
             }
+        }
+
+        private (HashSet<Member> Candidates, bool Incomplete) ResolveCandidates(Member entry)
+        {
             var found = new HashSet<Member>();
             var active = new HashSet<Member>();
             bool incomplete = false;
             int visits = 0;
             Collect(entry, 0);
-            bool ambiguous = found.Count > 1;
-            Member? candidate = found.Count == 1 && !Truncated && !incomplete && gaps.Count == 0 ? found.Single() : null;
-            return new()
-            {
-                ["entry_path"] = path, ["export_name"] = name,
-                ["status"] = candidate.HasValue ? "unique_source_candidate" : Truncated || incomplete || gaps.Count > 0 ? "incomplete" : "unresolved_or_ambiguous",
-                ["candidate"] = candidate is {} targetCandidate ? new JsonObject { ["path"] = targetCandidate.Path, ["name"] = targetCandidate.Name, ["adapted"] = false } : null,
-                ["nodes"] = nodes, ["gaps"] = gaps, ["resolver_incomplete"] = incomplete, ["ambiguous"] = ambiguous,
-                ["parsed_files"] = new JsonArray(modules.Keys.Order(StringComparer.Ordinal).Select(p => (JsonNode?)JsonValue.Create(p)).ToArray()),
-                ["parsed_bytes"] = parsedBytes,
-                ["limits"] = new JsonObject { ["depth"] = MaxDepth, ["nodes"] = MaxNodes, ["edges"] = MaxEdges, ["files"] = MaxFiles,
-                    ["file_bytes"] = MaxFileBytes, ["total_bytes"] = MaxTotalBytes },
-                ["scope"] = "Static source navigation only; runtime provider, selected build conditions and caller applicability remain unproven."
-            };
+            return (found, incomplete);
 
             void Collect(Member item, int depth)
             {
-                if (++visits > 256 || depth >= MaxDepth || !active.Add(item)) { incomplete = true; return; }
+                if (++visits > MaxCandidateVisits || depth >= MaxDepth || !active.Add(item)) { incomplete = true; return; }
                 if (links.TryGetValue(item, out var children))
                 {
                     foreach (var (target, local) in children)
@@ -155,6 +154,24 @@ internal sealed class JavaScriptNavigation
                 else incomplete = true;
                 active.Remove(item);
             }
+        }
+
+        private JsonObject BuildResult(Member entry, HashSet<Member> found, bool incomplete)
+        {
+            bool ambiguous = found.Count > 1;
+            Member? candidate = found.Count == 1 && !Truncated && !incomplete && gaps.Count == 0 ? found.Single() : null;
+            return new()
+            {
+                ["entry_path"] = entry.Path, ["export_name"] = entry.Name,
+                ["status"] = candidate.HasValue ? "unique_source_candidate" : Truncated || incomplete || gaps.Count > 0 ? "incomplete" : "unresolved_or_ambiguous",
+                ["candidate"] = candidate is {} targetCandidate ? new JsonObject { ["path"] = targetCandidate.Path, ["name"] = targetCandidate.Name, ["adapted"] = false } : null,
+                ["nodes"] = nodes, ["gaps"] = gaps, ["resolver_incomplete"] = incomplete, ["ambiguous"] = ambiguous,
+                ["parsed_files"] = new JsonArray(modules.Keys.Order(StringComparer.Ordinal).Select(p => (JsonNode?)JsonValue.Create(p)).ToArray()),
+                ["parsed_bytes"] = parsedBytes,
+                ["limits"] = new JsonObject { ["depth"] = MaxDepth, ["nodes"] = MaxNodes, ["edges"] = MaxEdges, ["files"] = MaxFiles,
+                    ["file_bytes"] = MaxFileBytes, ["total_bytes"] = MaxTotalBytes },
+                ["scope"] = "Static source navigation only; runtime provider, selected build conditions and caller applicability remain unproven."
+            };
         }
 
         private JavaScriptModule? Load(string path)

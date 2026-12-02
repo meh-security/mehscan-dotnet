@@ -8,17 +8,20 @@ internal sealed record MatchReport(string Root, string Analysis, FileMatches<Rul
 
 internal static class Scanner
 {
-    internal readonly record struct Hit(RulePattern Rule, Pattern.Matcher Matcher, int Node, Location Location, int SequelizeParameters)
+    internal readonly record struct Hit(RulePattern Rule, Pattern.Matcher Matcher, int Node, Location Location,
+        (string Variable, int Node)? CaptureOverride)
     {
-        public int? CaptureFirstNode(string variable) => variable == "SEQUELIZE_OPTIONS" && SequelizeParameters >= 0
-            ? SequelizeParameters : Matcher.CaptureFirstNode(variable);
+        private int? OverrideNode(string variable) =>
+            CaptureOverride is {} capture && capture.Variable == variable ? capture.Node : null;
+
+        public int? CaptureFirstNode(string variable) => OverrideNode(variable) ?? Matcher.CaptureFirstNode(variable);
 
         public Dictionary<string, SourceMatch> Captures(SourceText source, SyntaxTree tree)
         {
             var captures = new Dictionary<string, SourceMatch>(StringComparer.Ordinal);
             foreach (var (role, variable) in Rule.Captures)
-                if (variable == "SEQUELIZE_OPTIONS" && SequelizeParameters >= 0)
-                    captures.Add(role, source.Match(tree[SequelizeParameters].Start, tree[SequelizeParameters].End, true));
+                if (OverrideNode(variable) is int node)
+                    captures.Add(role, source.Match(tree[node].Start, tree[node].End, true));
                 else if (Matcher.Capture(variable) is {} range)
                     captures.Add(role, source.Match(range.Start, range.End, true));
             return captures;
@@ -134,19 +137,16 @@ internal static class Scanner
             profile.Count("declarative_patterns_skipped", search.ConsideredPatternCount - executed);
         }
         if (search.ActivePatternCount == 0) yield break;
+        bool javascript = JavaScriptAnalysis.Supports(tree.Language);
         var seen = new HashSet<(string, int, int)>();
         foreach (var (rule, index, matcher) in search.FindAll())
         {
-            int parameters = -1;
-            if (rule.Captures.TryGetValue("parameters", out var capture) && capture == "SEQUELIZE_OPTIONS")
-            {
-                parameters = JavaScriptAnalysis.SequelizeBoundParameters(tree, matcher.CaptureFirstNode(capture) ?? -1);
-                if (parameters < 0) continue;
-            }
+            (string Variable, int Node)? capture = null;
+            if (javascript && !JavaScriptAnalysis.TryResolveParameterCapture(tree, rule, matcher, out capture)) continue;
             var node = tree[index];
             if (!seen.Add((rule.Definition.Id, node.Start, node.End))) continue;
             var location = source.Locate(node.Start, node.End);
-            if (lines == null || Overlaps(lines, location)) yield return new(rule, matcher, index, location, parameters);
+            if (lines == null || Overlaps(lines, location)) yield return new(rule, matcher, index, location, capture);
         }
     }
 

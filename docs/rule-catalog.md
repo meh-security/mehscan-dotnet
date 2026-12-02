@@ -1,6 +1,38 @@
 # Authoring and inspecting the .NET rule catalog
 
-The .NET build compiles the YAML under `rules/` and the review-question contract into the CLI's embedded ZIP. The scanner, review renderer and inspection commands read the expanded pack.
+The .NET build compiles the YAML under `rules/` and the review-question contract into the CLI's default catalog ZIP. The scanner, review renderer and inspection commands can also load a separately built ZIP.
+
+## Build and load a standalone catalog
+
+Build the compiler once with the .NET 11 SDK. Run the same compiler again after YAML or review-question edits to produce a new catalog without rebuilding the scanner.
+
+```sh
+dotnet build tools/CatalogPack -c Release
+dotnet tools/CatalogPack/bin/Release/net11.0/CatalogPack.dll \
+  rules Mehscan/Contracts/review-questions.json rule-catalog.zip
+mehscan --catalog ./rule-catalog.zip catalog verify
+mehscan --catalog ./rule-catalog.zip catalog explain kotlin-jdbc-prepare-query
+mehscan --catalog ./rule-catalog.zip scan ./project --format json
+```
+
+Set `MEHSCAN_CATALOG` to an absolute ZIP path for a workflow that invokes the scanner several times, including review workers. The global `--catalog` option overrides the environment for one invocation. Each process reads the selected ZIP once into memory and decompresses individual sections on demand. Use one versioned ZIP path throughout a review. Changing the catalog's semantic revision requires rebuilding the inventory, and the reviewer continues to use its pinned response schema.
+
+The **Build standalone rule catalog** job publishes the ZIP and its SHA-256 file as the `mehscan-rule-catalog` artifact. Select **Build only the standalone rule catalog** when dispatching **Build and test** to run this job by itself.
+
+`catalog info` reports the active source, catalog format version, semantic revision, rule count, and section count. `catalog verify` reads every declared section and checks JSON shape, checksums, and exact ZIP membership, including duplicate or missing entries. It also checks that manifest rule metadata and relationship sources match their sections. Ordinary scan commands continue to load sections on demand.
+
+## Test the catalog transition
+
+Run these checks against a built scanner and the standalone ZIP generated from the same checkout. Set `FIXTURES` to a directory containing fixture repositories. CI uses the fixture corpus from the pinned reviewer checkout.
+
+```sh
+python3 -B docs/catalog_pilot_checks.py external "$SCANNER" "$CATALOG" \
+  --compiler tools/CatalogPack/bin/Release/net11.0/CatalogPack.dll
+python3 -B docs/catalog_pilot_checks.py corpus "$SCANNER" "$CATALOG" --fixtures "$FIXTURES"
+MEHSCAN_CATALOG="$CATALOG" python3 -B docs/catalog_adapter_checks.py "$REVIEWER" "$SCANNER"
+```
+
+The external check adds a rule using the standalone compiler, scans with the same binary, and exercises inventory rejection after upgrades and rollbacks. It compares file-list and Git scopes in files, full, and impact modes. It also changes a catalog question and checks that the compact review carries the new text once and the native response schema binds to the new bundle. The corpus check compares evidence, JSON reports, review jobs, and raw JavaScript and TypeScript matches. Each platform package runs the installed review workflow with the external catalog.
 
 ## Find the owning family
 

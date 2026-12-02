@@ -6,6 +6,8 @@ Check the ZIP against its companion SHA-256 file. On Linux, run `sha256sum --che
 
 Extract the whole ZIP to a directory you control. On Linux and macOS, run `chmod +x mehscan` if your extractor leaves the executable bit unset, then run `./mehscan --version`. On Windows, run `.\mehscan.exe --version` in PowerShell. Use the scanner's full path or add the containing directory to PATH. Keep both native libraries beside the executable.
 
+The scanner has an embedded rule catalog. To use a standalone update, download `rule-catalog.zip` and its SHA-256 file from **mehscan-rule-catalog**. Check the digest and run `mehscan --catalog PATH catalog verify`. Set `MEHSCAN_CATALOG` to the absolute ZIP path before launching the review skill or worker so its scanner calls use that revision. Rebuild saved inventories after switching semantic revisions.
+
 Use `skills/mehscan-security/SKILL.md` from the extracted archive with the scanner from that directory. For explicit automation, point the worker or advisory Action at the same executable. [Worker guide](https://github.com/meh-security/mehscan/blob/v0.20.0/docs/review-worker.md) · [GitHub Action](https://github.com/meh-security/mehscan/blob/v0.20.0/docs/github-action.md)
 
 The public installers use the public Mehscan repository's release and provenance policy. Use this preview archive's extraction procedure for .NET builds.

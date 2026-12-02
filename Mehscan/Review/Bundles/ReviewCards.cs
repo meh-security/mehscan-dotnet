@@ -126,6 +126,8 @@ internal static partial class ReviewBundles
             ["nearby_locations"] = MapObjects(facts.Where(f => Str(f["role"]) != "framework_context" && f["location"]?["path"] != null &&
                 Str(f["location"]?["path"]) != Str(location["path"])).Take(2).Select(f => FactLocation(f, "symbol")))
         };
+        var openQuestions = Words(review, "open_questions").Except(Words(decision, "unresolved"), StringComparer.Ordinal).ToArray();
+        if (openQuestions.Length > 0) card["open_questions"] = JsonStrings(openQuestions);
         var dependencies = anchor["context"]?["configuration_dependencies"] as JsonArray;
         var availability = anchor["context"]?["availability"];
         if (availability != null && (dependencies is { Count: > 0 } ||

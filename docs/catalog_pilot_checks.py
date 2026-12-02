@@ -2,11 +2,14 @@
 import argparse
 import hashlib
 import json
+import os
+import shutil
 import zipfile
 import subprocess
 import tempfile
 from pathlib import Path
 from difflib import unified_diff
+from concurrent.futures import ThreadPoolExecutor
 
 
 def compare(label, before, after):
@@ -82,9 +85,9 @@ def layout(baseline, candidate):
     print(f"PASS: {len(rules)} ordered rules, {len(ids)} ordered relationships, all payload bytes and semantic revision")
 
 
-def invoke(executable, args):
+def invoke(executable, args, env=None):
     run = subprocess.run([str(executable.resolve()), *map(str, args)],
-                         check=True, stdout=subprocess.PIPE, timeout=120)
+                         check=True, stdout=subprocess.PIPE, timeout=120, env=env)
     return json.loads(run.stdout)
 
 
@@ -121,8 +124,9 @@ def explanations(baseline, executable):
     print(f"PASS: catalog explain reproduced {count} rules and {len(relations)} relationships")
 
 
-def check_inventory_refused(executable, root, inventory, ids, output):
-    rejected = subprocess.run([str(executable.resolve()), "investigate", "review-bundles",
+def check_inventory_refused(executable, root, inventory, ids, output, catalog=None):
+    prefix = ["--catalog", str(catalog)] if catalog is not None else []
+    rejected = subprocess.run([str(executable.resolve()), *prefix, "investigate", "review-bundles",
                                str(root), "--inventory", str(inventory), "--review-ids", ids,
                                "--output", str(output)], capture_output=True, text=True, timeout=120)
     if rejected.returncode == 0 or "Rule catalog changed" not in rejected.stderr or output.exists():
@@ -201,6 +205,206 @@ class Catalog : ControllerBase {
             if prepare(rebuilt, policy, "rebuilt") != original[policy]:
                 raise ValueError(f"rebuilt {policy} selection or bound requests differ")
         print("PASS: incompatible inventory rejected and rebuilt Value and Comprehensive requests matched")
+
+
+def check_external_catalog(executable, pack, compiler):
+    checkout = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    env.pop("MEHSCAN_CATALOG", None)
+    external_env = dict(env, MEHSCAN_CATALOG=str(pack.resolve()))
+
+    def run(args, selected_env=env):
+        return invoke(executable, args, env=selected_env)
+
+    with tempfile.TemporaryDirectory(prefix="mehscan-external-catalog-") as temp:
+        work = Path(temp)
+        source = work / "source"
+        source.mkdir()
+        (source / "Catalog.cs").write_text("""using System.Data.SqlClient;
+using System.IO;
+class Catalog {
+    object Query(string statement) => new SqlCommand(statement);
+    string Directory() => Path.GetFullPath("books");
+}
+""", encoding="utf-8")
+        scan = ["scan", source, "--format", "evidence"]
+        bundled = run(scan)
+        embedded = run(["catalog", "info"])
+        verified = run(["--catalog", pack, "catalog", "verify"])
+        if embedded["source"] != "embedded" or verified["source"] != "external" or not verified["verified"] or embedded["revision"] != verified["revision"]:
+            raise ValueError("standalone catalog does not match the installed scanner")
+        if run(scan, external_env) != bundled:
+            raise ValueError("standalone pack differs from the embedded catalog")
+        check_catalog_selection_errors(executable, pack, scan, bundled, work, env)
+
+        original = work / "original"
+        run(["investigate", "review-inventory", source, "--output", original])
+        queue = ["investigate", "review-inventory-list", "--selection", "comprehensive", "--inventory"]
+        reviews = run([*queue, original])["entries"]
+        if not reviews:
+            raise ValueError("catalog fixture must have an admitted review question")
+
+        rule_id = "csharp-external-fixture-path"
+        rules = work / "rules"
+        shutil.copytree(checkout / "rules", rules)
+        (rules / "filesystem/external-fixture.yml").write_text(f"""- id: {rule_id}
+  csharp_passes: [Archive]
+  version: 1
+  title: External catalog fixture
+  language: csharp
+  kind: validation
+  capability: path_canonicalization
+  confidence: medium
+  cwe: [CWE-22]
+  match:
+    any:
+      - pattern: 'Path.GetFullPath($PATH)'
+        captures: {{ path: PATH }}
+  ai: {{}}
+  provenance: {{ note: External catalog fixture }}
+""", encoding="utf-8")
+        revised = work / "updated.zip"
+        subprocess.run(["dotnet", compiler.resolve(), rules, checkout / "Mehscan/Contracts/review-questions.json", revised],
+                       check=True, timeout=120)
+        override = ["--catalog", revised]
+        observed = run([*override, *scan], external_env)["evidence"]
+        if sum(row["rule_id"] == rule_id for row in observed) != 1:
+            raise ValueError("modified ZIP did not add the rule to the installed engine")
+        if any(row["rule_id"] == rule_id for row in bundled["evidence"]):
+            raise ValueError("fixture rule must be exclusive to the modified catalog")
+        explanation = run([*override, "catalog", "explain", rule_id])
+        if explanation["source"] != "rules/filesystem/external-fixture.yml":
+            raise ValueError("catalog explain read a different pack than the scan")
+
+        ids = ",".join(row["review_id"] for row in reviews)
+        check_inventory_refused(executable, source, original, ids, work / "stale", catalog=revised)
+        updated = work / "rebuilt"
+        run([*override, "investigate", "review-inventory", source, "--output", updated])
+        if run([*queue, updated])["entries"] != reviews:
+            raise ValueError("new observation changed the fixture's review queue")
+        output = work / "bundles"
+        run([*override, "investigate", "review-bundles", source, "--inventory", updated,
+             "--review-ids", ids, "--output", output])
+        bound_requests(output, updated)
+        check_inventory_refused(executable, source, updated, ids, work / "rolled-back", catalog=pack)
+        print("PASS: catalog-only rule update, inventory rejection in both directions, and rebuilt review bundles")
+        check_scoped_catalog(executable, pack, work, env)
+        check_question_update(executable, compiler, checkout, work, env)
+
+
+def check_catalog_selection_errors(executable, pack, scan, bundled, work, env):
+    corrupt = work / "corrupt.zip"
+    corrupt.write_bytes(b"not a ZIP archive")
+    missing = work / "missing.zip"
+    invalid_env = dict(env, MEHSCAN_CATALOG=str(corrupt))
+    for args, selected_env in ((["--catalog"], env),
+                               (["--catalog", missing, "catalog", "info"], env),
+                               (["--catalog", corrupt, "catalog", "verify"], env),
+                               (["catalog", "info"], invalid_env)):
+        result = subprocess.run([str(executable.resolve()), *map(str, args)], env=selected_env,
+                                capture_output=True, timeout=30)
+        if result.returncode != 2 or result.stdout or not result.stderr.startswith(b"error: "):
+            raise ValueError("invalid catalog selection did not fail with a CLI diagnostic")
+    if invoke(executable, ["--catalog", pack, *scan], env=invalid_env) != bundled:
+        raise ValueError("explicit valid catalog did not override the corrupt environment selection")
+    print("PASS: missing and corrupt catalogs fail cleanly, and an explicit valid ZIP restores normal output")
+
+
+def check_question_update(executable, compiler, checkout, work, env):
+    source = work / "question-source"
+    source.mkdir()
+    (source / "Catalog.cs").write_text("""using System.Data.SqlClient;
+using Microsoft.AspNetCore.Mvc;
+class Catalog : ControllerBase {
+    [HttpGet] public object Read([FromQuery] string query) => new SqlCommand(query);
+}
+""", encoding="utf-8")
+    questions = json.loads((checkout / "Mehscan/Contracts/review-questions.json").read_bytes())
+    original = questions["controls"]["DatabaseQuery"]
+    replacement = "Verify the fixture query binds its parameters."
+    questions["controls"]["DatabaseQuery"] = replacement
+    updated_questions = work / "review-questions.json"
+    updated_questions.write_text(json.dumps(questions), encoding="utf-8")
+    revised = work / "question-update.zip"
+    subprocess.run(["dotnet", compiler.resolve(), checkout / "rules", updated_questions, revised], check=True, timeout=120)
+    schemas, review_ids, fingerprints = [], [], []
+    for prefix, text, label in (([], original, "original"), (["--catalog", revised], replacement, "updated")):
+        output = work / f"questions-{label}"
+        manifest = invoke(executable, [*prefix, "investigate", "review-bundles", source, "--output", output], env=env)
+        if manifest["review_count"] != 1:
+            raise ValueError("question fixture must render one review")
+        request, = (output / "requests").glob("*.json")
+        payload = request.read_text(encoding="utf-8")
+        if text not in payload:
+            raise ValueError(f"{label} review request is missing the selected catalog's question")
+        sweep = invoke(executable, [*prefix, "investigate", "review-sweep", "--bundle", request], env=env)
+        if sum(question.get("open_questions", []).count(text) for question in sweep["questions"]) != 1:
+            raise ValueError(f"{label} compact review must carry the selected catalog's question once")
+        bundle = json.loads(payload)
+        review_ids.append(bundle["review_ids"])
+        schema = invoke(executable, [*prefix, "investigate", "review-response-schema", "--bundle", request], env=env)
+        fingerprint = schema["properties"]["bundle_fingerprint"].pop("const")
+        if fingerprint != bundle["bundle_fingerprint"]:
+            raise ValueError("native response schema does not bind to its own bundle")
+        fingerprints.append(fingerprint)
+        schemas.append(schema)
+    if review_ids[0] != review_ids[1] or fingerprints[0] == fingerprints[1] or schemas[0] != schemas[1]:
+        raise ValueError("question update must preserve the review ID and schema shape and rebind the bundle")
+    print("PASS: question-only update reaches the compact review, rebinds the bundle, and preserves the response contract")
+
+
+def check_scoped_catalog(executable, pack, work, env):
+    source = work / "scoped"
+    source.mkdir()
+    changed = source / "Changed.kt"
+    changed.write_text('fun read(statement: java.sql.Statement) = statement.executeQuery("SELECT 1")\n', encoding="utf-8")
+    (source / "Context.kt").write_text('fun existing(statement: java.sql.Statement) = statement.executeQuery("SELECT 2")\n',
+                                      encoding="utf-8")
+    files = work / "changed-files.txt"
+    files.write_text("Changed.kt\n", encoding="utf-8")
+    git = ["git", "-C", source]
+    for arguments in (["init", "-q"], ["add", "."],
+                      ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.org", "commit", "-qm", "Baseline"]):
+        subprocess.run([*git, *arguments], check=True, timeout=30)
+    changed.write_text('fun read(statement: java.sql.Statement) = statement.executeQuery("SELECT 3")\n', encoding="utf-8")
+    for selector in (["--files-from", files], ["--changed-from", "HEAD"]):
+        for mode in ("files", "full", "impact"):
+            for format_name in ("evidence", "json"):
+                args = ["scan", source, *selector, "--diff-mode", mode, "--format", format_name]
+                if invoke(executable, args, env=env) != invoke(executable, ["--catalog", pack, *args], env=env):
+                    raise ValueError(f"catalog parity failed for {selector[0]} {mode} {format_name}")
+    print("PASS: file-list and Git scopes matched in files, full and impact modes for evidence and JSON")
+
+
+def check_catalog_corpus(executable, pack, fixtures):
+    roots = sorted(root for root in fixtures.iterdir() if root.is_dir())
+    if not roots:
+        raise ValueError("expected at least one fixture directory")
+    override = ["--catalog", pack]
+    env = os.environ.copy()
+    env.pop("MEHSCAN_CATALOG", None)
+
+    def matching(root, label, args):
+        before = invoke(executable, args, env=env)
+        if before != invoke(executable, [*override, *args], env=env):
+            raise ValueError(f"{root.name}: {label} differs with the standalone catalog")
+        return before
+
+    def compare_fixture(root):
+        results = matching(root, "evidence", ["scan", root, "--format", "evidence"])
+        matching(root, "JSON", ["scan", root, "--format", "json"])
+        has_reviews = bool(results["evidence"])
+        if has_reviews:
+            matching(root, "review jobs", ["investigate", "review-jobs", root, "--limit", "100"])
+        return len(results["evidence"]), len(results.get("security_paths") or []), int(has_reviews)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        evidence, paths, reviews = map(sum, zip(*pool.map(compare_fixture, roots)))
+    raw = [root for root in roots if any(path.suffix in (".js", ".ts", ".tsx") for path in root.rglob("*"))][:10]
+    for root in raw:
+        matching(root, "raw matches", ["scan", root, "--format", "matches"])
+    print(f"PASS: {len(roots)} fixtures matched in evidence and JSON, covering {evidence} evidence rows and {paths} paths")
+    print(f"PASS: {reviews} review-job reports and {len(raw)} raw matcher reports matched")
 
 
 def parity(baseline, candidate, catalog_changed=False, php=False):
@@ -308,11 +512,13 @@ function catalog(PDO $pdo, string $lookup, bool $archive) {
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["contracts", "pack", "cli", "explain", "layout", "inventory"])
+    parser.add_argument("mode", choices=["contracts", "pack", "cli", "explain", "layout", "inventory", "external", "corpus"])
     parser.add_argument("baseline", type=Path, help="baseline checkout, pack ZIP, or CLI executable")
     parser.add_argument("candidate", nargs="?", type=Path, help="candidate checkout, pack ZIP, or CLI executable")
     parser.add_argument("--catalog-changed", action="store_true", help="Compare rebuilt inventories after an expected catalog revision change")
     parser.add_argument("--php", action="store_true", help="Add the managed PHP fixture to the CLI parity comparison")
+    parser.add_argument("--compiler", type=Path, help="Path to the built CatalogPack.dll for external mode")
+    parser.add_argument("--fixtures", type=Path, help="Parent directory of fixture repositories for corpus mode")
     args = parser.parse_args()
     if args.mode == "inventory":
         if args.candidate is not None:
@@ -328,5 +534,13 @@ if __name__ == "__main__":
         explanations(args.baseline, args.candidate)
     elif args.mode == "layout":
         layout(args.baseline, args.candidate)
+    elif args.mode == "external":
+        if args.compiler is None:
+            parser.error("external mode requires --compiler")
+        check_external_catalog(args.baseline, args.candidate, args.compiler)
+    elif args.mode == "corpus":
+        if args.fixtures is None:
+            parser.error("corpus mode requires --fixtures")
+        check_catalog_corpus(args.baseline, args.candidate, args.fixtures)
     else:
         parity(args.baseline, args.candidate, args.catalog_changed, args.php)

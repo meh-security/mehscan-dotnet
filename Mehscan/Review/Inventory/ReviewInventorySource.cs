@@ -18,7 +18,7 @@ internal static partial class ReviewBundles
         var cache = FindingContract.ReadInventory(document);
         root = BoundRoot(root);
         Require(Str(cache["schema_version"]) == "38", "Unsupported review inventory version");
-        Require((Str(cache["rule_catalog_revision"]) ?? CatalogPack.LegacyRevision) == CatalogPack.Bundled.Revision,
+        Require((Str(cache["rule_catalog_revision"]) ?? CatalogPack.LegacyRevision) == CatalogPack.Current.Revision,
             "Rule catalog changed; rebuild the review inventory");
         var scan = cache["scan"]!.AsObject();
         if (scan["impact_scope"] is JsonObject scope) CheckSnapshot(scope, root);

@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Mehscan.CatalogBuild;
 using Mehscan.Testing;
 
@@ -240,7 +241,7 @@ public sealed class CatalogPackTests
     [Fact]
     public void CatalogSourcesUseTheirOwningFamilies()
     {
-        var pack = CatalogPack.Bundled;
+        var pack = CatalogPack.Current;
         foreach (var rule in pack.Members.EnumerateArray())
         {
             string source = rule.GetProperty("source").GetString()!;
@@ -506,7 +507,7 @@ public sealed class CatalogPackTests
     [Fact]
     public void LdapEdgesKeepSeparateOperandsControlsAndProvenance()
     {
-        var rows = CatalogPack.Bundled.Read("relations.json").EnumerateArray()
+        var rows = CatalogPack.Current.Read("relations.json").EnumerateArray()
             .Where(row => row.GetProperty("sink").GetProperty("capability").GetString() == "ldap_query").ToArray();
         Assert.Contains(rows, r => Matches(r, "filter", "ldap_filter_encoding"));
         Assert.Contains(rows, r => Matches(r, "distinguished_name", "ldap_distinguished_name_encoding"));
@@ -526,28 +527,175 @@ public sealed class CatalogPackTests
     }
 
     [Theory]
-    [InlineData(true, "Unsupported rule catalog version")]
-    [InlineData(false, "checksum mismatch")]
-    public void ReaderRejectsIncompatibleOrCorruptPack(bool futureVersion, string diagnostic)
+    [InlineData("version", "Unsupported rule catalog version")]
+    [InlineData("revision", "revision does not match")]
+    [InlineData("section", "checksum mismatch")]
+    public void ReaderRejectsIncompatibleOrCorruptPack(string field, string diagnostic)
     {
         using var repo = Fixture();
         Build(repo, "catalog.zip");
         string path = Path.Combine(repo.Root, "catalog.zip");
         using (var zip = ZipFile.Open(path, ZipArchiveMode.Update))
         {
-            string entry = futureVersion ? "manifest.json" : "questions.json";
+            string entry = field == "section" ? "questions.json" : "manifest.json";
+            JsonObject content;
+            using (var input = zip.GetEntry(entry)!.Open())
+                content = JsonNode.Parse(input)!.AsObject();
+            if (field == "version") content["version"] = 999;
+            else if (field == "revision") content["revision"] = new string('0', 64);
+            else content.Clear();
             zip.GetEntry(entry)!.Delete();
             using var writer = new StreamWriter(zip.CreateEntry(entry).Open());
-            writer.Write(futureVersion ? """{"version":999}""" : "{}");
+            writer.Write(content.ToJsonString());
         }
-        var pack = new CatalogPack(() => File.OpenRead(path));
+        var pack = CatalogPack.FromFile(path);
         var failure = Assert.Throws<InvalidDataException>(() => pack.Read("questions.json"));
         Assert.Contains(diagnostic, failure.Message);
+        var verification = Assert.Throws<InvalidDataException>(pack.Verify);
+        Assert.Contains(diagnostic, verification.Message);
+    }
+
+    [Theory]
+    [InlineData("duplicate")]
+    [InlineData("missing")]
+    [InlineData("unlisted")]
+    public void VerificationRequiresTheExactDeclaredZipEntries(string change)
+    {
+        using var repo = Fixture();
+        Build(repo, "catalog.zip");
+        string path = Path.Combine(repo.Root, "catalog.zip");
+        CatalogPack.FromFile(path).Verify();
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Update))
+        {
+            if (change == "missing") zip.GetEntry("questions.json")!.Delete();
+            else zip.CreateEntry(change == "duplicate" ? "questions.json" : "extra.json");
+        }
+        var pack = CatalogPack.FromFile(path);
+        Assert.Equal(1, pack.FormatVersion);
+        var failure = Assert.Throws<InvalidDataException>(pack.Verify);
+        Assert.Contains("ZIP entries do not match", failure.Message);
+    }
+
+    [Fact]
+    public void VerificationRejectsManifestMembershipThatDiffersFromTheShard()
+    {
+        using var repo = Fixture();
+        repo.Write("code/sql.yml", Rule + "\n" + Rule.Replace("sample-sql", "extra-sql", StringComparison.Ordinal));
+        Build(repo, "catalog.zip");
+        string path = Path.Combine(repo.Root, "catalog.zip");
+        EditManifest(path, manifest =>
+        {
+            var rules = manifest["rules"]!.AsArray();
+            rules.Add(rules[0]!.DeepClone());
+            rules.RemoveAt(0);
+        });
+        var failure = Assert.Throws<InvalidDataException>(CatalogPack.FromFile(path).Verify);
+        Assert.Contains("membership does not match", failure.Message);
+    }
+
+    [Theory]
+    [InlineData("capability")]
+    [InlineData("cwe")]
+    public void VerificationRejectsRuleMetadataThatDiffersFromTheShard(string field)
+    {
+        using var repo = Fixture();
+        Build(repo, "catalog.zip");
+        string path = Path.Combine(repo.Root, "catalog.zip");
+        EditManifest(path, manifest =>
+        {
+            var member = manifest["rules"]![0]!;
+            member[field] = field == "capability" ? JsonValue.Create("filesystem_read") : new JsonArray((JsonNode)"CWE-22");
+        });
+        var failure = Assert.Throws<InvalidDataException>(CatalogPack.FromFile(path).Verify);
+        Assert.Contains("metadata does not match rules/javascript.json: sample-sql", failure.Message);
+    }
+
+    [Theory]
+    [InlineData("missing", "relationship sources do not match")]
+    [InlineData("wrong-id", "relationship sources do not match")]
+    [InlineData("empty-path", "Invalid catalog relationship source")]
+    public void VerificationRejectsInvalidRelationshipSourceMappings(string change, string diagnostic)
+    {
+        using var repo = Fixture();
+        repo.Write("queries/relations.yml", Relations);
+        Build(repo, "catalog.zip");
+        string path = Path.Combine(repo.Root, "catalog.zip");
+        EditManifest(path, manifest =>
+        {
+            var sources = manifest["relation_sources"]!.AsObject();
+            if (change == "empty-path") sources["query-path"] = "";
+            else
+            {
+                sources.Remove("query-path");
+                if (change == "wrong-id") sources["other-path"] = "queries/relations.yml";
+            }
+        });
+        var pack = CatalogPack.FromFile(path);
+        var failure = Assert.Throws<InvalidDataException>(pack.Verify);
+        Assert.Contains(diagnostic, failure.Message);
+        Assert.Throws<InvalidDataException>(() => pack.RelationSource("query-path"));
+    }
+
+    [Fact]
+    public void VerificationAcceptsTheLegacyRelationshipSourceFallback()
+    {
+        using var repo = Fixture();
+        repo.Write("queries/relations.yml", Relations);
+        Build(repo, "catalog.zip");
+        string path = Path.Combine(repo.Root, "catalog.zip");
+        EditManifest(path, manifest => manifest.Remove("relation_sources"));
+        var pack = CatalogPack.FromFile(path);
+        pack.Verify();
+        Assert.Equal("rules/relations/security-paths.yml", pack.RelationSource("query-path"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void VerificationRejectsInvalidAndTruncatedArchives(bool truncated)
+    {
+        using var repo = Fixture();
+        Build(repo, "catalog.zip");
+        string path = Path.Combine(repo.Root, "catalog.zip");
+        byte[] bytes = truncated ? File.ReadAllBytes(path)[..^22] : "not a ZIP archive"u8.ToArray();
+        File.WriteAllBytes(path, bytes);
+        Assert.Throws<InvalidDataException>(CatalogPack.FromFile(path).Verify);
+    }
+
+    [Fact]
+    public void ExternalCatalogReadsUnopenedSectionsFromItsOriginalSnapshot()
+    {
+        using var repo = Fixture();
+        Build(repo, "catalog.zip");
+        string path = Path.Combine(repo.Root, "catalog.zip");
+        var original = CatalogPack.FromFile(path);
+        repo.Write("code/sql.yml", Rule.Replace("sample-sql", "updated-sql", StringComparison.Ordinal));
+        Build(repo, "catalog.zip");
+        var updated = CatalogPack.FromFile(path);
+        File.Delete(path);
+
+        Assert.NotEqual(original.Revision, updated.Revision);
+        Parallel.Invoke(
+            () => Assert.Equal("sample-sql", original.Read("rules/javascript.json")[0].GetProperty("id").GetString()),
+            () => Assert.Equal("Which boundary?", original.Read("questions.json").GetProperty("controls").GetProperty("Write").GetString()),
+            () => Assert.Equal("updated-sql", updated.Read("rules/javascript.json")[0].GetProperty("id").GetString()));
     }
 
     private static JsonDocument Read(ZipArchive archive, string name)
     {
         using var stream = archive.GetEntry(name)!.Open();
         return JsonDocument.Parse(stream);
+    }
+
+    private static void EditManifest(string path, Action<JsonObject> edit)
+    {
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Update);
+        var entry = zip.GetEntry("manifest.json")!;
+        JsonObject manifest;
+        using (var input = entry.Open()) manifest = JsonNode.Parse(input)!.AsObject();
+        edit(manifest);
+        entry.Delete();
+        using var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open());
+        writer.Write(manifest.ToJsonString());
     }
 }

@@ -15,11 +15,9 @@ internal static partial class ReviewBundles
 
     public static JsonObject SourcePlanFromClose(string path, bool supporting)
     {
-        var (run, digest, generation) = Reporting.ClosedReport.ReadCloseBinding(path);
-        var project = Reporting.ProjectReceipt.Open(run);
-        Require((ulong?)project.Admitted?["generation"] == generation && Str(project.Admitted?["findings_sha256"]) == digest,
-            "Admitted project run differs from the close receipt");
-        Reporting.ProjectReceipt.Outside(project.SourceRoot, Path.Combine(Path.GetDirectoryName(run)!, "findings.json"));
+        var binding = Reporting.ClosedReport.ReadCloseBinding(path);
+        var project = Reporting.ProjectReceipt.Open(binding.Run);
+        Reporting.ClosedReport.CheckAdmittedProject(project, binding, "Admitted project run differs from the close receipt");
         var cache = ReadInventoryCache(project.Inventory, project.SourceRoot, out var fingerprint);
         Require(cache["scan"]!["impact_scope"] == null, "Comprehensive continuation requires a full-repository plan");
         var summary = Read(Path.Combine(project.Inventory, "inventory.json"));

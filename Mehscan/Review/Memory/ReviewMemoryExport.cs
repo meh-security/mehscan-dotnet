@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Mehscan.Reporting;
@@ -17,18 +16,16 @@ internal static partial class ReviewBundles
         using var file = File.OpenRead(path);
         using var parsed = JsonDocument.Parse(file, new JsonDocumentOptions { AllowDuplicateProperties = false });
         var receipt = parsed.RootElement;
-        var (projectPath, digest, generation) = ClosedReport.ReadCloseBinding(receipt);
+        var binding = ClosedReport.ReadCloseBinding(receipt);
+        var (projectPath, digest, generation) = binding;
         var descriptor = ProjectReceipt.Resolve(projectPath);
         var project = ProjectReceipt.Open(projectPath, descriptor);
         string root = project.SourceRoot, stream = Str(descriptor["stream"])!, store = Str(descriptor["memory_store"])!;
         if (sourceRoot != null)
             Require(Path.GetRelativePath(BoundRoot(root), BoundRoot(sourceRoot)) == ".", "Publication checkout differs from the closed project");
         ProjectReceipt.Outside(root, Path.GetFullPath(path));
-        Require(Num(project.Admitted?["generation"]) == generation && Str(project.Admitted?["findings_sha256"]) == digest, "Close receipt differs from the admitted project");
-        string findings = Path.Combine(Path.GetDirectoryName(projectPath)!, "findings.json");
-        ProjectReceipt.Outside(root, findings);
-        byte[] bytes = File.ReadAllBytes(findings);
-        Require(Convert.ToHexStringLower(SHA256.HashData(bytes)) == digest, "Findings differ from the admitted report");
+        string findings = ClosedReport.CheckAdmittedProject(project, binding, "Close receipt differs from the admitted project");
+        byte[] bytes = ClosedReport.ReadVerifiedFindings(findings, digest);
         using (var report = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 128 })) FindingContract.Read(report.RootElement, true);
         var memory = Typed(receipt, "memory", JsonValueKind.Object);
         Require(Text(memory, "status") == "retained" && Str(descriptor["memory"]?["reason"]) != "temporary_mode", "Export requires a retained close receipt");

@@ -272,14 +272,12 @@ internal sealed partial class NativeDocument(SourceFile file, SourceText source,
 
     private static PathStep Step(string kind, CallEvidence evidence) => new(kind, evidence.Location, evidence.Id);
 
-    internal static void RetainChanged(NativeDocument?[] documents, Dictionary<string, ChangedFile> changes)
+    internal static void RetainChanged(NativeDocument?[] documents, ScanContext context)
     {
-        bool Changed(Location location) => changes.TryGetValue(location.Path, out var changed) &&
-            (changed.ChangedLines is not { Length: > 0 } lines || Scanner.Overlaps(lines, location));
         var keep = new HashSet<string>(StringComparer.Ordinal);
         foreach (var doc in documents.OfType<NativeDocument>())
         {
-            doc.Paths.RemoveAll(p => !p.Steps.Any(s => Changed(s.Location)));
+            doc.Paths.RemoveAll(p => !p.Steps.Any(s => context.MatchesChangedScope(s.Location)));
             foreach (var path in doc.Paths)
             {
                 keep.Add(path.SourceEvidenceId);
@@ -289,7 +287,7 @@ internal sealed partial class NativeDocument(SourceFile file, SourceText source,
             }
             foreach (var item in doc.Evidence)
             {
-                if (!Changed(item.Location)) continue;
+                if (!context.MatchesChangedScope(item.Location)) continue;
                 keep.Add(item.Id);
                 if (item.RelatedEvidence != null) keep.UnionWith(item.RelatedEvidence);
             }

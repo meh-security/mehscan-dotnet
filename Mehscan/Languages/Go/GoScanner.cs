@@ -62,7 +62,6 @@ internal static class GoScanner
         return new(selected == null ? reports : reports.Where(r => selected.Contains(r.Coverage.Path)).ToArray(), rules);
 
         bool IsReported(Location location) => (selected == null || selected.Contains(location.Path)) &&
-            (context.Changes == null || context.Changes.TryGetValue(location.Path, out var file) &&
-                (file.ChangedLines is not { Length: > 0 } lines || Scanner.Overlaps(lines, location)));
+            context.MatchesChangedScope(location);
     }
 }

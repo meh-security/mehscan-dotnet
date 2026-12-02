@@ -77,25 +77,22 @@ internal static class PhpScanner
             reports[index] = new(new(file.Relative, "php", parseFailed[index] ? "parse_failed" : "scanned", evidence.Count,
                 parseFailed[index] ? "parser produced ERROR or missing nodes; retained evidence outside invalid syntax ranges" : null), evidence, paths);
         });
-        if (context.Changes != null || supporting.Length != 0) RetainPathEvidence(reports, documents, context.Changes);
+        if (context.Changes != null || supporting.Length != 0) RetainPathEvidence(reports, documents, context);
         return new(reports, [.. rules.Keys.Order(StringComparer.Ordinal)]);
     }
 
-    private static void RetainPathEvidence(FileEvidence<PhpEvidence>[] reports, PhpDocument?[] documents,
-        Dictionary<string, ChangedFile>? changes)
+    private static void RetainPathEvidence(FileEvidence<PhpEvidence>[] reports, PhpDocument?[] documents, ScanContext context)
     {
-        bool Changed(Location location) => changes?.GetValueOrDefault(location.Path) is {} file &&
-            (file.ChangedLines is not { Length: > 0 } lines || Scanner.Overlaps(lines, location));
-
         var paths = reports.SelectMany(report => report.Paths);
-        if (changes != null)
+        if (context.Changes != null)
         {
-            foreach (var report in reports) report.Paths.RemoveAll(path => !path.Steps.Any(step => Changed(step.Location)));
+            foreach (var report in reports)
+                report.Paths.RemoveAll(path => !path.Steps.Any(step => context.MatchesChangedScope(step.Location)));
             var retained = paths.SelectMany(path => path.Steps).Select(step => step.EvidenceId).ToHashSet(StringComparer.Ordinal);
             for (int i = 0; i < reports.Length; i++)
             {
                 var report = reports[i];
-                report.Evidence.RemoveAll(row => !Changed(row.Location) && !retained.Contains(row.Id));
+                report.Evidence.RemoveAll(row => !context.MatchesChangedScope(row.Location) && !retained.Contains(row.Id));
                 reports[i] = report with { Coverage = report.Coverage with { EvidenceCount = report.Evidence.Count } };
             }
         }

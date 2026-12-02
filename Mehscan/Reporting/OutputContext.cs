@@ -22,4 +22,6 @@ namespace Mehscan;
 [JsonSerializable(typeof(Query<FileOutline>))]
 [JsonSerializable(typeof(Query<Enclosing>))]
 [JsonSerializable(typeof(Query<List<Symbol>>))]
+[JsonSerializable(typeof(Query<List<ImportTarget>>))]
+[JsonSerializable(typeof(Query<System.Text.Json.Nodes.JsonObject>))]
 internal partial class OutputContext : JsonSerializerContext;

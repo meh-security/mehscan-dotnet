@@ -4,6 +4,34 @@ namespace Mehscan;
 
 internal static partial class JavaScriptAnalysis
 {
+    internal static int SequelizeBoundParameters(SyntaxTree tree, int options)
+    {
+        if (options < 0 || tree.KindName(options) != "object") return -1;
+        int bind = -1, replacements = -1;
+        foreach (int child in tree.Children(options))
+        {
+            if (!tree[child].Named || tree[child].Extra) continue;
+            var (key, value) = tree.KindName(child) switch
+            {
+                "pair" => (tree.Field(child, "key"), tree.Field(child, "value")),
+                "shorthand_property_identifier" => (child, child),
+                "method_definition" => (tree.Field(child, "name"), -1),
+                _ => (-1, -1)
+            };
+            if (key < 0 || tree.KindName(key) is not ("property_identifier" or "shorthand_property_identifier" or "string" or "number") ||
+                tree.Text(key).Contains((byte)'\\'))
+            {
+                // An unknown or spread key can replace either earlier binding.
+                bind = replacements = -1;
+                continue;
+            }
+            var name = tree.Text(key);
+            if (name.SequenceEqual("bind"u8) || name.SequenceEqual("'bind'"u8) || name.SequenceEqual("\"bind\""u8)) bind = value;
+            if (name.SequenceEqual("replacements"u8) || name.SequenceEqual("'replacements'"u8) || name.SequenceEqual("\"replacements\""u8)) replacements = value;
+        }
+        return (bind, replacements) switch { (< 0, _) => replacements, (_, < 0) => bind, _ => Math.Min(bind, replacements) };
+    }
+
     private static IEnumerable<string> ProceduralRules(Language language)
     {
         string[] shared = ["dao-request-parameter", "dao-password-material", "xxe-parser-summary", "angular-rxjs-stored-source", "async-continuation-request-source", "archive-entry-path", "archive-raw-path-write", "forwarded-file-parameter", "express-file-delivery", "poison-null-byte-send-file", "express-raw-body", "sequelize-duplicate-key-mutation",

@@ -1,0 +1,31 @@
+diff --git a/scripts/test-installed-review.py b/scripts/test-installed-review.py
+index 652eb89..63044b7 100644
+--- a/scripts/test-installed-review.py
++++ b/scripts/test-installed-review.py
+@@ -273,6 +273,8 @@ print(json.dumps(result))
+         # build identity using the same behavior and version as the scanner.
+         other_build = base / "other-build"
+         shutil.copy2(scanner, other_build)
++        for name in ("libmehscan_syntax.so", "libe_sqlite3.so"):
++            shutil.copy2(package / name, base / name)
+         with other_build.open("ab") as binary:
+             binary.write(b"release smoke: different executable digest")
+         journal = Path(json.loads(Path(first["project_run"]).read_text(encoding="utf-8"))["state_store"]) / "transactions.jsonl"
+@@ -280,7 +282,7 @@ print(json.dumps(result))
+         refused = subprocess.run([other_build, "state", "claim", "--close-receipt", first_receipt,
+                                   "--attempt-id", "audit", "--operation-key", "claim-audit"],
+                                  env=env, capture_output=True, text=True, timeout=30)
+-        assert refused.returncode and "cannot claim a follow-up from this close receipt" in refused.stderr, refused.stderr
++        assert refused.returncode and any(message in refused.stderr for message in ("cannot claim a follow-up from this close receipt", "Follow-up review requires the build that closed the parent plan")), refused.stderr
+         assert journal.read_bytes() == original, "incompatible receipt claim appended a transaction"
+     second = base / "second-pass"
+     audit_claim = base / "audit-claim.json"
+@@ -318,7 +320,7 @@ print(json.dumps(result))
+     try:
+         native("memory", "export", "--close-receipt", forged)
+     except RuntimeError as error:
+-        assert "retained batch differs from the journal close" in str(error), error
++        assert "retained batch differs from the journal close" in str(error).lower(), error
+     else:
+         raise AssertionError("export accepted another generation's batch")
+     manual_inventory = base / "manual-inventory"

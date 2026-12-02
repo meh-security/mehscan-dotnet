@@ -4,6 +4,8 @@ Mehscan’s .NET 11 CLI runs structural queries, declarative rules and evidence 
 
 For rule syntax, relationships and the catalog inspection command, see the [catalog authoring guide](docs/rule-catalog.md).
 
+The Build and test workflow produces Native AOT preview archives for Linux x64, Windows x64, Intel macOS and Apple Silicon. [Install a preview archive](docs/dotnet-preview.md)
+
 ## Build and run
 
 Install the .NET 11 SDK, CMake 3.20 or newer, and a host C toolchain. The first build restores managed packages from NuGet. CMake builds the filesystem helpers. The managed runtime, external scanners, lexers and compressed parse tables are checked in and build with the .NET SDK. Maintainers can run `python3 native/vendor/refresh.py` to regenerate the archives. It downloads individual C files and headers from the upstream commits in `native/vendor/packages.lock` and verifies each file before packaging it.

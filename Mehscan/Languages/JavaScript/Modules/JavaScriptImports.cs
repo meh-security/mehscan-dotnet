@@ -8,6 +8,7 @@ internal sealed partial class JavaScriptImports
     private sealed record Mapping(string Prefix, string Suffix, bool Wildcard, string[] Targets);
     private sealed record Config(string Base, Mapping[] Mappings);
     private readonly Dictionary<string, Config> configs = new(StringComparer.Ordinal);
+    private static readonly string[] Extensions = [".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".mts", ".cts"];
 
     internal JavaScriptImports(IEnumerable<SourceFile> discovered)
     {
@@ -52,6 +53,9 @@ internal sealed partial class JavaScriptImports
         }
         return string.Join('/', parts);
     }
+
+    internal static string? RelativePath(string importer, string specifier) =>
+        Join(Path.GetDirectoryName(importer)?.Replace('\\', '/') ?? "", specifier);
 
     internal IEnumerable<string> Candidates(string path, string module, bool commonJs = false)
     {
@@ -104,5 +108,22 @@ internal sealed partial class JavaScriptImports
             if (dir.Length == 0) yield break;
             dir = Path.GetDirectoryName(dir)?.Replace('\\', '/') ?? "";
         }
+    }
+
+    internal string? SourceTarget<T>(string from, string specifier, bool commonJs, IReadOnlyDictionary<string, T> files)
+    {
+        foreach (string path in Candidates(from, specifier, commonJs))
+        {
+            if (files.ContainsKey(path)) return path;
+            foreach (string ext in Extensions)
+                if (files.ContainsKey(path + ext)) return path + ext;
+            foreach (string ext in Extensions)
+                if (files.ContainsKey(path + "/index" + ext)) return path + "/index" + ext;
+            if (Path.GetExtension(from) is not (".ts" or ".tsx" or ".mts" or ".cts")) continue;
+            string[] alternates = Path.GetExtension(path) switch { ".js" => [".ts", ".tsx"], ".mjs" => [".mts"], ".cjs" => [".cts"], _ => [] };
+            foreach (string ext in alternates)
+                if (Path.ChangeExtension(path, ext) is var alternate && files.ContainsKey(alternate)) return alternate;
+        }
+        return null;
     }
 }

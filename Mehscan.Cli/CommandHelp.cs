@@ -47,7 +47,7 @@ internal static partial class Program
         mehscan memory compare --source-root ROOT --inventory DIR --stream STREAM --batch ID [--store FILE]
         mehscan memory prepare --source-root ROOT --inventory DIR --state-store STATE --stream NAME --generation N --owner TOKEN --skill-root DIR
         mehscan memory reuse --source-root ROOT --inventory DIR --state-store STATE --stream NAME --owner TOKEN --work-package FILE --skill-root DIR --batch ID --operation-key KEY
-        mehscan memory export (--close-receipt FILE | --source-root ROOT --inventory DIR --stream STREAM --batch ID [--store FILE])
+        mehscan memory export (--close-receipt FILE [--source-root ROOT] | --source-root ROOT --inventory DIR --stream STREAM --batch ID [--store FILE])
         mehscan memory retain --source-root ROOT --inventory DIR --state-store DIR --stream STREAM --generation N [--store FILE]
         mehscan memory assessments --source-root ROOT --inventory DIR --stream STREAM [--store FILE]
         mehscan memory sync stage --replica FILE --remote URL --publisher-label LABEL --close-receipt FILE [--resolution FILE]
@@ -64,6 +64,8 @@ internal static partial class Program
         mehscan investigate enclosing [ROOT] --evidence-id ID
         mehscan investigate structural [ROOT] --language LANG --pattern PATTERN [--path FILE] [--limit N]
         mehscan investigate outline [ROOT] --path FILE
+        mehscan investigate import-targets [ROOT] --path FILE
+        mehscan investigate export-target [ROOT] --path FILE --name NAME
         mehscan investigate native-call-sites [ROOT] --callee NAME [--path FILE] [--limit N]
         mehscan investigate enclosing-at [ROOT] --path FILE --line N
         mehscan investigate symbol [ROOT] --name NAME [--path FILE | --path-prefix DIR] [--limit N]

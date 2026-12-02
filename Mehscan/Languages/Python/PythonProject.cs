@@ -107,7 +107,7 @@ internal sealed class PythonProject
             string? directory = System.IO.Path.GetDirectoryName(importer.Path);
             for (int i = 1; i < levels && directory != null; i++) directory = System.IO.Path.GetDirectoryName(directory);
             if (directory == null && (levels > 1 || importer.Path.Contains('/'))) return null;
-            string parent = directory?.Replace('/', '.') ?? "";
+            string parent = directory?.Replace('/', '.').Replace('\\', '.') ?? "";
             string relative = separator < levels ? "" : name[levels..separator];
             string resolved = parent.Length == 0 || relative.Length == 0 ? parent + relative : parent + "." + relative;
             document = modules.GetValueOrDefault(resolved);

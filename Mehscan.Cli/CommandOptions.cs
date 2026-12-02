@@ -86,6 +86,8 @@ internal static partial class Program
         "rust-advisories" => ["--database", "--include-informational", "--output"],
         "provenance" => ["--inventory", "--path-prefix", "--limit"],
         "outline" => ["--path"],
+        "import-targets" => ["--path"],
+        "export-target" => ["--path", "--name"],
         "enclosing" => ["--evidence-id"],
         "funnel" => [],
         "evidence" => ["--kind", "--capability", "--language", "--path", "--limit"],

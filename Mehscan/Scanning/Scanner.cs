@@ -8,13 +8,18 @@ internal sealed record MatchReport(string Root, string Analysis, FileMatches<Rul
 
 internal static class Scanner
 {
-    internal readonly record struct Hit(RulePattern Rule, Pattern.Matcher Matcher, int Node, Location Location)
+    internal readonly record struct Hit(RulePattern Rule, Pattern.Matcher Matcher, int Node, Location Location, int SequelizeParameters)
     {
-        public Dictionary<string, SourceMatch> Captures(SourceText source)
+        public int? CaptureFirstNode(string variable) => variable == "SEQUELIZE_OPTIONS" && SequelizeParameters >= 0
+            ? SequelizeParameters : Matcher.CaptureFirstNode(variable);
+
+        public Dictionary<string, SourceMatch> Captures(SourceText source, SyntaxTree tree)
         {
             var captures = new Dictionary<string, SourceMatch>(StringComparer.Ordinal);
             foreach (var (role, variable) in Rule.Captures)
-                if (Matcher.Capture(variable) is {} range)
+                if (variable == "SEQUELIZE_OPTIONS" && SequelizeParameters >= 0)
+                    captures.Add(role, source.Match(tree[SequelizeParameters].Start, tree[SequelizeParameters].End, true));
+                else if (Matcher.Capture(variable) is {} range)
                     captures.Add(role, source.Match(range.Start, range.End, true));
             return captures;
         }
@@ -33,7 +38,7 @@ internal static class Scanner
         var files = ScanPatterns<RuleMatch>(inputs, new(found, scope, jobs, includeTests, profile), rules, filterHitsByLine: true,
             (file, source, tree, hits, lines, output) =>
             {
-                foreach (var hit in hits) output.Add(new(hit.Rule.Definition.Id, hit.Location, hit.Captures(source)));
+                foreach (var hit in hits) output.Add(new(hit.Rule.Definition.Id, hit.Location, hit.Captures(source, tree)));
             });
         profile?.Count("files", files.Length);
         return new(".", "declarative_pattern_matches", files, scope);
@@ -132,10 +137,16 @@ internal static class Scanner
         var seen = new HashSet<(string, int, int)>();
         foreach (var (rule, index, matcher) in search.FindAll())
         {
+            int parameters = -1;
+            if (rule.Captures.TryGetValue("parameters", out var capture) && capture == "SEQUELIZE_OPTIONS")
+            {
+                parameters = JavaScriptAnalysis.SequelizeBoundParameters(tree, matcher.CaptureFirstNode(capture) ?? -1);
+                if (parameters < 0) continue;
+            }
             var node = tree[index];
             if (!seen.Add((rule.Definition.Id, node.Start, node.End))) continue;
             var location = source.Locate(node.Start, node.End);
-            if (lines == null || Overlaps(lines, location)) yield return new(rule, matcher, index, location);
+            if (lines == null || Overlaps(lines, location)) yield return new(rule, matcher, index, location, parameters);
         }
     }
 

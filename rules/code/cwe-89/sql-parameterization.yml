@@ -64,22 +64,10 @@
   cwe: [CWE-89]
   match:
     any:
-      - patterns:
-          - 'sequelize.query($QUERY, { bind: $VALUES, $$$OPTIONS })'
-          - 'sequelize.query($QUERY, { bind: $VALUES })'
-        captures: { query: QUERY, parameters: VALUES }
-      - patterns:
-          - '$DATABASE.sequelize.query($QUERY, { bind: $VALUES, $$$OPTIONS })'
-          - '$DATABASE.sequelize.query($QUERY, { bind: $VALUES })'
-        captures: { database: DATABASE, query: QUERY, parameters: VALUES }
-      - patterns:
-          - 'sequelize.query($QUERY, { replacements: $VALUES, $$$OPTIONS })'
-          - 'sequelize.query($QUERY, { replacements: $VALUES })'
-        captures: { query: QUERY, parameters: VALUES }
-      - patterns:
-          - '$DATABASE.sequelize.query($QUERY, { replacements: $VALUES, $$$OPTIONS })'
-          - '$DATABASE.sequelize.query($QUERY, { replacements: $VALUES })'
-        captures: { database: DATABASE, query: QUERY, parameters: VALUES }
+      - pattern: sequelize.query($QUERY, $SEQUELIZE_OPTIONS)
+        captures: { query: QUERY, parameters: SEQUELIZE_OPTIONS }
+      - pattern: $DATABASE.sequelize.query($QUERY, $SEQUELIZE_OPTIONS)
+        captures: { database: DATABASE, query: QUERY, parameters: SEQUELIZE_OPTIONS }
       - patterns:
           - 'pool.query($QUERY, $VALUES)'
           - 'connection.query($QUERY, $VALUES)'

@@ -158,11 +158,7 @@ internal static partial class ReviewBundles
         }
 
         private static string? ResolveRelative(string from, string spec, IReadOnlyDictionary<string, SourceFile> files)
-        {
-            string root = System.IO.Path.GetDirectoryName(from) ?? "";
-            string candidate = System.IO.Path.GetFullPath(System.IO.Path.Combine(root, spec), "/").TrimStart('/');
-            return ResolveFrontendFile(candidate, files);
-        }
+            => JavaScriptImports.RelativePath(from, spec) is {} candidate ? ResolveFrontendFile(candidate, files) : null;
 
         internal static string? ResolveFrontendFile(string candidate, IReadOnlyDictionary<string, SourceFile> files)
         {

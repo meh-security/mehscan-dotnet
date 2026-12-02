@@ -16,6 +16,8 @@ mehscan --catalog ./rule-catalog.zip scan ./project --format json
 
 Set `MEHSCAN_CATALOG` to an absolute ZIP path for a workflow that invokes the scanner several times, including review workers. The global `--catalog` option overrides the environment for one invocation. Each process reads the selected ZIP once into memory and decompresses individual sections on demand. Use one versioned ZIP path throughout a review. Changing the catalog's semantic revision requires rebuilding the inventory, and the reviewer continues to use its pinned response schema.
 
+The Linux CI job publishes the ZIP as the `mehscan-rule-catalog` artifact. The loader checks the format and semantic revision at startup, then verifies each section's checksum as it reads it.
+
 ## Find the owning family
 
 Group definitions by the operation a contributor is changing. Database queries and parameterization live in `rules/database/`. File access, archive entry paths, canonicalization and containment live in `rules/filesystem/`. Multipart and upload APIs, content, paths and filename validation live in `rules/upload/`. A small family can start with `rules.yml`. Split rule files when a contributor has a clear reason to open one over another, such as query execution, Kotlin database APIs or parameter binding. The build discovers YAML files automatically. Each family's `relations.yml` holds relationships owned by its sinks. Shared ordered source sets live in `rules/shared/source-sets.yml`.

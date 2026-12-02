@@ -25,8 +25,7 @@ internal sealed class Repository
         if (selected != null)
         {
             selected = selected.Replace('\\', '/');
-            if (Path.IsPathRooted(selected) || selected.Contains(':') || selected.Split('/').Contains(".."))
-                throw new ArgumentException("Query path must stay inside the scan root");
+            RequireRelativeQueryPath(selected);
             while (selected.StartsWith("./", StringComparison.Ordinal)) selected = selected[2..];
         }
         if (prefix != null)
@@ -51,8 +50,7 @@ internal sealed class Repository
         selection = selection?.Replace('\\', '/');
         if (selection != null)
         {
-            if (Path.IsPathRooted(selection) || selection.Contains(':') || selection.Split('/').Contains(".."))
-                throw new ArgumentException("Query path must stay inside the scan root");
+            RequireRelativeQueryPath(selection);
             selection = string.Join('/', selection.Split('/').Where(part => part is not ("" or ".")));
         }
         var files = new List<SourceFile>();
@@ -60,6 +58,13 @@ internal sealed class Repository
         files.Sort((a, b) => ChangedSnapshot.PathOrder.Compare(a.Relative, b.Relative));
         excluded.Sort(ChangedSnapshot.PathOrder);
         return files;
+    }
+
+    // Query callers normalize separators before checking the path.
+    internal static void RequireRelativeQueryPath(string path)
+    {
+        if (Path.IsPathRooted(path) || path.Contains(':') || path.Split('/').Contains(".."))
+            throw new ArgumentException("Query path must stay inside the scan root");
     }
 
     private void Walk(string dir, string prefix, List<IgnoreFile> inherited, List<SourceFile> files, string? selected, bool includeTests, bool listLinks, List<string>? excluded = null, List<string>? ignoredSubtrees = null)

@@ -58,12 +58,31 @@ internal static partial class ClosedReport
         return (run, digest, Count(admitted, "generation"));
     }
 
-    internal static JsonObject ReadReceipt((string Run, string Digest, ulong Generation) binding, bool retainDecisions)
+    internal static string CheckAdmittedProject(ProjectReceipt project,
+        (string Run, string Digest, ulong Generation) binding, string mismatchMessage)
     {
-        var (run, digest, _) = binding;
-        byte[] bytes = File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(run) ?? run, "findings.json"));
+        if ((ulong?)project.Admitted?["generation"] != binding.Generation ||
+            (string?)project.Admitted?["findings_sha256"] != binding.Digest)
+            throw new InvalidDataException(mismatchMessage);
+
+        string findings = FindingsPath(binding.Run);
+        ProjectReceipt.Outside(project.SourceRoot, findings);
+        return findings;
+    }
+
+    private static string FindingsPath(string run) => Path.Combine(Path.GetDirectoryName(run) ?? run, "findings.json");
+
+    internal static byte[] ReadVerifiedFindings(string path, string digest)
+    {
+        byte[] bytes = File.ReadAllBytes(path);
         if (!string.Equals(Convert.ToHexStringLower(SHA256.HashData(bytes)), digest, StringComparison.Ordinal))
             throw new InvalidDataException("Findings differ from the admitted report");
+        return bytes;
+    }
+
+    internal static JsonObject ReadReceipt((string Run, string Digest, ulong Generation) binding, bool retainDecisions)
+    {
+        byte[] bytes = ReadVerifiedFindings(FindingsPath(binding.Run), binding.Digest);
         if (!Utf8.IsValid(bytes)) throw new InvalidDataException("Findings must be UTF-8 JSON");
         using var findings = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 128 });
         try { return FindingContract.Read(findings.RootElement, retainDecisions); }

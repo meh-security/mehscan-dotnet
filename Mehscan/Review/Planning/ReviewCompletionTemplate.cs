@@ -93,7 +93,7 @@ internal static partial class ReviewBundles
         var primary = Descriptor("--provider-contract") is {} descriptor ? ProviderContract(descriptor) : null;
         var orchestration = Descriptor("--review-orchestration") is {} tiered ? OrchestrationContract(tiered, primary) : null;
         var result = new JsonObject { ["schema_version"] = "1", ["policy"] = policy, ["worker_protocol"] = 2,
-            ["engine_version"] = "0.19.0", ["engine_sha256"] = EngineDigest(), ["skill_bundle_id"] = SkillBundleId(skill), ["limits"] = limits };
+            ["engine_version"] = Scanner.EngineVersion, ["engine_sha256"] = EngineDigest(), ["skill_bundle_id"] = SkillBundleId(skill), ["limits"] = limits };
         if (primary != null) result["provider"] = primary;
         if (orchestration != null) result["orchestration"] = orchestration;
         return result;

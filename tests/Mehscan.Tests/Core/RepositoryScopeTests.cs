@@ -5,6 +5,50 @@ namespace Mehscan.Core.Tests;
 public sealed class RepositoryScopeTests
 {
     [Fact]
+    public void QueryPathNormalizationFollowsTheLookupMode()
+    {
+        using var repo = new TestRepository();
+        const string file = "src/catalog.js";
+        repo.Write(file, "export const catalogue = 1;");
+        var repository = repo.Repository;
+        var navigation = new JavaScriptNavigation(repository);
+
+        const string backslashPath = @".\.\src\catalog.js";
+        Assert.Equal(file, Assert.Single(repository.Discover(backslashPath)).Relative);
+        Assert.Equal(file, Assert.Single(repository.Discover(prefix: @".\src\")).Relative);
+        Assert.Equal(file, Assert.Single(repository.DiscoverTextScope(backslashPath, [])).Relative);
+        Assert.Equal(file, (string?)navigation.ExportTarget(backslashPath, "catalogue").Results["candidate"]?["path"]);
+
+        const string extraSlash = ".//src/catalog.js";
+        Assert.Equal("File '/src/catalog.js' was not found under the scan root",
+            Assert.Throws<IOException>(() => repository.Discover(extraSlash)).Message);
+        Assert.Equal(file, Assert.Single(repository.DiscoverTextScope(extraSlash, [])).Relative);
+        Assert.Equal("Query path must stay inside the scan root",
+            Assert.Throws<ArgumentException>(() => navigation.ImportTargets(extraSlash)).Message);
+    }
+
+    [Theory]
+    [InlineData("/src/catalog.js")]
+    [InlineData(@"\src\catalog.js")]
+    [InlineData(@"C:\src\catalog.js")]
+    [InlineData("C:src/catalog.js")]
+    [InlineData(@"\\host\share\catalog.js")]
+    [InlineData("src/../catalog.js")]
+    [InlineData(@"src\..\catalog.js")]
+    public void QueryLookupsRejectRootedPathsAndParentSegments(string path)
+    {
+        using var repo = new TestRepository();
+        repo.Write("src/catalog.js", "export const catalogue = 1;");
+        var repository = repo.Repository;
+        var navigation = new JavaScriptNavigation(repository);
+        const string message = "Query path must stay inside the scan root";
+
+        Assert.Equal(message, Assert.Throws<ArgumentException>(() => repository.Discover(path)).Message);
+        Assert.Equal(message, Assert.Throws<ArgumentException>(() => repository.DiscoverTextScope(path, [])).Message);
+        Assert.Equal(message, Assert.Throws<ArgumentException>(() => navigation.ImportTargets(path)).Message);
+    }
+
+    [Fact]
     public void FileListsRespectNestedGitExcludesIgnorePrecedenceAndVendorDirectories()
     {
         using var repo = new TestRepository();

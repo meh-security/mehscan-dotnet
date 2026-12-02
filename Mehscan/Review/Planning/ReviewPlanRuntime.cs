@@ -29,7 +29,7 @@ internal static partial class ReviewBundles
     private static void ValidateLiveRuntime(JsonNode? runtime, string root, Dictionary<string,string> options)
     {
         if (runtime == null) return;
-        Require(Str(runtime["engine_version"]) == "0.19.0" && Str(runtime["engine_sha256"]) == EngineDigest(), "Review runtime belongs to a different scanner build");
+        Require(Str(runtime["engine_version"]) == Scanner.EngineVersion && Str(runtime["engine_sha256"]) == EngineDigest(), "Review runtime belongs to a different scanner build");
         string skill = options.GetValueOrDefault("--skill-root") ?? throw new InvalidDataException("Runtime-bound review requires --skill-root");
         ProjectReceipt.Outside(root, Path.GetFullPath(skill));
         string expected = Str(runtime["skill_bundle_id"])!;

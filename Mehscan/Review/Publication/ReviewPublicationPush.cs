@@ -77,11 +77,7 @@ internal static partial class ReviewBundles
 
     private static List<PublicationChange> PendingPublications(SqliteCommand cmd, long floor)
     {
-        Bind(cmd, """
-            SELECT change_id, change_type, table_name, id FROM turso_cdc WHERE change_id>$p0 AND change_type!=2
-             AND (table_name='sqlite_schema' OR (table_name NOT GLOB 'sqlite_*' AND table_name NOT GLOB '__turso_internal_*'
-             AND table_name NOT IN ('turso_sync_last_change_id','turso_cdc','turso_cdc_version'))) ORDER BY change_id
-            """);
+        Bind(cmd, "SELECT change_id, change_type, table_name, id " + TursoReplica.PendingChangeRowsSql + " ORDER BY change_id");
         cmd.Parameters.AddWithValue("$p0", floor);
         using var rows = cmd.ExecuteReader();
         var changes = new List<PublicationChange>();

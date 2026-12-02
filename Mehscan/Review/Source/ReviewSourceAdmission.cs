@@ -92,8 +92,8 @@ internal static partial class ReviewBundles
                 .OrderBy(e => IsReviewMaterial(Str(e["path"])!)).ThenBy(Priority).ThenBy(e => Str(e["path"])!, ChangedSnapshot.PathOrder).ThenBy(e => Str(e["symbol"])!, ChangedSnapshot.PathOrder);
             cache["entries"] = MapObjects(paths.Concat(groups).Select(e => (JsonObject)e.DeepClone()));
             audit["classified_boundary_count"] = (ulong)audit["classified_boundary_count"]! + (ulong)added;
-            string[] dispositions = ["path_owned", "observation_admitted", "safely_suppressed", "duplicate_superseded", "inventory_only", "context_only", "excluded_review_material", "unclassified"];
-            audit["counts"] = MapObjects(counts.OrderBy(p => FindingContract.FamilyOrder.Value[p.Key.Item1]).ThenBy(p => System.Array.IndexOf(dispositions, p.Key.Item2))
+            audit["counts"] = MapObjects(counts.OrderBy(p => FindingContract.FamilyOrder.Value[p.Key.Item1])
+                .ThenBy(p => System.Array.IndexOf(AdmissionDispositions, p.Key.Item2))
                 .Select(p => new JsonObject { ["capability"] = p.Key.Item1, ["disposition"] = p.Key.Item2, ["count"] = p.Value }));
         }
         cache["source_inputs"] = binding;

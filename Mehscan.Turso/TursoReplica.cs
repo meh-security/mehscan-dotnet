@@ -11,6 +11,14 @@ internal static class TursoReplica
     internal const int PageSize = 4096;
     internal const string AcknowledgementTableSql =
         "CREATE TABLE IF NOT EXISTS turso_sync_last_change_id (client_id TEXT PRIMARY KEY, pull_gen INTEGER, change_id INTEGER)";
+    // Keep schema changes visible so publication validation can reject them.
+    internal const string PendingChangeRowsSql = """
+        FROM turso_cdc
+        WHERE change_id > $p0 AND change_type != 2
+          AND (table_name = 'sqlite_schema'
+            OR (table_name NOT GLOB 'sqlite_*' AND table_name NOT GLOB '__turso_internal_*'
+              AND table_name NOT IN ('turso_sync_last_change_id','turso_cdc','turso_cdc_version')))
+        """;
     private const int WalHeaderSize = 32;
     private const int FrameHeaderSize = 24;
     private const int FrameSize = FrameHeaderSize + PageSize;
@@ -96,11 +104,7 @@ internal static class TursoReplica
         var hint = Field(info, "last_pushed_change_id_hint");
         if (hint.ValueKind != JsonValueKind.Number || !hint.TryGetInt64(out long pushed)) throw new InvalidDataException("Invalid replica change watermark");
         cmd.Parameters.Clear();
-        cmd.CommandText = """
-            SELECT COUNT(*) FROM turso_cdc WHERE change_id>$p0 AND change_type!=2 AND (table_name='sqlite_schema'
-             OR (table_name NOT GLOB 'sqlite_*' AND table_name NOT GLOB '__turso_internal_*'
-                 AND table_name NOT IN ('turso_sync_last_change_id','turso_cdc','turso_cdc_version')))
-            """;
+        cmd.CommandText = "SELECT COUNT(*) " + PendingChangeRowsSql;
         cmd.Parameters.AddWithValue("$p0", pushed);
         return (long)cmd.ExecuteScalar()!;
     }

@@ -4,7 +4,19 @@ namespace Mehscan;
 
 internal static partial class JavaScriptAnalysis
 {
-    internal static int SequelizeBoundParameters(SyntaxTree tree, int options)
+    internal static bool TryResolveParameterCapture(SyntaxTree tree, RulePattern rule, Pattern.Matcher matcher,
+        out (string Variable, int Node)? capture)
+    {
+        capture = null;
+        if (!rule.Captures.TryGetValue("parameters", out var variable) || variable != "SEQUELIZE_OPTIONS") return true;
+
+        int parameters = SequelizeBoundParameters(tree, matcher.CaptureFirstNode(variable) ?? -1);
+        if (parameters < 0) return false;
+        capture = (variable, parameters);
+        return true;
+    }
+
+    private static int SequelizeBoundParameters(SyntaxTree tree, int options)
     {
         if (options < 0 || tree.KindName(options) != "object") return -1;
         int bind = -1, replacements = -1;

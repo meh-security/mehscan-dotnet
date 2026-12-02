@@ -89,7 +89,7 @@ internal static class NativeEvidence
         NativeDocument.LinkPersistentOwnership(documents, recordTypes);
         NativeDocument.LinkCallbackLifetimes(documents, project, recordTypes);
         NativeDocument.LinkDrogonRoutes(documents);
-        if (context.Changes != null) NativeDocument.RetainChanged(documents, context.Changes);
+        if (context.Changes != null) NativeDocument.RetainChanged(documents, context);
         for (int i = 0; i < reports.Length; i++)
             if (documents[i] is {} doc)
             {

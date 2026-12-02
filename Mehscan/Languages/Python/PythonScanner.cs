@@ -83,19 +83,16 @@ internal static class PythonScanner
             PythonDocument.LinkForwardedInputs(project, selected);
             if (context.IncludeReviewQuestions) PythonDocument.LinkMutations(project, documents, reports);
         }
-        if (context.Changes is {} changes) FilterChanges(reports, changes);
+        if (context.Changes != null) FilterChanges(reports, context);
         return new(reports, catalog.Rules);
     }
 
-    private static void FilterChanges(FileEvidence<PythonEvidence>[] reports, Dictionary<string, ChangedFile> changes)
+    private static void FilterChanges(FileEvidence<PythonEvidence>[] reports, ScanContext context)
     {
-        bool Included(Location location) => changes.TryGetValue(location.Path, out var changed) &&
-            (changed.ChangedLines is not { Length: > 0 } lines || Scanner.Overlaps(lines, location));
-
         var endpoints = new HashSet<string>(StringComparer.Ordinal);
         foreach (var report in reports)
         {
-            report.Paths.RemoveAll(path => !path.Steps.Any(step => Included(step.Location)));
+            report.Paths.RemoveAll(path => !path.Steps.Any(step => context.MatchesChangedScope(step.Location)));
             foreach (var path in report.Paths)
             {
                 endpoints.Add(path.SourceEvidenceId);
@@ -106,7 +103,7 @@ internal static class PythonScanner
         for (int i = 0; i < reports.Length; i++)
         {
             var report = reports[i];
-            report.Evidence.RemoveAll(row => !Included(row.Location) && !endpoints.Contains(row.Id));
+            report.Evidence.RemoveAll(row => !context.MatchesChangedScope(row.Location) && !endpoints.Contains(row.Id));
             reports[i] = report with { Coverage = report.Coverage with { EvidenceCount = report.Evidence.Count } };
         }
     }

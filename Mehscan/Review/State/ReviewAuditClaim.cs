@@ -13,12 +13,11 @@ internal static partial class ReviewBundles
             string? policy = options.GetValueOrDefault("--policy");
             Require(policy == null || policy == "comprehensive", "A receipt claim supports Comprehensive scope extension");
             var receipt = Read(path);
-            var (projectPath, digest, generation) = ClosedReport.ReadCloseBinding(receipt);
+            var binding = ClosedReport.ReadCloseBinding(receipt);
+            var (projectPath, digest, generation) = binding;
             var project = ProjectReceipt.Open(projectPath);
-            Require(Num(project.Admitted?["generation"]) == generation && Str(project.Admitted?["findings_sha256"]) == digest, "Admitted project differs from the close receipt");
-            string findings = Path.Combine(Path.GetDirectoryName(projectPath)!, "findings.json");
-            ProjectReceipt.Outside(project.SourceRoot, findings);
-            var report = ClosedReport.ReadReceipt((projectPath, digest, generation), true);
+            ClosedReport.CheckAdmittedProject(project, binding, "Admitted project differs from the close receipt");
+            var report = ClosedReport.ReadReceipt(binding, true);
             Require(policy != null || Objects(report["decision_records"]).Any(), "Closed report has no admitted decisions to audit");
             return new(projectPath, generation, new() { ["sequence"] = Number(receipt, "sequence"), ["findings_sha256"] = digest });
         }
@@ -32,7 +31,7 @@ internal static partial class ReviewBundles
             var current = stream.Current;
             if (current.Generation != generation || current.ClosedAt != Num(parent["sequence"]) || current.ReportDigest != Str(parent["findings_sha256"])) return;
             if (current.Plans.LastOrDefault()?["plan"]?["runtime"] is {} runtime)
-                Require(Str(runtime["engine_version"]) == "0.19.0" && Str(runtime["engine_sha256"]) == digest, "Follow-up review requires the build that closed the parent plan");
+                Require(Str(runtime["engine_version"]) == Scanner.EngineVersion && Str(runtime["engine_sha256"]) == digest, "Follow-up review requires the build that closed the parent plan");
         }
 
         private static JsonObject? AuditPlan(StreamState stream, JsonObject cmd, string snapshot)

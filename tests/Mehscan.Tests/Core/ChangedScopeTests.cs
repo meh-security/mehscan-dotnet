@@ -65,6 +65,25 @@ public sealed class ChangedScopeTests
         Assert.Equal(expected, report.Coverage.Select(file => file.Path));
     }
 
+    [Fact]
+    public void ChangedLocationsMatchByPathAndOverlappingLineRange()
+    {
+        using var repo = new TestRepository();
+        const string ranged = "src/ranged.cs", whole = "src/whole.cs", other = "src/other.cs";
+        foreach (string path in new[] { ranged, whole, other })
+            repo.Write(path, "class A {\n    int first;\n    int second;\n}\n");
+        var files = repo.Repository.Discover();
+        var request = repo.Changes("full", new(ranged, "modified", ChangedLines: [new(3, 3)]), new(whole, "modified"));
+        var context = new ScanContext(files, request.Plan([.. files]), 1, false, null);
+
+        Assert.True(context.MatchesChangedScope(At(ranged, 2, 3)));
+        Assert.False(context.MatchesChangedScope(At(ranged, 1, 2)));
+        Assert.True(context.MatchesChangedScope(At(whole, 1, 2)));
+        Assert.False(context.MatchesChangedScope(At(other, 3, 3)));
+
+        static Location At(string path, int start, int end) => new(path, new(start, 1, 0), new(end, 1, 0));
+    }
+
     [Theory]
     [InlineData("deleted", "full_fallback")]
     [InlineData("renamed", "full_fallback")]

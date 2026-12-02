@@ -98,13 +98,10 @@ internal static class CsharpScanner
             });
         if (changes != null)
         {
-            bool Changed(Location location) => changes.TryGetValue(location.Path, out var file) &&
-                (file.ChangedLines is not { Length: > 0 } lines || Scanner.Overlaps(lines, location));
-
             HashSet<string> retained = new(StringComparer.Ordinal);
             foreach (var result in results)
             {
-                result.Paths.RemoveAll(p => !p.Steps.Any(step => Changed(step.Location)));
+                result.Paths.RemoveAll(p => !p.Steps.Any(step => context.MatchesChangedScope(step.Location)));
                 foreach (var path in result.Paths)
                 {
                     retained.Add(path.SourceEvidenceId);
@@ -112,7 +109,7 @@ internal static class CsharpScanner
                     if (path.ProtectionEvidenceIds != null) retained.UnionWith(path.ProtectionEvidenceIds);
                     foreach (var step in path.Steps) if (step.EvidenceId != null) retained.Add(step.EvidenceId);
                 }
-                foreach (var item in result.Evidence.Where(e => Changed(e.Location)))
+                foreach (var item in result.Evidence.Where(e => context.MatchesChangedScope(e.Location)))
                 {
                     retained.Add(item.Id);
                     if (item.RelatedEvidence != null) retained.UnionWith(item.RelatedEvidence);

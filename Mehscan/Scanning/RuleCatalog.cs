@@ -23,6 +23,7 @@ internal static class RuleCatalog
             ? list.EnumerateArray().Select(item => item.GetString()!).ToArray() : [];
 
     private static readonly Lazy<JsonElement> Guidance = new(() => CatalogPack.Bundled.Read("guidance.json"));
+    private static readonly Lazy<JsonElement> RelationRows = new(() => CatalogPack.Bundled.Read("relations.json"));
     internal static readonly Lazy<Dictionary<string, (Language Language, string[] Cwes, string[] Guidance)>> Metadata = new(() =>
         CatalogPack.Bundled.Members.EnumerateArray().ToDictionary(row => Text(row, "id"), row =>
             (Enum.Parse<Language>(Text(row, "language"), true), Values(row, "cwe"),
@@ -40,7 +41,7 @@ internal static class RuleCatalog
     internal static JsonObject Explain(string id)
     {
         var pack = CatalogPack.Bundled;
-        var relations = pack.Read("relations.json");
+        var relations = RelationRows.Value;
         foreach (var relation in relations.EnumerateArray())
             if (Text(relation, "id") == id)
                 return new JsonObject
@@ -60,8 +61,7 @@ internal static class RuleCatalog
             foreach (string role in new[] { "source", "sink", "protection" })
             {
                 if (!relation.TryGetProperty(role, out var spec)) continue;
-                if ((spec.TryGetProperty("capability", out var one) && one.GetString() == capability) ||
-                    Values(spec, "capabilities").Contains(capability, StringComparer.Ordinal))
+                if (RelationCapabilities(spec).Contains(capability, StringComparer.Ordinal))
                     links.Add((JsonNode)new JsonObject { ["id"] = Text(relation, "id"), ["role"] = role });
             }
             return new JsonObject
@@ -78,17 +78,22 @@ internal static class RuleCatalog
 
     internal sealed record Relation(string Sink, string[] Sources, string[] Inputs, string[] Cwes, string? Protection);
     internal static readonly Lazy<ILookup<string, Relation>> Relations = new(() =>
-        CatalogPack.Bundled.Read("relations.json").EnumerateArray().Select(row =>
+        RelationRows.Value.EnumerateArray().Select(row =>
         {
-            var source = row.GetProperty("source");
             var sink = row.GetProperty("sink");
-            var sources = source.TryGetProperty("capability", out var single) ? [single.GetString()!] : Values(source, "capabilities");
+            var sources = RelationCapabilities(row.GetProperty("source")).ToArray();
             string? protection = row.TryGetProperty("protection", out var guard) ? Text(guard, "capability") : null;
             return new Relation(Text(sink, "capability"), sources, Values(sink, "input_roles"), Values(row, "cwe_candidates"), protection);
         }).ToLookup(relation => relation.Sink, StringComparer.Ordinal));
 
     internal static readonly Lazy<Dictionary<string, HashSet<string>>> RelationSources = new(() =>
         Relations.Value.ToDictionary(g => g.Key, g => g.SelectMany(r => r.Sources).ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal));
+
+    private static IEnumerable<string> RelationCapabilities(JsonElement role)
+    {
+        if (role.TryGetProperty("capability", out var single)) yield return single.GetString()!;
+        foreach (string capability in Values(role, "capabilities")) yield return capability;
+    }
 
     private static IEnumerable<JsonElement> ReadRules(Language language, ScanProfile? profile = null)
     {

@@ -136,6 +136,8 @@ For C#, `detector` gives the pattern consumers or the procedural source. A `cata
 
 For an LDAP relationship, `csharp_protection` shows the operand, encoder capability, and value capture consumed by the C# path builder. A bounded local value transform protects a path when the encoded value reaches that LDAP operand. Rebuild saved inventories for the relationship revision that enables this binding.
 
+For the archive-entry-to-filesystem-write relationship, `csharp_protection` shows the destination role, containment capability, and base capture. The catalog supplies the eligible source, sink operand, and candidate CWEs. The C# pass checks that the component-boundary guard governs the same destination at the write. A direct positive branch and a terminating negative guard are both supported. Rebuild saved inventories for this relationship revision.
+
 For a rule ID supplied by a project-specific procedural analysis, pass the result of `mehscan scan ROOT --format evidence` to `catalog explain RULE_ID --evidence SCAN_JSON`. The explanation uses the actual observation's engine, language, and capture roles to identify the owning pass.
 
 Run the solution tests after an edit. For a format-only migration, run the independent catalog, CLI and adapter comparisons against the pinned baseline. For an intentional behavior change, verify the expected expansion diff and exercise the emitting pass and any affected review outcomes. Saved inventories bind to the expanded catalog revision. [Test matrix, commands and compatibility record](rule-catalog-pilot.md)

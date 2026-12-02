@@ -34,7 +34,7 @@
   strategy: bounded_local_value
 
 - id: cwe-22-archive-entry-to-filesystem-write
-  version: 1
+  version: 2
   source: { capability: archive_entry_path }
   sink: { capability: filesystem_write, input_roles: [path] }
   protection: *path_containment_check_path

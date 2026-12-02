@@ -7,8 +7,7 @@ internal sealed partial class CsharpDocument
     private const string ResponseRedirect = "csharp-http-redirect", ControllerRedirect = "csharp-controller-http-redirect",
         LocalCheck = "csharp-redirect-destination-validation", LocalUrl = "csharp-local-url-generation", LocalHelper = "csharp-local-redirect-helper-summary";
     public static readonly string[] RedirectRuleIds = [ResponseRedirect, ControllerRedirect, LocalCheck, LocalUrl, LocalHelper];
-    private static readonly Lazy<PatternSet<RulePattern>> RedirectPatterns = new(() => RuleCatalog.Compile([Language.Csharp],
-        id => id is ResponseRedirect or ControllerRedirect or LocalCheck)[Language.Csharp]);
+    private static readonly Lazy<PatternSet<RulePattern>> RedirectPatterns = new(() => RuleCatalog.CompileCsharp(CsharpPatternPass.Redirect));
     private readonly List<(int Site, int Value, DotnetEvidence Item)> redirectControls = [];
 
     public void CollectRedirects()

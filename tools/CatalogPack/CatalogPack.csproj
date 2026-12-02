@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Mehscan.Tests" />
+    <Compile Include="../../Mehscan/Languages/Dotnet/CsharpPatternPass.cs" Link="CsharpPatternPass.cs" />
     <PackageReference Include="YamlDotNet" Version="18.1.0" />
   </ItemGroup>
 </Project>

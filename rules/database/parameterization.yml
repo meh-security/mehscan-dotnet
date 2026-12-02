@@ -1,4 +1,5 @@
 - id: csharp-sql-parameterization
+  csharp_passes: [Database]
   version: 1
   title: .NET SQL parameter binding
   language: csharp

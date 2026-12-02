@@ -44,6 +44,8 @@ internal static class RuleCatalog
     {
         var pack = CatalogPack.Bundled;
         var rules = new JsonArray();
+        bool includeCsharp = language == null || string.Equals(language, "csharp", StringComparison.OrdinalIgnoreCase);
+        var authoredCsharp = new HashSet<string>(StringComparer.Ordinal);
         foreach (var member in pack.Members.EnumerateArray())
         {
             string ruleLanguage = Text(member, "language");
@@ -51,14 +53,25 @@ internal static class RuleCatalog
             if (cwe != null && !Values(member, "cwe").Contains(cwe, StringComparer.OrdinalIgnoreCase)) continue;
             string ruleCapability = Text(member, "capability");
             if (capability != null && !string.Equals(capability, ruleCapability, StringComparison.OrdinalIgnoreCase)) continue;
+            string id = Text(member, "id");
+            if (ruleLanguage == "csharp") authoredCsharp.Add(id);
             rules.Add((JsonNode)new JsonObject
             {
-                ["id"] = Text(member, "id"),
+                ["id"] = id,
                 ["source"] = "rules/" + Text(member, "source"),
                 ["language"] = ruleLanguage,
                 ["capability"] = ruleCapability
             });
         }
+        if (includeCsharp && cwe == null && capability == null)
+            foreach (var (id, source) in CsharpScanner.DetectorSources)
+            {
+                if (authoredCsharp.Contains(id)) continue;
+                rules.Add((JsonNode)new JsonObject
+                {
+                    ["id"] = id, ["source"] = source, ["language"] = "csharp", ["kind"] = "procedural"
+                });
+            }
 
         var relationships = new JsonArray();
         if (language == null)
@@ -77,6 +90,8 @@ internal static class RuleCatalog
                 });
             }
         }
+        if (includeCsharp && cwe == null && capability == null)
+            relationships.Add((JsonNode)CsharpRelationship());
 
         return new JsonObject { ["rules"] = rules, ["relationships"] = relationships };
     }
@@ -85,6 +100,7 @@ internal static class RuleCatalog
 
     internal static JsonObject Explain(string id)
     {
+        if (id == CsharpDocument.InputFlowId) return CsharpRelationship();
         var pack = CatalogPack.Bundled;
         var relations = RelationRows.Value;
         foreach (var relation in relations.EnumerateArray())
@@ -117,7 +133,9 @@ internal static class RuleCatalog
                 ["guidance"] = JsonNode.Parse(Guidance.Value.GetProperty(id).GetRawText()),
                 ["relations_by_capability"] = links
             };
-            if (rule.GetProperty("match").TryGetProperty("typed_call", out var call))
+            if (language == Language.Csharp)
+                result["detector"] = DescribeCsharpDetector(id, Values(rule, "csharp_passes"));
+            else if (rule.GetProperty("match").TryGetProperty("typed_call", out var call))
             {
                 var detector = new JsonObject { ["kind"] = "typed_call", ["consumer"] = nameof(KotlinScanner) };
                 if (call.TryGetProperty("after_match", out var afterMatch))
@@ -146,8 +164,41 @@ internal static class RuleCatalog
             }
             return result;
         }
+        if (CsharpScanner.DetectorSources.TryGetValue(id, out var source))
+            return new JsonObject
+            {
+                ["source"] = source, ["registered_language_pass"] = nameof(CsharpScanner),
+                ["rule"] = new JsonObject { ["id"] = id, ["language"] = "csharp" },
+                ["detector"] = DescribeCsharpDetector(id, [])
+            };
         throw new ArgumentException($"Unknown rule or relationship ID '{id}'");
     }
+
+    private static JsonObject DescribeCsharpDetector(string id, string[] passes)
+    {
+        if (passes.Length > 0)
+        {
+            var bindings = new JsonArray();
+            foreach (string pass in passes)
+                bindings.Add((JsonNode)new JsonObject
+                {
+                    ["pass"] = pass, ["source"] = CsharpScanner.PatternSource(pass)
+                });
+            return new() { ["kind"] = "pattern", ["consumer"] = nameof(CsharpScanner), ["passes"] = bindings };
+        }
+        return CsharpScanner.DetectorSources.TryGetValue(id, out var source)
+            ? new() { ["kind"] = "procedural", ["consumer"] = nameof(CsharpScanner), ["source"] = source }
+            : new() { ["kind"] = "catalog_only" };
+    }
+
+    private static JsonObject CsharpRelationship() => new()
+    {
+        ["id"] = CsharpDocument.InputFlowId,
+        ["kind"] = "procedural",
+        ["source"] = CsharpDocument.InputFlowSource,
+        ["path_consumer"] = nameof(CsharpScanner),
+        ["engine"] = CsharpDocument.InputFlowEngine
+    };
 
     internal sealed record Relation(string Sink, string[] Sources, string[] Inputs, string[] Cwes, string? Protection);
     internal static readonly Lazy<ILookup<string, Relation>> Relations = new(() =>
@@ -205,10 +256,24 @@ internal static class RuleCatalog
     }
 
     public static Dictionary<Language, PatternSet<RulePattern>> Compile(HashSet<Language> requested, Func<string, bool>? acceptRule = null, bool includeSymbols = false, ScanProfile? profile = null)
+        => requested.ToDictionary(language => language,
+            language => CompilePatterns(language, ReadRules(language, profile), acceptRule, includeSymbols, profile));
+
+    internal static PatternSet<RulePattern> CompileCsharp(CsharpPatternPass pass, bool includeSymbols = false)
     {
-        var rules = requested.ToDictionary(language => language, _ => new List<RulePattern>());
-        foreach (var (language, compiled) in rules)
-        foreach (var rule in ReadRules(language, profile))
+        string name = pass.ToString();
+        var rules = ReadRules(Language.Csharp).Where(rule => Values(rule, "csharp_passes").Contains(name, StringComparer.Ordinal));
+        return CompilePatterns(Language.Csharp, rules, null, includeSymbols, null);
+    }
+
+    internal static IEnumerable<string> CsharpPatternIds() => ReadRules(Language.Csharp)
+        .Where(rule => rule.TryGetProperty("csharp_passes", out _)).Select(rule => Text(rule, "id"));
+
+    private static PatternSet<RulePattern> CompilePatterns(Language language, IEnumerable<JsonElement> rows,
+        Func<string, bool>? acceptRule, bool includeSymbols, ScanProfile? profile)
+    {
+        var compiled = new List<RulePattern>();
+        foreach (var rule in rows)
         {
             var match = rule.GetProperty("match");
             if (match.TryGetProperty("native_captures", out _)) continue;
@@ -237,6 +302,6 @@ internal static class RuleCatalog
                 catch (ArgumentException e) { throw new InvalidDataException($"{id} pattern '{src}': {e.Message}", e); }
             }
         }
-        return rules.ToDictionary(pair => pair.Key, pair => new PatternSet<RulePattern>(pair.Value, r => r.Pattern));
+        return new PatternSet<RulePattern>(compiled, r => r.Pattern);
     }
 }

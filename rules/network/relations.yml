@@ -1,0 +1,6 @@
+- id: cwe-918-remote-request-to-outbound-network
+  version: 4
+  source: { set: external_request }
+  sink: { capability: outbound_network_request, input_roles: [endpoint] }
+  cwe_candidates: [CWE-918]
+  strategy: bounded_local_value

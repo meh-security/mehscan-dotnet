@@ -1,4 +1,5 @@
 - id: csharp-uploaded-file-content
+  csharp_passes: [Operations]
   version: 1
   title: ASP.NET uploaded file content
   language: csharp

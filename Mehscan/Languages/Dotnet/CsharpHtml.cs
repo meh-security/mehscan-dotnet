@@ -5,8 +5,7 @@ namespace Mehscan;
 internal sealed partial class CsharpDocument
 {
     private const string BodyWrite = "csharp-html-output", TrustedHtml = "csharp-aspnet-explicit-html-output", HtmlEncoding = "csharp-html-encoding";
-    private static readonly Lazy<PatternSet<RulePattern>> HtmlPatterns = new(() => RuleCatalog.Compile([Language.Csharp],
-        id => id is BodyWrite or TrustedHtml or HtmlEncoding)[Language.Csharp]);
+    private static readonly Lazy<PatternSet<RulePattern>> HtmlPatterns = new(() => RuleCatalog.CompileCsharp(CsharpPatternPass.Html));
 
     private readonly List<(int Site, int Value, DotnetEvidence Evidence)> encoders = [];
 

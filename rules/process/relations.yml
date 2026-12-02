@@ -1,0 +1,19 @@
+- id: cwe-78-remote-request-to-process-execution
+  version: 4
+  source: { set: external_request }
+  sink: { capability: process_execution, input_roles: [command, arguments, executable] }
+  protection: &process_argument_separation_command
+    capability: process_argument_separation
+    application: related_capture
+    relation_role: command
+    value_roles: [arguments, value]
+  cwe_candidates: [CWE-78]
+  strategy: bounded_local_value
+
+- id: cwe-78-stored-user-content-to-process-execution
+  version: 2
+  source: { capability: stored_user_content }
+  sink: { capability: process_execution, input_roles: [command, arguments, executable] }
+  protection: *process_argument_separation_command
+  cwe_candidates: [CWE-78]
+  strategy: bounded_local_value

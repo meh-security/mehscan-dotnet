@@ -1,0 +1,257 @@
+- id: csharp-hash-algorithm-selection
+  csharp_passes: [Operations]
+  version: 2
+  title: .NET hash algorithm operation
+  language: csharp
+  kind: security_configuration
+  capability: cryptographic_hash
+  cwe: [CWE-327, CWE-916]
+  match:
+    any:
+      - pattern: HashAlgorithm.Create($ALGORITHM)
+        captures: { algorithm: ALGORITHM }
+      - pattern: $TYPE.Create()
+        captures: { algorithm: TYPE }
+      - pattern: $TYPE.Create($ALGORITHM)
+        captures: { algorithm: ALGORITHM }
+      - calls:
+          receiver: $TYPE
+          methods: [HashData, HashDataAsync, TryHashData]
+          arguments: ['($DATA, $$$ARGUMENTS)']
+        captures: { algorithm: TYPE, data: DATA }
+      - pattern: new $TYPE($$$ARGUMENTS)
+        captures: { algorithm: TYPE }
+  symbols:
+    - canonical: System.Security.Cryptography.HashAlgorithm.Create
+      captures: { algorithm: 0 }
+    - canonical: System.Security.Cryptography.MD5.Create
+    - canonical: System.Security.Cryptography.MD5.HashData
+      captures: { data: 0 }
+    - canonical: System.Security.Cryptography.MD5.HashDataAsync
+      captures: { data: 0 }
+    - canonical: System.Security.Cryptography.MD5.TryHashData
+      captures: { data: 0 }
+    - canonical: System.Security.Cryptography.SHA1.Create
+    - canonical: System.Security.Cryptography.SHA1.HashData
+      captures: { data: 0 }
+    - canonical: System.Security.Cryptography.SHA1.HashDataAsync
+      captures: { data: 0 }
+    - canonical: System.Security.Cryptography.SHA1.TryHashData
+      captures: { data: 0 }
+    - canonical: System.Security.Cryptography.SHA256.Create
+    - canonical: System.Security.Cryptography.SHA256.HashData
+      captures: { data: 0 }
+    - canonical: System.Security.Cryptography.SHA256.HashDataAsync
+      captures: { data: 0 }
+    - canonical: System.Security.Cryptography.SHA256.TryHashData
+      captures: { data: 0 }
+    - canonical: System.Security.Cryptography.SHA384.Create
+    - canonical: System.Security.Cryptography.SHA384.HashData
+      captures: { data: 0 }
+    - canonical: System.Security.Cryptography.SHA384.HashDataAsync
+      captures: { data: 0 }
+    - canonical: System.Security.Cryptography.SHA384.TryHashData
+      captures: { data: 0 }
+    - canonical: System.Security.Cryptography.SHA512.Create
+    - canonical: System.Security.Cryptography.SHA512.HashData
+      captures: { data: 0 }
+    - canonical: System.Security.Cryptography.SHA512.HashDataAsync
+      captures: { data: 0 }
+    - canonical: System.Security.Cryptography.SHA512.TryHashData
+      captures: { data: 0 }
+    - canonical: System.Security.Cryptography.SHA3_256.Create
+    - canonical: System.Security.Cryptography.SHA3_256.HashData
+      captures: { data: 0 }
+    - canonical: System.Security.Cryptography.SHA3_256.HashDataAsync
+      captures: { data: 0 }
+    - canonical: System.Security.Cryptography.SHA3_256.TryHashData
+      captures: { data: 0 }
+    - canonical: System.Security.Cryptography.SHA3_384.Create
+    - canonical: System.Security.Cryptography.SHA3_384.HashData
+      captures: { data: 0 }
+    - canonical: System.Security.Cryptography.SHA3_384.HashDataAsync
+      captures: { data: 0 }
+    - canonical: System.Security.Cryptography.SHA3_384.TryHashData
+      captures: { data: 0 }
+    - canonical: System.Security.Cryptography.SHA3_512.Create
+    - canonical: System.Security.Cryptography.SHA3_512.HashData
+      captures: { data: 0 }
+    - canonical: System.Security.Cryptography.SHA3_512.HashDataAsync
+      captures: { data: 0 }
+    - canonical: System.Security.Cryptography.SHA3_512.TryHashData
+      captures: { data: 0 }
+    - canonical: System.Security.Cryptography.MD5CryptoServiceProvider
+    - canonical: System.Security.Cryptography.MD5Cng
+    - canonical: System.Security.Cryptography.SHA1Managed
+    - canonical: System.Security.Cryptography.SHA1CryptoServiceProvider
+    - canonical: System.Security.Cryptography.SHA1Cng
+    - canonical: System.Security.Cryptography.SHA256Managed
+    - canonical: System.Security.Cryptography.SHA256CryptoServiceProvider
+    - canonical: System.Security.Cryptography.SHA256Cng
+    - canonical: System.Security.Cryptography.SHA384Managed
+    - canonical: System.Security.Cryptography.SHA384CryptoServiceProvider
+    - canonical: System.Security.Cryptography.SHA384Cng
+    - canonical: System.Security.Cryptography.SHA512Managed
+    - canonical: System.Security.Cryptography.SHA512CryptoServiceProvider
+    - canonical: System.Security.Cryptography.SHA512Cng
+  tags: [cryptography, hash, algorithm-selection, exact-symbol-ownership]
+  ai: &hash_guidance
+    investigate:
+      - the selected algorithm and the security purpose of the digest
+      - whether collision resistance, password hashing, signatures, or integrity are required
+      - compatibility constraints and whether a stronger supported construction is available
+    verify:
+      - resolve the effective algorithm value and the data or security decision protected by the digest
+      - confirm whether an attacker can benefit from violating the required collision, preimage, password-cost, signature, or integrity property
+      - a method, class or operand name is a purpose clue, not proof of password storage, reset-token acceptance or another security effect
+      - fast SHA-2 or SHA-3 alone does not provide password-hardening cost; inspect the complete password KDF or storage construction before recommending a fix
+    exclude:
+      - do not report a weak algorithm used only as a non-security checksum, cache key, or compatibility identifier
+      - do not classify dynamic algorithm-selection syntax without resolving a weak effective value and a security-sensitive purpose
+  provenance:
+    note: Exact .NET hash factories, static hashing and concrete providers; algorithm inventory requires separate security-purpose and consumer review.
+    references:
+      - https://cwe.mitre.org/data/definitions/327.html
+      - https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.hashalgorithm.create
+
+- id: java-hash-algorithm-selection
+  version: 1
+  title: Java hash algorithm selection
+  language: java
+  kind: security_configuration
+  capability: cryptographic_hash
+  cwe: [CWE-327]
+  match:
+    native_captures: [algorithm]
+  symbols:
+    - canonical: java.security.MessageDigest.getInstance
+      captures: { algorithm: 0 }
+  tags: [cryptography, hash, algorithm-selection]
+  ai: *hash_guidance
+  provenance:
+    note: Java MessageDigest algorithm selection mapped to CWE-327 review.
+    references:
+      - https://cwe.mitre.org/data/definitions/327.html
+      - https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/security/MessageDigest.html
+
+- id: javascript-hash-algorithm-selection
+  version: 1
+  title: Node.js hash algorithm selection
+  language: javascript
+  kind: security_configuration
+  capability: cryptographic_hash
+  cwe: [CWE-327]
+  match:
+    any:
+      - patterns:
+          - 'crypto.createHash($ALGORITHM)'
+          - 'crypto.createHash($ALGORITHM, $$$OPTIONS)'
+        captures: { algorithm: ALGORITHM }
+  symbols:
+    - canonical: crypto.createHash
+      captures: { algorithm: 0 }
+  tags: [cryptography, hash, algorithm-selection]
+  ai: *hash_guidance
+  provenance:
+    note: Node.js createHash algorithm selection mapped to CWE-327 review.
+    references:
+      - https://cwe.mitre.org/data/definitions/327.html
+      - https://nodejs.org/api/crypto.html#cryptocreatehashalgorithm-options
+  variants:
+    - id: typescript-hash-algorithm-selection
+      language: typescript
+      title: TypeScript hash algorithm selection
+    - id: tsx-hash-algorithm-selection
+      language: tsx
+      title: TSX hash algorithm selection
+
+- id: python-hash-algorithm-selection
+  version: 1
+  title: Python hash algorithm selection
+  language: python
+  kind: security_configuration
+  capability: cryptographic_hash
+  cwe: [CWE-327]
+  match:
+    any:
+      - patterns:
+          - 'hashlib.new($ALGORITHM)'
+          - 'hashlib.new($ALGORITHM, $$$ARGUMENTS)'
+        captures: { algorithm: ALGORITHM }
+  symbols:
+    - canonical: hashlib.new
+      captures: { algorithm: 0 }
+  tags: [cryptography, hash, algorithm-selection]
+  ai: *hash_guidance
+  provenance:
+    note: Python hashlib name-based algorithm selection mapped to CWE-327 review.
+    references:
+      - https://cwe.mitre.org/data/definitions/327.html
+      - https://docs.python.org/3/library/hashlib.html#hashlib.new
+
+- id: go-hash-algorithm-selection
+  version: 1
+  title: Go keyed-hash algorithm selection
+  language: go
+  kind: security_configuration
+  capability: cryptographic_hash
+  cwe: [CWE-327]
+  match:
+    any:
+      - pattern: hmac.New($ALGORITHM, $KEY)
+        context: |
+          package pattern
+          func patternContext() { hmac.New($ALGORITHM, $KEY) }
+        selector: call_expression
+        captures: { algorithm: ALGORITHM }
+  symbols:
+    - canonical: crypto/hmac.New
+      captures: { algorithm: 0 }
+  tags: [cryptography, hash, algorithm-selection]
+  ai: *hash_guidance
+  provenance:
+    note: Go HMAC hash-constructor selection mapped to CWE-327 review.
+    references:
+      - https://cwe.mitre.org/data/definitions/327.html
+      - https://pkg.go.dev/crypto/hmac#New
+
+- id: c-openssl-hash-selection
+  version: 1
+  title: C OpenSSL hash algorithm selection
+  language: c
+  kind: security_configuration
+  capability: cryptographic_hash
+  cwe: [CWE-327]
+  match:
+    any:
+      - pattern: EVP_get_digestbyname($ALGORITHM)
+        context: |
+          void pattern_context() { EVP_get_digestbyname($ALGORITHM); }
+        selector: call_expression
+        captures: { algorithm: ALGORITHM }
+      - pattern: EVP_DigestInit_ex($CONTEXT, $ALGORITHM, $ENGINE)
+        context: |
+          void pattern_context() { EVP_DigestInit_ex($CONTEXT, $ALGORITHM, $ENGINE); }
+        selector: call_expression
+        captures: { context: CONTEXT, algorithm: ALGORITHM }
+  tags: [cryptography, hash, openssl, native]
+  ai:
+    investigate:
+      - the effective digest and its security purpose
+      - whether collision resistance, password cost, signatures, authentication, or integrity are required
+      - provider configuration and compatibility constraints
+    verify:
+      - resolve the selected EVP digest and the data or security decision it protects
+    exclude:
+      - do not report a weak digest used only as a non-security checksum or compatibility identifier
+      - do not classify dynamic selection without resolving a weak effective digest and sensitive purpose
+  provenance:
+    note: OpenSSL EVP digest selection is mapped to contextual CWE-327 review rather than treating every digest operation as insecure.
+    references:
+      - https://cwe.mitre.org/data/definitions/327.html
+      - https://docs.openssl.org/3.0/man3/EVP_DigestInit/
+  variants:
+    - id: cpp-openssl-hash-selection
+      language: cpp
+      title: C++ OpenSSL hash algorithm selection
+      tags: [cryptography, hash, openssl, native, cpp]

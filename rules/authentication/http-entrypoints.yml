@@ -1,0 +1,300 @@
+- id: csharp-http-entrypoint
+  csharp_passes: [HttpPolicy]
+  version: 1
+  title: ASP.NET Core minimal API entrypoint
+  language: csharp
+  kind: entrypoint
+  capability: http_request_handling
+  cwe: [CWE-306, CWE-862]
+  match:
+    any:
+      - calls:
+          receiver: $APP
+          methods: [MapGet, MapPost, MapPut, MapPatch, MapDelete]
+          arguments: ['($ROUTE, $HANDLER)']
+        captures: { route: ROUTE, handler: HANDLER }
+  tags: [http, entrypoint, aspnet-core]
+  ai: &entrypoint_guidance
+    investigate:
+      - request-controlled inputs bound by the route and handler
+      - authentication and authorization requirements applied to the endpoint
+      - state changes, sensitive resources, validation, and response exposure
+  provenance:
+    note: ASP.NET Core minimal API route registration mapped to HTTP entrypoint review.
+    references:
+      - https://cwe.mitre.org/data/definitions/862.html
+      - https://learn.microsoft.com/en-us/aspnet/core/fundamentals/minimal-apis
+
+- id: csharp-authentication-middleware
+  csharp_passes: [HttpPolicy]
+  version: 1
+  title: ASP.NET Core authentication middleware
+  language: csharp
+  kind: guard
+  capability: authentication
+  cwe: [CWE-306]
+  match:
+    any:
+      - pattern: $APP.UseAuthentication()
+  tags: [http, authentication, aspnet-core, middleware]
+  ai: &authentication_guidance
+    investigate:
+      - the routes and pipeline segment covered by the authentication control
+      - configured schemes, credential validation, session handling, and failure behavior
+      - ordering, bypass paths, anonymous exceptions, and environment-specific registration
+  provenance:
+    note: ASP.NET Core authentication middleware mapped to CWE-306 review.
+    references:
+      - https://cwe.mitre.org/data/definitions/306.html
+      - https://learn.microsoft.com/en-us/aspnet/core/fundamentals/middleware/
+
+- id: java-http-entrypoint
+  version: 1
+  title: Spring HTTP controller entrypoint
+  language: java
+  kind: entrypoint
+  capability: http_request_handling
+  cwe: [CWE-306, CWE-862]
+  match:
+    any:
+      - patterns:
+          - '@GetMapping($ROUTE)'
+          - '@PostMapping($ROUTE)'
+          - '@RequestMapping($ROUTE)'
+        context: |
+          class Pattern { {pattern} void patternContext() {} }
+        selector: annotation
+        captures: { route: ROUTE }
+  tags: [http, entrypoint, spring]
+  ai: *entrypoint_guidance
+  provenance:
+    note: Spring MVC mapping annotations mapped to HTTP entrypoint review.
+    references:
+      - https://cwe.mitre.org/data/definitions/862.html
+      - https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-controller/ann-requestmapping.html
+
+- id: java-http-basic-authentication
+  version: 1
+  title: Spring Security HTTP Basic authentication
+  language: java
+  kind: guard
+  capability: authentication
+  cwe: [CWE-306]
+  match:
+    any:
+      - pattern: $HTTP.httpBasic()
+      - pattern: $HTTP.httpBasic($$$OPTIONS)
+  tags: [http, authentication, spring-security]
+  ai: *authentication_guidance
+  provenance:
+    note: Spring Security HTTP Basic configuration mapped to CWE-306 review.
+    references:
+      - https://cwe.mitre.org/data/definitions/306.html
+      - https://docs.spring.io/spring-security/reference/servlet/authentication/passwords/basic.html
+
+- id: javascript-http-entrypoint
+  version: 1
+  title: Express HTTP route entrypoint
+  language: javascript
+  kind: entrypoint
+  capability: http_request_handling
+  cwe: [CWE-306, CWE-862]
+  match:
+    any:
+      - calls:
+          receiver: app
+          methods: [get, post, put, delete]
+          arguments: ['($ROUTE, $$$HANDLERS)']
+        captures: { route: ROUTE }
+      - calls:
+          receiver: router
+          methods: [get, post, put, delete]
+          arguments: ['($ROUTE, $$$HANDLERS)']
+        captures: { route: ROUTE }
+  tags: [http, entrypoint, express]
+  ai: *entrypoint_guidance
+  provenance:
+    note: Express route registration mapped to HTTP entrypoint review.
+    references:
+      - https://cwe.mitre.org/data/definitions/862.html
+      - https://expressjs.com/en/guide/routing.html
+  variants:
+    - id: typescript-http-entrypoint
+      language: typescript
+      title: TypeScript Express HTTP route entrypoint
+    - id: tsx-http-entrypoint
+      language: tsx
+      title: TSX Express HTTP route entrypoint
+
+- id: javascript-passport-authentication
+  version: 1
+  title: Passport authentication middleware
+  language: javascript
+  kind: guard
+  capability: authentication
+  cwe: [CWE-306]
+  match:
+    any:
+      - patterns:
+          - 'passport.authenticate($STRATEGY)'
+          - 'passport.authenticate($STRATEGY, $$$OPTIONS)'
+        captures: { strategy: STRATEGY }
+  symbols:
+    - canonical: passport.authenticate
+      captures: { strategy: 0 }
+  tags: [http, authentication, passport, middleware]
+  ai: *authentication_guidance
+  provenance:
+    note: Passport authentication middleware mapped to CWE-306 review.
+    references:
+      - https://cwe.mitre.org/data/definitions/306.html
+      - https://www.passportjs.org/concepts/authentication/middleware/
+  variants:
+    - id: typescript-passport-authentication
+      language: typescript
+      title: TypeScript Passport authentication middleware
+    - id: tsx-passport-authentication
+      language: tsx
+      title: TSX Passport authentication middleware
+
+- id: python-http-entrypoint
+  version: 1
+  title: Python HTTP route entrypoint
+  language: python
+  kind: entrypoint
+  capability: http_request_handling
+  cwe: [CWE-306, CWE-862]
+  match:
+    any:
+      - pattern: '@app.get($ROUTE)'
+        context: |
+          @app.get($ROUTE)
+          def pattern_context(): pass
+        selector: decorator
+        captures: { route: ROUTE }
+      - pattern: '@app.post($ROUTE)'
+        context: |
+          @app.post($ROUTE)
+          def pattern_context(): pass
+        selector: decorator
+        captures: { route: ROUTE }
+      - pattern: '@router.get($ROUTE)'
+        context: |
+          @router.get($ROUTE)
+          def pattern_context(): pass
+        selector: decorator
+        captures: { route: ROUTE }
+      - pattern: '@router.post($ROUTE)'
+        context: |
+          @router.post($ROUTE)
+          def pattern_context(): pass
+        selector: decorator
+        captures: { route: ROUTE }
+      - patterns:
+          - 'path($ROUTE, $HANDLER)'
+          - 're_path($ROUTE, $HANDLER)'
+        captures: { route: ROUTE, handler: HANDLER }
+      - pattern: '@api_view($METHODS)'
+        context: |
+          @api_view($METHODS)
+          def pattern_context(): pass
+        selector: decorator
+        captures: { methods: METHODS }
+  tags: [http, entrypoint, django, fastapi]
+  ai: *entrypoint_guidance
+  provenance:
+    note: Django and FastAPI route registration mapped to HTTP entrypoint review.
+    references:
+      - https://cwe.mitre.org/data/definitions/862.html
+      - https://fastapi.tiangolo.com/tutorial/path-operation-decorators/
+
+- id: python-login-required-authentication
+  version: 1
+  title: Django login-required authentication guard
+  language: python
+  kind: guard
+  capability: authentication
+  cwe: [CWE-306]
+  match:
+    any:
+      - pattern: '@login_required'
+        context: |
+          @login_required
+          def pattern_context(): pass
+        selector: decorator
+      - pattern: '@jwt_auth_required'
+        context: |
+          @jwt_auth_required
+          def pattern_context(): pass
+        selector: decorator
+      - pattern: '@authentication_classes($CLASSES)'
+        context: |
+          @authentication_classes($CLASSES)
+          def pattern_context(): pass
+        selector: decorator
+        captures: { classes: CLASSES }
+  tags: [http, authentication, django, decorator]
+  ai: *authentication_guidance
+  provenance:
+    note: Django login_required decorators mapped to CWE-306 review.
+    references:
+      - https://cwe.mitre.org/data/definitions/306.html
+      - https://docs.djangoproject.com/en/5.2/topics/auth/default/#the-login-required-decorator
+
+- id: go-http-entrypoint
+  version: 1
+  title: Go net/http entrypoint
+  language: go
+  kind: entrypoint
+  capability: http_request_handling
+  cwe: [CWE-306, CWE-862]
+  match:
+    any:
+      - pattern: http.HandleFunc($ROUTE, $HANDLER)
+        context: |
+          package pattern
+          func patternContext() { http.HandleFunc($ROUTE, $HANDLER) }
+        selector: call_expression
+        captures: { route: ROUTE, handler: HANDLER }
+      - pattern: $MUX.HandleFunc($ROUTE, $HANDLER)
+        context: |
+          package pattern
+          func patternContext() { $MUX.HandleFunc($ROUTE, $HANDLER) }
+        selector: call_expression
+        captures: { route: ROUTE, handler: HANDLER }
+  symbols:
+    - canonical: net/http.HandleFunc
+      captures: { route: 0, handler: 1 }
+  tags: [http, entrypoint, go-net-http]
+  ai: *entrypoint_guidance
+  provenance:
+    note: Go net/http handler registration mapped to HTTP entrypoint review.
+    references:
+      - https://cwe.mitre.org/data/definitions/862.html
+      - https://pkg.go.dev/net/http#HandleFunc
+
+- id: go-gin-basic-authentication
+  version: 1
+  title: Gin Basic authentication middleware
+  language: go
+  kind: guard
+  capability: authentication
+  cwe: [CWE-306]
+  match:
+    any:
+      - pattern: gin.BasicAuth($ACCOUNTS)
+        context: |
+          package pattern
+          func patternContext() { gin.BasicAuth($ACCOUNTS) }
+        selector: call_expression
+        captures: { accounts: ACCOUNTS }
+  symbols:
+    - canonical: github.com/gin-gonic/gin.BasicAuth
+      captures: { accounts: 0 }
+  tags: [http, authentication, gin, middleware]
+  ai: *authentication_guidance
+  provenance:
+    note: Gin BasicAuth middleware mapped to CWE-306 review.
+    references:
+      - https://cwe.mitre.org/data/definitions/306.html
+      - https://pkg.go.dev/github.com/gin-gonic/gin#BasicAuth

@@ -216,6 +216,7 @@
       - https://cwe.mitre.org/data/definitions/943.html
 
 - id: csharp-extended-nosql-json
+  csharp_passes: [Mongo]
   version: 2
   title: Extended MongoDB raw JSON filter construction
   language: csharp
@@ -238,6 +239,7 @@
       - https://cwe.mitre.org/data/definitions/943.html
 
 - id: csharp-extended-nosql-query
+  csharp_passes: [Mongo]
   version: 1
   title: Extended MongoDB typed collection filters
   language: csharp

@@ -36,7 +36,7 @@ rules/
 
 The folder is an authoring convention. Global IDs, capabilities, operand roles, languages and CWE fields carry the meaning. Search by those fields when you start with a finding, language or CWE. A source used by several families has one definition. Each sink's relationship references that source by capability or source set.
 
-Database, filesystem and upload are the first three migrations. Unmigrated definitions live in `rules/code/` and `rules/relations/security-paths.yml`. Historical order files preserve the position of existing rule and relationship IDs across moves. New IDs sort after them. File paths live in the pack manifest so `catalog explain` can show where to edit while a source move preserves the semantic revision.
+The database, filesystem, upload, and C# catalog migrations use this layout. Unmigrated definitions live in `rules/code/` and `rules/relations/security-paths.yml`. Historical order files preserve the position of existing rule and relationship IDs across moves. New IDs sort after them. File paths live in the pack manifest so `catalog explain` can show where to edit while a source move preserves the semantic revision.
 
 Follow the sink when ownership crosses families. Streamed content that reaches upload storage appears in the upload relationships. An uploaded path that feeds a filesystem write appears in the filesystem relationships. Each references the upload source by capability. Path canonicalization and containment have separate rule files because each produces different evidence about the operand.
 
@@ -77,6 +77,8 @@ methods:
 
 The prepared-statement model explicitly selects `after_match: jdbc_prepared_uses`. This calls `AddPreparedUses` in `KotlinOperands.cs` to track bindings, execution and lifecycle events on the same receiver. Change that implementation and its fixture when the lifecycle analysis changes. [Prepared-statement model](../rules/database/kotlin-queries.yml) · [Prepared-use analysis](../Mehscan/Languages/Kotlin/KotlinOperands.cs)
 
+For a C# pattern rule, `csharp_passes` names the existing matcher consumers. For example, the database query declares `csharp_passes: [Database]`. The compiler checks the pass names and the scanner uses the same list to select its patterns. The consumer owns any SDK identity checks, flow tracing and application of controls. Purely procedural rules have their executable owner in the C# scanner's rule groups. [C# pattern consumers](../Mehscan/Languages/Dotnet/CsharpPatternPass.cs) · [C# detector ownership](../Mehscan/Languages/Dotnet/CsharpScanner.cs)
+
 Keep one explicit `pattern` for a unique shape. Use `patterns` for an ordered list with a common role map. Use `calls` when every listed method accepts every listed argument shape with the same roles. Method order is outermost, argument order innermost. A signature that binds a different operand gets a separate entry.
 
 ```yaml
@@ -115,14 +117,19 @@ dotnet run --no-build -c Release --project Mehscan.Cli -- catalog list --cwe CWE
 dotnet run --no-build -c Release --project Mehscan.Cli -- catalog list --cwe CWE-434 --capability uploaded_file_content
 dotnet run --no-build -c Release --project Mehscan.Cli -- catalog explain javascript-extended-sql-query
 dotnet run --no-build -c Release --project Mehscan.Cli -- catalog explain kotlin-jdbc-prepare-query
+dotnet run --no-build -c Release --project Mehscan.Cli -- catalog list --language csharp
+dotnet run --no-build -c Release --project Mehscan.Cli -- catalog explain csharp-database-query
+dotnet run --no-build -c Release --project Mehscan.Cli -- catalog explain csharp-bounded-input-flow
 dotnet run --no-build -c Release --project Mehscan.Cli -- catalog explain cwe-89-remote-request-to-database-query
 dotnet run --no-build -c Release --project Mehscan.Cli -- catalog explain cwe-22-archive-entry-to-filesystem-write
 ```
 
-`catalog list` returns rule and relationship IDs with their source paths. Combine filters to narrow the result. A language filter lists rules in that language. With no language filter, relationships can match by candidate CWE or by a capability in any of their roles.
+`catalog list` returns rule and relationship IDs with their source paths. Combine filters to narrow the result. A language filter lists rules in that language. The C# list includes procedural rules and the native flow builder when neither a CWE nor a capability is requested. Those filters read authored metadata. With no language filter, authored relationships can match by candidate CWE or by a capability in any of their roles.
 
 `catalog explain` shows a rule's source path, expanded definition, guidance and relationship IDs by matching capability and role. A registered language pass identifies the available implementation for that language. Individual rule selection and actual evidence depend on the pass and the scanned code. A null pass denotes a catalog-only language. For a relationship, the command shows its source file and complete expanded row, including its operand and protection bindings. The ZIP in `Mehscan/obj/catalog/Release/net11.0/` can also be inspected with ordinary ZIP and JSON tools.
 
 For a typed Kotlin rule, `detector` names the executable pass and any selected C# analysis. `applicable_sink_relationships` shows the intersection of the rule's captured roles, the sink roles and the Kotlin path collector's input role. The listed pass can attempt path tracing through that operand. Protection bindings in the expanded relationship describe declared policy.
+
+For C#, `detector` gives the pattern consumers or the procedural source. A `catalog_only` row supplies catalog metadata. `csharp-bounded-input-flow` names the C# path builder that connects observed operands and controls. Browse authored relationships by sink family for their cross-language declarations.
 
 Run the solution tests after an edit. For a format-only migration, run the independent catalog, CLI and adapter comparisons against the pinned baseline. For an intentional behavior change, verify the expected expansion diff and exercise the emitting pass and any affected review outcomes. Saved inventories bind to the expanded catalog revision. [Test matrix, commands and compatibility record](rule-catalog-pilot.md)

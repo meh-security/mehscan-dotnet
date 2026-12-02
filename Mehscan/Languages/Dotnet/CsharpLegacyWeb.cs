@@ -13,8 +13,7 @@ internal sealed partial class CsharpDocument
         CookieIdentity = "csharp-sso-cookie-identity-source", CookieIssue = "csharp-unverified-sso-cookie-token-issuance";
     public static readonly string[] LegacyRuleIds = [HttpRequest, LegacyRequest, ValidationOff, AllowHtml, ScriptInclude,
         FilesCollection, UploadStream, UploadContent, UploadName, PostedContent, PostedSave, UploadWrite, CookieIdentity, CookieIssue];
-    private static readonly Lazy<PatternSet<RulePattern>> RequestPatterns = new(() => RuleCatalog.Compile([Language.Csharp],
-        id => id == HttpRequest)[Language.Csharp]);
+    private static readonly Lazy<PatternSet<RulePattern>> RequestPatterns = new(() => RuleCatalog.CompileCsharp(CsharpPatternPass.LegacyWeb));
     private static readonly string[] LegacyCollections = ["Request[", "Request.Params[", "Request.QueryString[", "Request.Form[",
         "Request.Cookies[", "HttpContext.Current.Request.Params[", "HttpContext.Current.Request.QueryString[",
         "HttpContext.Current.Request.Form[", "HttpContext.Current.Request.Cookies[", "Request.Unvalidated."];

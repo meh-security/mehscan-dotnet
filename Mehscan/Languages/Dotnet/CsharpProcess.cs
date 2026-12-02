@@ -7,11 +7,9 @@ internal sealed partial class CsharpDocument
     private const string ProcessStart = "csharp-process-start", ResolvedStart = "csharp-process-start-info",
         LaunchApi = "System.Diagnostics.Process.Start", ArgumentSeparation = "csharp-process-argument-separation";
     public static readonly string[] ProcessRuleIds = [ProcessStart, ResolvedStart, ArgumentSeparation];
-    private static readonly Lazy<PatternSet<RulePattern>> LaunchPatterns = new(() => RuleCatalog.Compile([Language.Csharp],
-        id => id == ProcessStart, includeSymbols: true)[Language.Csharp]);
+    private static readonly Lazy<PatternSet<RulePattern>> LaunchPatterns = new(() => RuleCatalog.CompileCsharp(CsharpPatternPass.ProcessLaunch, includeSymbols: true));
 
-    private static readonly Lazy<PatternSet<RulePattern>> ArgumentPatterns = new(() => RuleCatalog.Compile([Language.Csharp],
-        id => id == ArgumentSeparation)[Language.Csharp]);
+    private static readonly Lazy<PatternSet<RulePattern>> ArgumentPatterns = new(() => RuleCatalog.CompileCsharp(CsharpPatternPass.ProcessArguments));
 
     public void CollectProcessLaunches(ImportScope project)
     {

@@ -290,3 +290,13 @@ The next slice moves EntityManager and the Spring JDBC template into the typed r
 The tests verify that both persistence package names resolve, that the Spring callback forms capture the SQL argument, and that explicitly typed non-string operands and same-name local receivers are excluded. The existing receiver inheritance tests continue to exercise source-owned overrides and constructor branches.
 
 All 476 Release solution tests passed. The pack comparison against `cae6013` found changes in the two detector entries and the manifest. Expanded call shapes, capture roles and their order matched. Release and Linux x64 Native AOT both matched 37 Kotlin scan reports, including 57 paths and 16 observations from the migrated rules, and six affected review-job reports. Rebuilt Value and Comprehensive request content matched after verifying each inventory binding. The offline launcher reproduced the initial and continuation prompts and response schema. Rebuild inventories for the new catalog revision.
+
+## C# rules and relationships
+
+The C# migration moves 20 shared source files and 38 relationships into operation families. The layout-only build reproduced every payload byte and the semantic revision of `abf93e6`. All 40 authored C# definitions now have family paths.
+
+The executable catalog binds 35 C# pattern definitions to their existing consumers through `csharp_passes`. The other authored entries use procedural detectors or catalog metadata. The scanner keeps the registered evidence order and adds newly bound catalog patterns to the implemented-rule list. The C# discovery view shows all 183 entries, including 143 procedural-only detectors. It also shows the native input-flow builder with its implementation source. The flow builder uses its own operand and control checks to admit C# paths. [C# authoring reference](rule-catalog.md#express-a-matcher-once)
+
+An isolated authoring trial added a relative URI pattern through `csharp_passes: [HttpClients]`. The new ID appeared in the implemented-rule list, emitted its captured operand and resolved to its YAML and C# owner in `catalog explain`.
+
+All 480 Release solution tests passed. Release and Linux x64 Native AOT matched full evidence reports across 70 C# fixture roots, including 1,638 evidence records and 319 paths. All 67 review-job reports matched, and the Native AOT comparison found every emitted C# rule ID in the catalog. Rebuilt Value and Comprehensive request content matched after checking each inventory binding. The offline launcher reproduced the initial and continuation prompts and response schema. Rebuild inventories for the revision containing the pass bindings.

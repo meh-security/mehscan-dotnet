@@ -1,0 +1,406 @@
+- id: csharp-process-start
+  csharp_passes: [ProcessLaunch]
+  version: 1
+  title: .NET process execution
+  language: csharp
+  kind: sink
+  capability: process_execution
+  cwe: [CWE-78]
+  match:
+    any:
+      - pattern: Process.Start($COMMAND)
+        captures: { command: COMMAND }
+      - pattern: Process.Start($FILE, $ARGUMENTS)
+        captures: { command: FILE, arguments: ARGUMENTS }
+      - pattern: System.Diagnostics.Process.Start($COMMAND)
+        captures: { command: COMMAND }
+  symbols:
+    - canonical: System.Diagnostics.Process.Start
+      captures: { command: 0, arguments: 1 }
+  tags: [command, process]
+  ai: &process_guidance
+    investigate:
+      - origin of the executable and arguments
+      - shell interpretation and command construction
+      - validation, allowlists, and authorization context
+  provenance:
+    note: Runtime process-launch API mapped to the CWE-78 investigation surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/78.html
+      - https://learn.microsoft.com/en-us/dotnet/api/system.diagnostics.process.start
+
+- id: java-process-execution
+  version: 2
+  title: Java process execution
+  language: java
+  kind: sink
+  capability: process_execution
+  cwe: [CWE-78]
+  match:
+    any:
+      - pattern: Runtime.getRuntime().exec($COMMAND)
+        captures: { command: COMMAND }
+      - pattern: Runtime.getRuntime().exec($COMMAND, $ENVIRONMENT)
+        captures: { command: COMMAND, environment: ENVIRONMENT }
+      - pattern: Runtime.getRuntime().exec($COMMAND, $ENVIRONMENT, $DIRECTORY)
+        captures: { command: COMMAND, environment: ENVIRONMENT, directory: DIRECTORY }
+      - pattern: new ProcessBuilder($COMMAND)
+        captures: { command: COMMAND }
+      - pattern: new ProcessBuilder($COMMAND, $$$ARGUMENTS)
+        captures: { command: COMMAND, arguments: ARGUMENTS }
+  tags: [command, process]
+  ai: *process_guidance
+  provenance:
+    note: Java process-launch APIs mapped to the CWE-78 investigation surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/78.html
+      - https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/ProcessBuilder.html
+
+- id: javascript-child-process
+  version: 1
+  title: Node.js child process execution
+  language: javascript
+  kind: sink
+  capability: process_execution
+  cwe: [CWE-78]
+  match:
+    any:
+      - calls:
+          receiver: child_process
+          methods: [exec, execSync, execFile]
+          arguments: ['($COMMAND)']
+        captures: { command: COMMAND }
+      - pattern: child_process.execFile($COMMAND, $$$ARGUMENTS)
+        captures: { command: COMMAND, arguments: ARGUMENTS }
+      - pattern: child_process.execFileSync($COMMAND)
+        captures: { command: COMMAND }
+      - pattern: child_process.execFileSync($COMMAND, $$$ARGUMENTS)
+        captures: { command: COMMAND, arguments: ARGUMENTS }
+      - pattern: child_process.spawn($COMMAND)
+        captures: { command: COMMAND }
+      - pattern: child_process.spawn($COMMAND, $$$ARGUMENTS)
+        captures: { command: COMMAND, arguments: ARGUMENTS }
+      - pattern: child_process.spawnSync($COMMAND)
+        captures: { command: COMMAND }
+      - pattern: child_process.spawnSync($COMMAND, $$$ARGUMENTS)
+        captures: { command: COMMAND, arguments: ARGUMENTS }
+      - pattern: child_process.fork($COMMAND)
+        captures: { command: COMMAND }
+      - pattern: child_process.fork($COMMAND, $$$ARGUMENTS)
+        captures: { command: COMMAND, arguments: ARGUMENTS }
+  symbols:
+    - canonical: child_process.exec
+      captures: { command: 0 }
+    - canonical: child_process.execSync
+      captures: { command: 0 }
+    - canonical: child_process.execFile
+      captures: { command: 0, arguments: 1 }
+    - canonical: child_process.execFileSync
+      captures: { command: 0, arguments: 1 }
+    - canonical: child_process.spawn
+      captures: { command: 0, arguments: 1 }
+    - canonical: child_process.spawnSync
+      captures: { command: 0, arguments: 1 }
+    - canonical: child_process.fork
+      captures: { command: 0, arguments: 1 }
+  tags: [command, process, nodejs]
+  ai: *process_guidance
+  provenance:
+    note: Node.js child-process APIs mapped to the CWE-78 investigation surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/78.html
+      - https://nodejs.org/api/child_process.html
+  variants:
+    - id: typescript-child-process
+      language: typescript
+    - id: tsx-child-process
+      language: tsx
+
+- id: python-process-execution
+  version: 1
+  title: Python process execution
+  language: python
+  kind: sink
+  capability: process_execution
+  cwe: [CWE-78]
+  match:
+    any:
+      - patterns:
+          - 'os.system($COMMAND)'
+          - 'os.popen($COMMAND)'
+        captures: { command: COMMAND }
+      - calls:
+          receiver: subprocess
+          methods: [Popen, run, call, check_call, check_output]
+          arguments: ['($COMMAND)', '($COMMAND, $$$ARGUMENTS)']
+        captures: { command: COMMAND }
+      - patterns:
+          - 'subprocess.getoutput($COMMAND)'
+          - 'subprocess.getstatusoutput($COMMAND)'
+          - 'asyncio.create_subprocess_shell($COMMAND)'
+          - 'asyncio.create_subprocess_shell($COMMAND, $$$ARGUMENTS)'
+        captures: { command: COMMAND }
+      - pattern: asyncio.create_subprocess_exec($COMMAND, $$$ARGUMENTS)
+        captures: { command: COMMAND, arguments: ARGUMENTS }
+      - pattern: asyncio.create_subprocess_exec($COMMAND)
+        captures: { command: COMMAND }
+      - pattern: os.execv($COMMAND, $ARGUMENTS)
+        captures: { command: COMMAND, arguments: ARGUMENTS }
+      - pattern: os.execve($COMMAND, $ARGUMENTS, $ENVIRONMENT)
+        captures: { command: COMMAND, arguments: ARGUMENTS, environment: ENVIRONMENT }
+      - pattern: os.execvp($COMMAND, $ARGUMENTS)
+        captures: { command: COMMAND, arguments: ARGUMENTS }
+      - pattern: os.execvpe($COMMAND, $ARGUMENTS, $ENVIRONMENT)
+        captures: { command: COMMAND, arguments: ARGUMENTS, environment: ENVIRONMENT }
+      - calls:
+          receiver: os
+          methods: [execl, execlp, execlpe]
+          arguments: ['($COMMAND, $$$ARGUMENTS)']
+        captures: { command: COMMAND, arguments: ARGUMENTS }
+      - calls:
+          receiver: os
+          methods: [posix_spawn, posix_spawnp]
+          arguments: ['($COMMAND, $ARGUMENTS, $ENVIRONMENT)']
+        captures: { command: COMMAND, arguments: ARGUMENTS, environment: ENVIRONMENT }
+      - calls:
+          receiver: os
+          methods: [spawnl, spawnle, spawnlp, spawnlpe]
+          arguments: ['($MODE, $COMMAND, $$$ARGUMENTS)']
+        captures: { command: COMMAND, arguments: ARGUMENTS }
+      - pattern: os.spawnv($MODE, $COMMAND, $ARGUMENTS)
+        captures: { command: COMMAND, arguments: ARGUMENTS }
+      - pattern: os.spawnve($MODE, $COMMAND, $ARGUMENTS, $ENVIRONMENT)
+        captures: { command: COMMAND, arguments: ARGUMENTS, environment: ENVIRONMENT }
+      - pattern: os.spawnvp($MODE, $COMMAND, $ARGUMENTS)
+        captures: { command: COMMAND, arguments: ARGUMENTS }
+      - pattern: os.spawnvpe($MODE, $COMMAND, $ARGUMENTS, $ENVIRONMENT)
+        captures: { command: COMMAND, arguments: ARGUMENTS, environment: ENVIRONMENT }
+  symbols:
+    - canonical: subprocess.Popen
+      captures: { command: 0 }
+    - canonical: subprocess.run
+      captures: { command: 0 }
+    - canonical: subprocess.call
+      captures: { command: 0 }
+    - canonical: subprocess.check_call
+      captures: { command: 0 }
+    - canonical: subprocess.check_output
+      captures: { command: 0 }
+    - canonical: os.system
+      captures: { command: 0 }
+    - canonical: os.popen
+      captures: { command: 0 }
+    - canonical: subprocess.getoutput
+      captures: { command: 0 }
+    - canonical: subprocess.getstatusoutput
+      captures: { command: 0 }
+    - canonical: asyncio.create_subprocess_shell
+      captures: { command: 0 }
+    - canonical: asyncio.create_subprocess_exec
+      captures: { command: 0, arguments: 1 }
+    - canonical: os.execv
+      captures: { command: 0, arguments: 1 }
+    - canonical: os.execve
+      captures: { command: 0, arguments: 1, environment: 2 }
+    - canonical: os.execvp
+      captures: { command: 0, arguments: 1 }
+    - canonical: os.execvpe
+      captures: { command: 0, arguments: 1, environment: 2 }
+    - canonical: os.execl
+      captures: { command: 0, arguments: 1 }
+    - canonical: os.execlp
+      captures: { command: 0, arguments: 1 }
+    - canonical: os.execlpe
+      captures: { command: 0, arguments: 1 }
+    - canonical: os.posix_spawn
+      captures: { command: 0, arguments: 1, environment: 2 }
+    - canonical: os.posix_spawnp
+      captures: { command: 0, arguments: 1, environment: 2 }
+    - canonical: os.spawnl
+      captures: { command: 1, arguments: 2 }
+    - canonical: os.spawnle
+      captures: { command: 1, arguments: 2 }
+    - canonical: os.spawnlp
+      captures: { command: 1, arguments: 2 }
+    - canonical: os.spawnlpe
+      captures: { command: 1, arguments: 2 }
+    - canonical: os.spawnv
+      captures: { command: 1, arguments: 2 }
+    - canonical: os.spawnve
+      captures: { command: 1, arguments: 2, environment: 3 }
+    - canonical: os.spawnvp
+      captures: { command: 1, arguments: 2 }
+    - canonical: os.spawnvpe
+      captures: { command: 1, arguments: 2, environment: 3 }
+  tags: [command, process]
+  ai: *process_guidance
+  provenance:
+    note: Python process-launch APIs mapped to the CWE-78 investigation surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/78.html
+      - https://docs.python.org/3/library/subprocess.html
+
+- id: go-process-execution
+  version: 2
+  title: Go process execution
+  language: go
+  kind: sink
+  capability: process_execution
+  cwe: [CWE-78]
+  match:
+    any:
+      - pattern: exec.Command($COMMAND)
+        context: |
+          package pattern
+          func patternContext() { exec.Command($COMMAND) }
+        selector: call_expression
+        captures: { command: COMMAND }
+      - pattern: exec.Command($COMMAND, $$$ARGUMENTS)
+        captures: { command: COMMAND, arguments: ARGUMENTS }
+      - pattern: exec.CommandContext($CONTEXT, $COMMAND, $$$ARGUMENTS)
+        captures: { command: COMMAND, arguments: ARGUMENTS, context: CONTEXT }
+      - pattern: os.StartProcess($COMMAND, $ARGUMENTS, $ATTRIBUTES)
+        captures: { command: COMMAND, arguments: ARGUMENTS }
+      - pattern: syscall.Exec($COMMAND, $ARGUMENTS, $ENVIRONMENT)
+        captures: { command: COMMAND, arguments: ARGUMENTS, environment: ENVIRONMENT }
+  symbols:
+    - canonical: os/exec.Command
+      captures: { command: 0 }
+    - canonical: os/exec.CommandContext
+      captures: { context: 0, command: 1 }
+    - canonical: os.StartProcess
+      captures: { command: 0, arguments: 1 }
+    - canonical: syscall.Exec
+      captures: { command: 0, arguments: 1, environment: 2 }
+  tags: [command, process]
+  ai: *process_guidance
+  provenance:
+    note: Go process-launch APIs mapped to the CWE-78 investigation surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/78.html
+      - https://pkg.go.dev/os/exec
+
+- id: rust-process-execution
+  version: 2
+  title: Rust process execution
+  language: rust
+  kind: sink
+  capability: process_execution
+  cwe: [CWE-78]
+  match:
+    any:
+      - patterns:
+          - 'Command::new($COMMAND)'
+          - 'std::process::Command::new($COMMAND)'
+          - '$BUILDER::new($COMMAND)'
+        captures: { command: COMMAND, executable: COMMAND }
+      - pattern: $COMMAND.arg($ARGUMENT)
+        captures: { arguments: ARGUMENT }
+      - pattern: $COMMAND.args($ARGUMENTS)
+        captures: { arguments: ARGUMENTS }
+  tags: [command, process, rust]
+  ai: *process_guidance
+  provenance:
+    note: Rust standard process builder creation and argument attachment mapped to the CWE-78 investigation surface; shell interpretation depends on the selected executable.
+    references:
+      - https://cwe.mitre.org/data/definitions/78.html
+      - https://doc.rust-lang.org/std/process/struct.Command.html
+
+- id: c-process-execution
+  version: 1
+  title: C process or shell execution
+  language: c
+  kind: sink
+  capability: process_execution
+  cwe: [CWE-78]
+  match:
+    any:
+      - pattern: system($COMMAND)
+        context: |
+          void pattern_context() { system($COMMAND); }
+        selector: call_expression
+        captures: { command: COMMAND }
+      - patterns:
+          - 'popen($COMMAND, $MODE)'
+          - '_popen($COMMAND, $MODE)'
+          - '_wpopen($COMMAND, $MODE)'
+        context: |
+          void pattern_context() { {pattern}; }
+        selector: call_expression
+        captures: { command: COMMAND, mode: MODE }
+      - pattern: _wsystem($COMMAND)
+        context: |
+          void pattern_context() { _wsystem($COMMAND); }
+        selector: call_expression
+        captures: { command: COMMAND }
+      - pattern: execv($COMMAND, $ARGUMENTS)
+        context: |
+          void pattern_context() { execv($COMMAND, $ARGUMENTS); }
+        selector: call_expression
+        captures: { command: COMMAND, arguments: ARGUMENTS }
+      - pattern: execve($COMMAND, $ARGUMENTS, $ENVIRONMENT)
+        context: |
+          void pattern_context() { execve($COMMAND, $ARGUMENTS, $ENVIRONMENT); }
+        selector: call_expression
+        captures: { command: COMMAND, arguments: ARGUMENTS, environment: ENVIRONMENT }
+      - patterns:
+          - 'execl($COMMAND, $ARGUMENT_ZERO, $$$ARGUMENTS)'
+          - 'execlp($COMMAND, $ARGUMENT_ZERO, $$$ARGUMENTS)'
+          - 'execlpe($COMMAND, $ARGUMENT_ZERO, $$$ARGUMENTS)'
+          - 'execvp($COMMAND, $ARGUMENTS)'
+        context: |
+          void pattern_context() { {pattern}; }
+        selector: call_expression
+        captures: { command: COMMAND, arguments: ARGUMENTS }
+      - patterns:
+          - 'execvpe($COMMAND, $ARGUMENTS, $ENVIRONMENT)'
+          - 'posix_spawn($PID, $COMMAND, $FILE_ACTIONS, $ATTRIBUTES, $ARGUMENTS, $ENVIRONMENT)'
+          - 'posix_spawnp($PID, $COMMAND, $FILE_ACTIONS, $ATTRIBUTES, $ARGUMENTS, $ENVIRONMENT)'
+        context: |
+          void pattern_context() { {pattern}; }
+        selector: call_expression
+        captures: { command: COMMAND, arguments: ARGUMENTS, environment: ENVIRONMENT }
+      - patterns:
+          - 'CreateProcessA($APPLICATION, $COMMAND_LINE, $$$ARGUMENTS)'
+          - 'CreateProcessW($APPLICATION, $COMMAND_LINE, $$$ARGUMENTS)'
+          - 'CreateProcessAsUserA($TOKEN, $APPLICATION, $COMMAND_LINE, $$$ARGUMENTS)'
+          - 'CreateProcessAsUserW($TOKEN, $APPLICATION, $COMMAND_LINE, $$$ARGUMENTS)'
+          - 'CreateProcessWithTokenW($TOKEN, $LOGON_FLAGS, $APPLICATION, $COMMAND_LINE, $$$ARGUMENTS)'
+          - 'CreateProcessWithLogonW($USERNAME, $DOMAIN, $PASSWORD, $LOGON_FLAGS, $APPLICATION, $COMMAND_LINE, $$$ARGUMENTS)'
+        context: |
+          void pattern_context() { {pattern}; }
+        selector: call_expression
+        captures: { command: APPLICATION, arguments: COMMAND_LINE }
+      - patterns:
+          - 'ShellExecuteA($WINDOW, $OPERATION, $COMMAND, $ARGUMENTS, $DIRECTORY, $SHOW)'
+          - 'ShellExecuteW($WINDOW, $OPERATION, $COMMAND, $ARGUMENTS, $DIRECTORY, $SHOW)'
+        context: |
+          void pattern_context() { {pattern}; }
+        selector: call_expression
+        captures: { command: COMMAND, arguments: ARGUMENTS }
+      - pattern: WinExec($COMMAND, $SHOW)
+        context: |
+          void pattern_context() { WinExec($COMMAND, $SHOW); }
+        selector: call_expression
+        captures: { command: COMMAND }
+  tags: [command, process, native]
+  ai:
+    investigate:
+      - whether external input controls the executable, shell program, or arguments
+      - shell interpretation, PATH lookup, environment inheritance, and current working directory
+      - allowlists, authorization, and privilege boundaries around process creation
+    verify:
+      - distinguish direct argument-vector execution from shell command interpretation
+      - confirm attacker influence over the captured command or argument value
+    exclude:
+      - do not report an execution API alone without a controllable security-sensitive value
+  provenance:
+    note: Native shell and direct process-launch APIs are mapped to the shared CWE-78 evidence and bounded-relationship surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/78.html
+      - https://pubs.opengroup.org/onlinepubs/9799919799/functions/exec.html
+  variants:
+    - id: cpp-process-execution
+      language: cpp
+      title: C++ process or shell execution
+      tags: [command, process, native, cpp]

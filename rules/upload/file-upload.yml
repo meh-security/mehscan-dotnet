@@ -1,4 +1,5 @@
 - id: csharp-file-upload-source
+  csharp_passes: [Operations]
   version: 1
   title: ASP.NET Core uploaded-file access
   language: csharp

@@ -90,6 +90,16 @@ internal static class CatalogCompiler
                     throw new InvalidDataException("conflicting matcher kinds");
                 else if (match["any"] is JsonArray alternatives) match["any"] = Expand(alternatives);
                 else if (!match.ContainsKey("native_captures")) throw new InvalidDataException("missing matcher");
+                if (language == "csharp" && match.ContainsKey("any"))
+                {
+                    string[] passes = Strings(rule, "csharp_passes");
+                    var known = Enum.GetNames<CsharpPatternPass>();
+                    if (passes.Distinct(StringComparer.Ordinal).Count() != passes.Length ||
+                        passes.Any(pass => !known.Contains(pass, StringComparer.Ordinal)))
+                        throw new InvalidDataException("invalid or duplicate C# pattern pass");
+                }
+                else if (rule.ContainsKey("csharp_passes"))
+                    throw new InvalidDataException("csharp_passes requires a C# pattern");
                 var guide = new JsonObject();
                 foreach (string key in new[] { "title", "provenance", "ai" })
                 {

@@ -164,6 +164,42 @@ public sealed class CatalogPackTests
         Assert.Equal("jdbc_prepared_uses", (string?)prepared["detector"]!["after_match"]);
     }
 
+    [Theory]
+    [InlineData("", "expected nonempty list")]
+    [InlineData("  csharp_passes: [Unknown]", "invalid or duplicate C# pattern pass")]
+    [InlineData("  csharp_passes: [Database, Database]", "invalid or duplicate C# pattern pass")]
+    public void CsharpPatternsRequireKnownDistinctPasses(string owner, string diagnostic)
+    {
+        using var repo = Fixture();
+        repo.Write("code/sql.yml", Rule.Replace("language: javascript", "language: csharp", StringComparison.Ordinal)
+            + "\n" + owner);
+        var failure = Assert.Throws<InvalidDataException>(() => Build(repo, "catalog.zip"));
+        Assert.Contains("code/sql.yml: sample-sql", failure.Message);
+        Assert.Contains(diagnostic, failure.Message);
+    }
+
+    [Fact]
+    public void CsharpCatalogExposesPatternNativeAndCatalogOnlyOwners()
+    {
+        var catalog = RuleCatalog.List(null, "csharp", null);
+        var ids = catalog["rules"]!.AsArray().Select(row => (string?)row!["id"]).ToArray();
+        Assert.Equal(ids.Length, ids.Distinct(StringComparer.Ordinal).Count());
+        Assert.All(CsharpScanner.RuleIds.Value, id => Assert.Contains(id, ids));
+
+        var outbound = RuleCatalog.Explain("csharp-outbound-http");
+        Assert.Equal("rules/network/outbound-request.yml", (string?)outbound["source"]);
+        Assert.Equal(["HttpClients", "WebRequests"], outbound["detector"]!["passes"]!.AsArray().Select(pass => (string?)pass!["pass"]));
+        Assert.Equal("procedural", (string?)RuleCatalog.Explain("csharp-multipart-section-body")["detector"]!["kind"]);
+        Assert.Equal("Mehscan/Languages/Dotnet/CsharpDatabase.cs", (string?)RuleCatalog.Explain("csharp-sql-command-text")["source"]);
+        Assert.Equal("catalog_only", (string?)RuleCatalog.Explain("csharp-binary-deserialization")["detector"]!["kind"]);
+
+        var relationship = Assert.Single(catalog["relationships"]!.AsArray());
+        var flow = RuleCatalog.Explain((string)relationship!["id"]!);
+        Assert.Equal("Mehscan/Languages/Dotnet/CsharpInputPaths.cs", (string?)flow["source"]);
+        Assert.Equal("rules/process/relations.yml",
+            (string?)RuleCatalog.Explain("cwe-78-remote-request-to-process-execution")["source"]);
+    }
+
     [Fact]
     public void VariantSharesOrderedContextPatternsButKeepsItsOwnIdentityAndGuide()
     {

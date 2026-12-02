@@ -1,0 +1,13 @@
+- id: cwe-614-credential-to-cookie-transport
+  version: 1
+  source: { capability: credential_material }
+  sink: { capability: cookie_configuration, input_roles: [secure_payload] }
+  cwe_candidates: [CWE-614]
+  strategy: bounded_local_value
+
+- id: cwe-1004-credential-to-script-readable-cookie
+  version: 1
+  source: { capability: credential_material }
+  sink: { capability: cookie_configuration, input_roles: [http_only_payload] }
+  cwe_candidates: [CWE-1004]
+  strategy: bounded_local_value

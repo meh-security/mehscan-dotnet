@@ -12,8 +12,7 @@ internal sealed partial class CsharpDocument
     private const string DirectoryEngine = "mehscan csharp-injection-summary 1";
     public static readonly string[] DirectoryRuleIds = [SearchFilter, DirectoryPath, RequestFilter, RequestDn, SearchFilter + "-assignment",
         DirectoryPath + "-assignment", XPath, FilterEncoder, DnEncoder, AppliedFilter, AppliedDn];
-    private static readonly Lazy<PatternSet<RulePattern>> LdapPatterns = new(() => RuleCatalog.Compile([Language.Csharp],
-        id => id is FilterEncoder or DnEncoder, includeSymbols: true)[Language.Csharp]);
+    private static readonly Lazy<PatternSet<RulePattern>> LdapPatterns = new(() => RuleCatalog.CompileCsharp(CsharpPatternPass.Directory, includeSymbols: true));
 
     public void CollectDirectoryQueries(ImportScope project)
     {

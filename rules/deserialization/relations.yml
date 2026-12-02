@@ -1,0 +1,19 @@
+- id: cwe-502-remote-request-to-deserialization
+  version: 3
+  source: { set: external_request }
+  sink: { capability: deserialization, input_roles: [payload] }
+  protection: &deserialization_restriction_payload
+    capability: deserialization_restriction
+    application: related_capture
+    relation_role: payload
+    value_roles: [payload]
+  cwe_candidates: [CWE-502]
+  strategy: bounded_local_value
+
+- id: cwe-502-uploaded-content-to-deserialization
+  version: 1
+  source: { capabilities: [uploaded_file_content, file_upload] }
+  sink: { capability: deserialization, input_roles: [payload] }
+  protection: *deserialization_restriction_payload
+  cwe_candidates: [CWE-502]
+  strategy: bounded_local_value

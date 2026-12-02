@@ -1,4 +1,5 @@
 - id: csharp-path-containment-check
+  csharp_passes: [Archive]
   version: 1
   title: .NET base-path containment check
   language: csharp

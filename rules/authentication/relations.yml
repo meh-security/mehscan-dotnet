@@ -1,0 +1,48 @@
+- id: cwe-620-remote-password-change-without-reauthentication
+  version: 1
+  source: { capability: http_request_data }
+  sink: { capability: authentication, input_roles: [new_password] }
+  cwe_candidates: [CWE-620]
+  strategy: bounded_local_value
+
+- id: cwe-321-credential-to-hardcoded-jwt-signing
+  version: 1
+  source: { capability: credential_material }
+  sink: { capability: token_generation, input_roles: [signing_key] }
+  cwe_candidates: [CWE-321]
+  strategy: bounded_local_value
+
+- id: cwe-613-credential-to-session-lifecycle
+  version: 1
+  source: { capability: credential_material }
+  sink: { capability: authentication, input_roles: [session_token] }
+  cwe_candidates: [CWE-613]
+  strategy: bounded_local_value
+
+- id: cwe-347-request-token-to-jwt-verification
+  version: 1
+  source: { capability: http_request_data }
+  sink: { capability: authentication, input_roles: [token] }
+  cwe_candidates: [CWE-347]
+  strategy: bounded_local_value
+
+- id: cwe-345-request-token-to-unverified-identity
+  version: 1
+  source: { capability: http_request_data }
+  sink: { capability: authentication, input_roles: [unverified_token] }
+  cwe_candidates: [CWE-345]
+  strategy: bounded_local_value
+
+- id: cwe-307-forwarded-address-to-rate-limit
+  version: 1
+  source: { capability: http_request_data }
+  sink: { capability: authentication, input_roles: [client_key] }
+  cwe_candidates: [CWE-307]
+  strategy: bounded_local_value
+
+- id: cwe-640-reset-token-lifecycle
+  version: 1
+  source: { capability: credential_material }
+  sink: { capability: authentication, input_roles: [reset_token] }
+  cwe_candidates: [CWE-640]
+  strategy: bounded_local_value

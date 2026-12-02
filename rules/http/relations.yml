@@ -1,0 +1,13 @@
+- id: cwe-113-remote-request-to-http-header
+  version: 1
+  source: { capability: http_request_data }
+  sink: { capability: http_header_output, input_roles: [header_value] }
+  cwe_candidates: [CWE-113]
+  strategy: bounded_local_value
+
+- id: cwe-942-origin-to-cors-policy
+  version: 1
+  source: { capability: http_request_data }
+  sink: { capability: http_request_handling, input_roles: [policy] }
+  cwe_candidates: [CWE-942]
+  strategy: bounded_local_value

@@ -1,4 +1,5 @@
 - id: csharp-path-canonicalization
+  csharp_passes: [Archive]
   version: 1
   title: .NET path canonicalization
   language: csharp

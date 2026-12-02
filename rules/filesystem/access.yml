@@ -1,4 +1,5 @@
 - id: csharp-filesystem-read
+  csharp_passes: [Filesystem]
   version: 3
   title: .NET filesystem read
   language: csharp
@@ -55,6 +56,7 @@
       - https://learn.microsoft.com/en-us/dotnet/api/system.io.file
 
 - id: csharp-filesystem-write
+  csharp_passes: [Filesystem]
   version: 3
   title: .NET filesystem write
   language: csharp

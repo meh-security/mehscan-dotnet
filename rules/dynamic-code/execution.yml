@@ -1,0 +1,186 @@
+- id: csharp-dynamic-code
+  csharp_passes: [Operations]
+  version: 2
+  title: .NET dynamic code evaluation
+  language: csharp
+  kind: sink
+  capability: dynamic_code_execution
+  cwe: [CWE-94]
+  match:
+    any:
+      - patterns:
+          - 'CSharpScript.EvaluateAsync($CODE)'
+          - 'CSharpScript.EvaluateAsync($CODE, $$$ARGUMENTS)'
+        captures: { code: CODE }
+      - patterns:
+          - 'CSharpScript.EvaluateAsync<$TYPE>($CODE)'
+          - 'CSharpScript.EvaluateAsync<$TYPE>($CODE, $$$ARGUMENTS)'
+        captures: { code: CODE, result_type: TYPE }
+      - patterns:
+          - 'CSharpScript.RunAsync($CODE)'
+          - 'CSharpScript.RunAsync($CODE, $$$ARGUMENTS)'
+        captures: { code: CODE }
+      - patterns:
+          - 'CSharpScript.RunAsync<$TYPE>($CODE)'
+          - 'CSharpScript.RunAsync<$TYPE>($CODE, $$$ARGUMENTS)'
+        captures: { code: CODE, result_type: TYPE }
+      - patterns:
+          - 'Razor.Parse($CODE)'
+          - 'Razor.Parse($CODE, $$$ARGUMENTS)'
+        captures: { code: CODE }
+  symbols:
+    - canonical: Microsoft.CodeAnalysis.CSharp.Scripting.CSharpScript.EvaluateAsync
+      captures: { code: 0 }
+    - canonical: Microsoft.CodeAnalysis.CSharp.Scripting.CSharpScript.RunAsync
+      captures: { code: 0 }
+    - canonical: RazorEngine.Razor.Parse
+      captures: { code: 0 }
+    - canonical: RazorEngine.Templating.Razor.Parse
+      captures: { code: 0 }
+  tags: [code, dynamic-execution]
+  ai: &dynamic_code_guidance
+    investigate:
+      - origin and allowed grammar of the code or script
+      - sandbox boundaries and accessible host capabilities
+      - authorization, isolation, resource limits, and error disclosure
+  provenance:
+    note: Roslyn scripting APIs mapped to the CWE-94 investigation surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/94.html
+      - https://learn.microsoft.com/en-us/dotnet/csharp/roslyn-sdk/scripting-api-samples
+
+- id: java-dynamic-code
+  version: 1
+  title: Java script evaluation
+  language: java
+  kind: sink
+  capability: dynamic_code_execution
+  cwe: [CWE-94]
+  match:
+    any:
+      - patterns:
+          - 'new ScriptEngineManager().getEngineByName($LANGUAGE).eval($CODE)'
+          - 'new javax.script.ScriptEngineManager().getEngineByName($LANGUAGE).eval($CODE)'
+        captures: { code: CODE, language: LANGUAGE }
+  tags: [code, dynamic-execution]
+  ai: *dynamic_code_guidance
+  provenance:
+    note: Explicit Java ScriptEngineManager evaluation mapped to the CWE-94 investigation surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/94.html
+      - https://docs.oracle.com/en/java/javase/25/docs/api/java.scripting/javax/script/ScriptEngine.html
+
+- id: javascript-dynamic-code
+  version: 1
+  title: JavaScript dynamic code evaluation
+  language: javascript
+  kind: sink
+  capability: dynamic_code_execution
+  cwe: [CWE-94]
+  match:
+    any:
+      - patterns:
+          - 'eval($CODE)'
+          - 'Function($CODE)'
+          - 'Function($$$PARAMETERS, $CODE)'
+          - 'new Function($CODE)'
+          - 'new Function($$$PARAMETERS, $CODE)'
+          - 'vm.runInNewContext($CODE)'
+          - 'vm.runInNewContext($CODE, $$$ARGUMENTS)'
+          - 'vm.runInThisContext($CODE)'
+          - 'vm.runInThisContext($CODE, $$$ARGUMENTS)'
+          - 'vm.runInContext($CODE, $$$ARGUMENTS)'
+          - 'vm.compileFunction($CODE, $$$ARGUMENTS)'
+          - 'new vm.Script($CODE)'
+          - 'new vm.Script($CODE, $$$ARGUMENTS)'
+          - 'new vm.SourceTextModule($CODE)'
+          - 'new vm.SourceTextModule($CODE, $$$ARGUMENTS)'
+        captures: { code: CODE }
+  symbols:
+    - canonical: eval
+      captures: { code: 0 }
+    - canonical: Function
+      captures: { code: 0 }
+    - canonical: vm.runInNewContext
+      captures: { code: 0 }
+    - canonical: vm.runInThisContext
+      captures: { code: 0 }
+    - canonical: vm.runInContext
+      captures: { code: 0 }
+    - canonical: vm.compileFunction
+      captures: { code: 0 }
+    - canonical: vm.Script
+      captures: { code: 0 }
+    - canonical: vm.SourceTextModule
+      captures: { code: 0 }
+  tags: [code, dynamic-execution]
+  ai: *dynamic_code_guidance
+  provenance:
+    note: JavaScript and Node.js evaluation APIs mapped to the CWE-94 investigation surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/94.html
+      - https://nodejs.org/api/vm.html
+  variants:
+    - id: typescript-dynamic-code
+      language: typescript
+      title: TypeScript dynamic code evaluation
+    - id: tsx-dynamic-code
+      language: tsx
+      title: TSX dynamic code evaluation
+
+- id: python-dynamic-code
+  version: 1
+  title: Python dynamic code evaluation
+  language: python
+  kind: sink
+  capability: dynamic_code_execution
+  cwe: [CWE-94]
+  match:
+    any:
+      - patterns:
+          - 'eval($CODE)'
+          - 'eval($CODE, $$$ARGUMENTS)'
+          - 'exec($CODE)'
+          - 'exec($CODE, $$$ARGUMENTS)'
+          - 'compile($CODE, $FILENAME, $MODE)'
+        captures: { code: CODE }
+  symbols:
+    - canonical: eval
+      captures: { code: 0 }
+    - canonical: exec
+      captures: { code: 0 }
+    - canonical: compile
+      captures: { code: 0 }
+  tags: [code, dynamic-execution]
+  ai: *dynamic_code_guidance
+  provenance:
+    note: Python dynamic execution built-ins mapped to the CWE-94 investigation surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/94.html
+      - https://docs.python.org/3/library/functions.html#eval
+
+- id: go-dynamic-code
+  version: 1
+  title: Go dynamic plugin loading
+  language: go
+  kind: sink
+  capability: dynamic_code_execution
+  cwe: [CWE-94]
+  match:
+    any:
+      - pattern: plugin.Open($PATH)
+        context: |
+          package pattern
+          func patternContext() { plugin.Open($PATH) }
+        selector: call_expression
+        captures: { code: PATH }
+  symbols:
+    - canonical: plugin.Open
+      captures: { code: 0 }
+  tags: [code, dynamic-execution, plugin]
+  ai: *dynamic_code_guidance
+  provenance:
+    note: Go plugin loading mapped to the CWE-94 investigation surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/94.html
+      - https://pkg.go.dev/plugin

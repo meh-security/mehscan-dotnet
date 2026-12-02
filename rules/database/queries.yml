@@ -1,4 +1,5 @@
 - id: csharp-database-query
+  csharp_passes: [Database]
   version: 1
   title: .NET database query construction and execution
   language: csharp

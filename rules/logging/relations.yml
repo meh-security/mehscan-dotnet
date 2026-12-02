@@ -1,0 +1,6 @@
+- id: cwe-117-remote-request-to-rendered-log-message
+  version: 1
+  source: { set: request }
+  sink: { capability: logging, input_roles: [message] }
+  cwe_candidates: [CWE-117]
+  strategy: bounded_local_value

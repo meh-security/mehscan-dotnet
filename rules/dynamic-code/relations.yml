@@ -1,0 +1,19 @@
+- id: cwe-94-remote-request-to-dynamic-code
+  version: 3
+  source: { set: external_request_or_upload }
+  sink: { capability: dynamic_code_execution, input_roles: [code] }
+  protection: &dynamic_code_restriction_code
+    capability: dynamic_code_restriction
+    application: related_capture
+    relation_role: code
+    value_roles: [code]
+  cwe_candidates: [CWE-94]
+  strategy: bounded_local_value
+
+- id: cwe-94-stored-user-content-to-dynamic-code
+  version: 1
+  source: { capability: stored_user_content }
+  sink: { capability: dynamic_code_execution, input_roles: [code] }
+  protection: *dynamic_code_restriction_code
+  cwe_candidates: [CWE-94]
+  strategy: bounded_local_value

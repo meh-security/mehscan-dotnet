@@ -14,6 +14,7 @@ internal sealed record RuleGuidance(string Title, string Note, string[] Investig
 
 internal static class RuleCatalog
 {
+    private const string ArchiveWriteId = "cwe-22-archive-entry-to-filesystem-write";
     private static readonly Lazy<Dictionary<Language, Lazy<JsonElement>>> Shards = new(() =>
         CatalogPack.Bundled.Members.EnumerateArray().Select(row => Text(row, "language")).Distinct(StringComparer.Ordinal)
             .ToDictionary(name => Enum.Parse<Language>(name, true),
@@ -113,11 +114,13 @@ internal static class RuleCatalog
                     ["source"] = pack.RelationSource(id),
                     ["relation"] = JsonNode.Parse(relation.GetRawText())
                 };
-                if (LdapValueProtectionFor(relation) is {} binding)
+                var definition = ReadRelation(relation);
+                if ((CsharpLdapProtection(definition) ?? CsharpArchiveProtection(definition)) is {} binding)
                     result["csharp_protection"] = new JsonObject
                     {
                         ["consumer"] = nameof(CsharpScanner), ["sink_role"] = binding.SinkRole,
-                        ["capability"] = binding.Capability, ["value_role"] = "value"
+                        ["capability"] = binding.Capability, ["value_role"] = binding.ValueRoles[0],
+                        ["application"] = binding.Application
                     };
                 return result;
             }
@@ -273,30 +276,43 @@ internal static class RuleCatalog
         ["engine"] = CsharpDocument.InputFlowEngine
     };
 
-    internal sealed record Relation(string Sink, string[] Sources, string[] Inputs, string[] Cwes, string? Protection);
+    internal sealed record ProtectionBinding(string Capability, string Application, string SinkRole, string[] ValueRoles);
+    internal sealed record Relation(string Id, string Sink, string[] Sources, string[] Inputs, string[] Cwes,
+        string Strategy, ProtectionBinding? Binding)
+    {
+        internal string? Protection => Binding?.Capability;
+    }
+
     internal static readonly Lazy<ILookup<string, Relation>> Relations = new(() =>
-        RelationRows.Value.EnumerateArray().Select(row =>
-        {
-            var sink = row.GetProperty("sink");
-            var sources = RelationCapabilities(row.GetProperty("source")).ToArray();
-            string? protection = row.TryGetProperty("protection", out var guard) ? Text(guard, "capability") : null;
-            return new Relation(Text(sink, "capability"), sources, Values(sink, "input_roles"), Values(row, "cwe_candidates"), protection);
-        }).ToLookup(relation => relation.Sink, StringComparer.Ordinal));
+        RelationRows.Value.EnumerateArray().Select(ReadRelation).ToLookup(relation => relation.Sink, StringComparer.Ordinal));
 
-    internal sealed record LdapValueProtection(string SinkRole, string Capability);
-
-    internal static readonly Lazy<ILookup<string, LdapValueProtection>> LdapValueProtections = new(() =>
-        RelationRows.Value.EnumerateArray().Select(LdapValueProtectionFor).OfType<LdapValueProtection>()
+    internal static readonly Lazy<ILookup<string, ProtectionBinding>> LdapValueProtections = new(() =>
+        Relations.Value["ldap_query"].Select(CsharpLdapProtection).OfType<ProtectionBinding>()
             .ToLookup(binding => binding.SinkRole, StringComparer.Ordinal));
 
-    private static LdapValueProtection? LdapValueProtectionFor(JsonElement row)
+    internal static readonly Lazy<Relation?> ArchiveWrite = new(() =>
+        Relations.Value["filesystem_write"].FirstOrDefault(relation => relation.Id == ArchiveWriteId));
+
+    private static ProtectionBinding? CsharpLdapProtection(Relation relation) => relation.Sink == "ldap_query"
+        ? BoundProtection(relation, "value_transform", "value") : null;
+
+    internal static ProtectionBinding? CsharpArchiveProtection(Relation relation) =>
+        relation.Id == ArchiveWriteId && relation.Sink == "filesystem_write" && relation.Sources.Contains("archive_entry_path", StringComparer.Ordinal)
+            ? BoundProtection(relation, "related_capture", "base") : null;
+
+    private static ProtectionBinding? BoundProtection(Relation relation, string application, string valueRole) =>
+        relation.Strategy == "bounded_local_value" && relation.Binding is {} binding && binding.Application == application &&
+        binding.ValueRoles is [var role] && role == valueRole && relation.Inputs.Contains(binding.SinkRole, StringComparer.Ordinal)
+            ? binding : null;
+
+    private static Relation ReadRelation(JsonElement row)
     {
         var sink = row.GetProperty("sink");
-        if (Text(sink, "capability") != "ldap_query" || Text(row, "strategy") != "bounded_local_value" ||
-            !row.TryGetProperty("protection", out var guard) || Text(guard, "application") != "value_transform" ||
-            !Values(guard, "value_roles").Contains("value", StringComparer.Ordinal)) return null;
-        string role = Text(guard, "relation_role");
-        return Values(sink, "input_roles").Contains(role, StringComparer.Ordinal) ? new(role, Text(guard, "capability")) : null;
+        var binding = row.TryGetProperty("protection", out var guard)
+            ? new ProtectionBinding(Text(guard, "capability"), Text(guard, "application"), Text(guard, "relation_role"), Values(guard, "value_roles"))
+            : null;
+        return new(Text(row, "id"), Text(sink, "capability"), RelationCapabilities(row.GetProperty("source")).ToArray(),
+            Values(sink, "input_roles"), Values(row, "cwe_candidates"), Text(row, "strategy"), binding);
     }
 
     internal static readonly Lazy<Dictionary<string, HashSet<string>>> RelationSources = new(() =>

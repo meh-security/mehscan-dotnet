@@ -4,6 +4,52 @@ namespace Mehscan.Dotnet.Tests;
 
 public sealed class CsharpScanTests
 {
+    [Theory]
+    [InlineData("if (destination.StartsWith(root, StringComparison.Ordinal)) entry.ExtractToFile(destination);", true)]
+    [InlineData("if (destination.StartsWith(root, StringComparison.Ordinal) && includeEntries) entry.ExtractToFile(destination);", true)]
+    [InlineData("if (!(destination.StartsWith(root, StringComparison.Ordinal))) return; entry.ExtractToFile(destination);", true)]
+    [InlineData("if (!includeEntries || !destination.StartsWith(root, StringComparison.Ordinal)) return; entry.ExtractToFile(destination);", true)]
+    [InlineData("if (otherDestination.StartsWith(root, StringComparison.Ordinal)) entry.ExtractToFile(destination);", false)]
+    [InlineData("if (destination.StartsWith(root, StringComparison.Ordinal)) Record(); entry.ExtractToFile(destination);", false)]
+    [InlineData("if (destination.StartsWith(root, StringComparison.Ordinal) || includeEntries) entry.ExtractToFile(destination);", false)]
+    public void ArchiveWriteProtectionRequiresTheCheckedDestinationAndBranch(string body, bool protectedPath)
+    {
+        using var repo = new TestRepository();
+        repo.Write("Extract.cs", $$"""
+            using System;
+            using System.IO;
+            using System.IO.Compression;
+            class Archive {
+                void Record() {}
+                void Extract(ZipArchiveEntry entry, ZipArchiveEntry other, string directory, bool includeEntries) {
+                    var root = Path.GetFullPath(directory) + Path.DirectorySeparatorChar;
+                    var destination = Path.GetFullPath(Path.Combine(root, entry.FullName));
+                    var otherDestination = Path.GetFullPath(Path.Combine(root, other.FullName));
+                    {{body}}
+                }
+            }
+            """);
+
+        var report = repo.Evidence();
+        var rows = report.Evidence.OfType<DotnetEvidence>().ToDictionary(row => row.Id);
+        var path = Assert.Single(report.SecurityPaths!, path => rows[path.SinkEvidenceId].RuleId == "csharp-zip-entry-extract-to-file");
+        Assert.Equal("archive_entry_path", rows[path.SourceEvidenceId].Capability);
+        Assert.Equal("entry.FullName", rows[path.SourceEvidenceId].Captures!["path"].Text);
+        Assert.Equal(["CWE-22"], path.CweCandidates);
+        var guard = Assert.Single(rows.Values, row => row.RuleId == "csharp-zip-entry-rooted-containment");
+        Assert.Equal("root", guard.Captures!["base"].Text);
+        if (protectedPath)
+        {
+            Assert.Equal("protected", path.State);
+            Assert.Equal(guard.Id, Assert.Single(path.ProtectionEvidenceIds!));
+        }
+        else
+        {
+            Assert.NotEqual("protected", path.State);
+            Assert.Null(path.ProtectionEvidenceIds);
+        }
+    }
+
     [Fact]
     public void LdapEncodersProtectOnlyTheMatchingSinkOperand()
     {

@@ -19,14 +19,19 @@ internal sealed partial class CsharpDocument
                 var pathProtections = sink.Capability == "redirect" ? RedirectProtections(target) : PathProtections(target, sink);
                 foreach (var (node, input) in byScope[scope])
                 {
+                    var archive = input.Capability == "archive_entry_path" &&
+                        RuleCatalog.ArchiveWrite.Value is { Strategy: "bounded_local_value" } relationship &&
+                        relationship.Sink == sink.Capability && relationship.Sources.Contains(input.Capability, StringComparer.Ordinal)
+                        ? relationship : null;
+                    string? archiveRole = archive?.Inputs.FirstOrDefault(BindsRole);
                     string[]? cwes = input.Capability switch
                     {
                         "external_input" when sink.Capability is "database_query" or "process_execution" or "dynamic_code_execution" or
                             "deserialization" or "outbound_network_request" or "xpath_query" or "filesystem_read" or "filesystem_write" => sink.CweCandidates,
                         "http_request_data" => sink.Capability is "html_output" ? ["CWE-79"] : sink.CweCandidates,
                         "uploaded_file_content" when sink.Capability is "file_upload" or "deserialization" => sink.CweCandidates,
-                        "archive_entry_path" when sink.Capability == "filesystem_write" && sink.Captures?.GetValueOrDefault("path")?.Location.Start.ByteOffset == tree[target].Start => ["CWE-22"],
-                        "uploaded_file_path" when sink.Capability == "filesystem_write" && sink.Captures?.GetValueOrDefault("path")?.Location.Start.ByteOffset == tree[target].Start => ["CWE-434", "CWE-22"],
+                        "archive_entry_path" when archiveRole != null => archive!.Cwes,
+                        "uploaded_file_path" when sink.Capability == "filesystem_write" && BindsRole("path") => ["CWE-434", "CWE-22"],
                         _ => null
                     };
                     if (cwes == null || sink.Capability == "authentication") continue;
@@ -37,7 +42,10 @@ internal sealed partial class CsharpDocument
                             ? ContainsInput(e.Value) && EncoderAttached(e.Site, target, requireLocalValue: true)
                             : conditional ? EncoderAttached(e.Site, target) : ContainsInput(e.Site)))
                         .Select(e => e.Evidence).ToArray() : [];
-                    if (protections.Length == 0) protections = pathProtections;
+                    if (archiveRole != null)
+                        protections = RuleCatalog.CsharpArchiveProtection(archive!) is {} binding && binding.SinkRole == archiveRole
+                            ? PathProtections(target, sink, archiveRole, binding) : null;
+                    else if (protections.Length == 0) protections = pathProtections;
                     if (!conditional && (direct || protections != null && sink.Capability is "html_output" or "ldap_query") || conditional && direct && (input.Capability == "archive_entry_path" || sink.Capability is "file_upload" or "process_execution"))
                     {
                         AddInputPath(input, sink, [], protections: protections, cwes: cwes);
@@ -50,6 +58,8 @@ internal sealed partial class CsharpDocument
 
                     bool ContainsInput(int operand) => tree[operand].Start <= tree[node].Start && tree[node].End <= tree[operand].End;
                 }
+
+                bool BindsRole(string role) => sink.Captures?.GetValueOrDefault(role)?.Location.Start.ByteOffset == tree[target].Start;
             }
         }
         // Multiple supported rules can observe the same request expression. Keep the

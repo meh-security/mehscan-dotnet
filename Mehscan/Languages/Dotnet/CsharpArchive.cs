@@ -101,31 +101,57 @@ internal sealed partial class CsharpDocument
             (text.Contains("Path.DirectorySeparatorChar") || text.Contains("Path.AltDirectorySeparatorChar"));
     }
 
-    private DotnetEvidence[]? PathProtections(int target, DotnetEvidence sink)
+    private DotnetEvidence[]? PathProtections(int target, DotnetEvidence sink, string role = "path", RuleCatalog.ProtectionBinding? binding = null)
     {
         if (sink.RuleId == ScriptCall && scriptRestrictions?.GetValueOrDefault(sink.Location.Start.ByteOffset) is {} restriction) return [restriction];
         if (pathChecks.Count == 0 || sink.Capability is not ("filesystem_read" or "filesystem_write") ||
-            sink.Captures?.GetValueOrDefault("path") is not {} path || path.Location.Start.ByteOffset != tree[target].Start) return null;
-        var matches = pathChecks.Where(check => (sink.EnclosingSymbol == null || check.Item.EnclosingSymbol == null ||
-            sink.EnclosingSymbol == check.Item.EnclosingSymbol) && Compact(check.Item.Captures!["path"].Text) == Compact(path.Text) &&
-            GuardCovers(check.Site, target)).OrderBy(check => tree[check.Site].Start).ThenBy(check => check.Item.RuleId, StringComparer.Ordinal)
+            sink.Captures?.GetValueOrDefault(role) is not {} path || path.Location.Start.ByteOffset != tree[target].Start) return null;
+        var matches = pathChecks.Where(check =>
+            (binding == null || check.Item.RuleId == ZipBoundary && check.Item.Capability == binding.Capability &&
+                binding.ValueRoles.All(check.Item.Captures!.ContainsKey)) &&
+            (sink.EnclosingSymbol == null || check.Item.EnclosingSymbol == null || sink.EnclosingSymbol == check.Item.EnclosingSymbol) &&
+            check.Item.Captures!.TryGetValue(role, out var checkedPath) && Compact(checkedPath.Text) == Compact(path.Text) &&
+            GuardCovers(check.Site, target, requireGuardProof: binding != null))
+            .OrderBy(check => tree[check.Site].Start).ThenBy(check => check.Item.RuleId, StringComparer.Ordinal)
             .Select(check => check.Item).ToArray();
         return matches.Length == 0 ? null : matches;
     }
 
-    private bool GuardCovers(int check, int target, bool redirect = false)
+    private bool GuardCovers(int check, int target, bool redirect = false, bool requireGuardProof = false)
     {
         int guard = tree.Ancestors(check).FirstOrDefault(n => Kind(n) == "if_statement" && ContainsNode(tree.Field(n, "condition"), check), -1);
         if (guard < 0) return false;
         int branch = tree.Field(guard, "consequence");
-        if (redirect && ContainsNode(branch, target)) return true;
-        if (!Compact(Text(tree.Field(guard, "condition"))).TrimStart('(').StartsWith('!')) return ContainsNode(branch, target);
-        int block = tree[guard].Parent;
-        if (tree[guard].End >= tree[target].Start || Kind(block) != "block" || !ContainsNode(block, target) || !Exits(branch)) return false;
+        bool inBranch = ContainsNode(branch, target);
+        if (redirect && inBranch) return true;
+        int condition = tree.Field(guard, "condition");
+        bool negative = requireGuardProof ? !inBranch : Compact(Text(condition)).TrimStart('(').StartsWith('!');
+        if (requireGuardProof && !RequiresCheck(condition, inBranch)) return false;
+        if (negative)
+        {
+            int block = tree[guard].Parent;
+            if (tree[guard].End >= tree[target].Start || Kind(block) != "block" || !ContainsNode(block, target) || !Exits(branch)) return false;
+        }
+        else
+        {
+            if (!inBranch) return false;
+            if (!requireGuardProof) return true;
+        }
         string name = Compact(Text(target));
-        for (int n = tree[guard].Next; n < target; n++)
+        for (int n = tree[requireGuardProof ? check : guard].Next; n < target; n++)
             if (Kind(n) == "assignment_expression" && tree[n].End <= tree[target].Start && Compact(Text(tree.Field(n, "left"))) == name) return false;
         return true;
+
+        bool RequiresCheck(int n, bool whenTrue)
+        {
+            while (n >= 0 && Kind(n) == "parenthesized_expression") n = Named(n).FirstOrDefault(-1);
+            if (n == check) return whenTrue;
+            if (Kind(n) == "prefix_unary_expression" && Text(n).TrimStart().StartsWith('!'))
+                return RequiresCheck(Named(n).FirstOrDefault(-1), !whenTrue);
+            // A true conjunction or a false disjunction fixes the truth value of both operands.
+            return Kind(n) == "binary_expression" && Text(tree.Field(n, "operator")) == (whenTrue ? "&&" : "||") &&
+                (RequiresCheck(tree.Field(n, "left"), whenTrue) || RequiresCheck(tree.Field(n, "right"), whenTrue));
+        }
 
         bool Exits(int n) => Kind(n) switch {
             "return_statement" or "throw_statement" => true,

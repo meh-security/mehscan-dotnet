@@ -390,6 +390,12 @@ public sealed class CatalogPackTests
         Assert.Equal("rules/filesystem/relations.yml", (string?)archive["source"]);
         Assert.Equal("archive_entry_path", (string?)archive["relation"]!["source"]!["capability"]);
         Assert.Equal("path", (string?)archive["relation"]!["protection"]!["relation_role"]);
+        var binding = archive["csharp_protection"]!;
+        Assert.Equal(nameof(CsharpScanner), (string?)binding["consumer"]);
+        Assert.Equal("path", (string?)binding["sink_role"]);
+        Assert.Equal("base", (string?)binding["value_role"]);
+        Assert.Equal("path_containment_check", (string?)binding["capability"]);
+        Assert.Equal("related_capture", (string?)binding["application"]);
 
         var uploadPath = RuleCatalog.Explain("cwe-434-uploaded-path-to-filesystem-write");
         Assert.Equal("rules/filesystem/relations.yml", (string?)uploadPath["source"]);

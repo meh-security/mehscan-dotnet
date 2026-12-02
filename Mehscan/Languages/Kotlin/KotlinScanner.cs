@@ -6,7 +6,7 @@ internal static class KotlinScanner
 {
     internal const string ReviewRevision = "kotlin-callers-mutations-and-channels-v6";
     private static readonly Lazy<PatternSet<RulePattern>> Catalog = new(() =>
-        RuleCatalog.Compile([Language.Kotlin], includeSymbols: true)[Language.Kotlin]);
+        RuleCatalog.CompileEvidence(Language.Kotlin, includeSymbols: true));
 
     internal static LanguageEvidence Scan(SourceFile[] files, ScanContext context)
     {

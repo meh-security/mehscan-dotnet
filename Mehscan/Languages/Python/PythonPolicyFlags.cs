@@ -5,8 +5,6 @@ internal sealed partial class PythonDocument
     private const string CookieSecure = "python-cookie-secure-flag";
     private const string CookieHttpOnly = "python-cookie-httponly-flag";
     private const string TlsVerification = "python-tls-verification";
-    internal static bool SupportsPolicyFlags(string id) => id is CookieSecure or CookieHttpOnly or TlsVerification;
-
     private void AddPolicyFlags(IReadOnlyDictionary<string, RuleDefinition> definitions, List<PythonEvidence> output)
     {
         if (source.Bytes.AsSpan().IndexOf("set_cookie"u8) >= 0)

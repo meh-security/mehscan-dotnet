@@ -34,7 +34,8 @@ internal sealed partial class KotlinDocument
                     operands[role] = captured;
             NormalizeOperands(site, rule.Id, operands);
             inheritedMethods.Remove(site);
-            if (!Accept(site, rule.Id, operands)) continue;
+            bool accepted = rule.TypedCall is {} model ? AcceptTypedCall(site, model, operands) : Accept(site, rule.Id, operands);
+            if (!accepted) continue;
             Add(site, rule, operands, "ast-grep 0.45.1");
         }
         EnrichPolicies();
@@ -95,7 +96,7 @@ internal sealed partial class KotlinDocument
         if (owner >= 0 && tree[owner].End - tree[owner].Start <= 4096 && rule.Capability is
             ("authentication" or "cookie_configuration" or "database_query" or "html_output" or "outbound_network_request" or "tls_configuration"))
             facts.Add(new("kotlin_callable", "query_structure", Locate(owner), "local_callable_context", []));
-        if (rule.Id == "kotlin-jdbc-prepare-query" && AddPreparedUses(node, facts) is >= 0 and var execution)
+        if (rule.TypedCall?.AfterMatch == "jdbc_prepared_uses" && AddPreparedUses(node, facts) is >= 0 and var execution)
             captures["query_execution"] = Capture(execution);
         string name = Text(Child(owner, "simple_identifier"));
         var item = new KotlinEvidence(EvidenceId.For(Path, rule.Id, tree[node].Start, tree[node].End), rule.Id, kind, rule.Capability,

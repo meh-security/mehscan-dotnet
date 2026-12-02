@@ -10,7 +10,10 @@ from unittest.mock import patch
 
 from jsonschema import Draft202012Validator
 
-PIN = "1244540037b737138dcb18f6fb4190343138c7a9"
+REVIEWER_REVISIONS = {
+    "1244540037b737138dcb18f6fb4190343138c7a9",
+    "30d03c5009e2292c4fb750dd1fe66a2b3935927f",  # v0.20.0 release package
+}
 THREAD = "12345678-1234-1234-1234-123456789abc"
 
 
@@ -109,15 +112,16 @@ def capture(binary, source, work, skill, context, launcher, reviewer):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("reviewer_checkout", "baseline_cli", "candidate_cli"):
+    for name in ("reviewer_checkout", "baseline_cli"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("candidate_cli", nargs="?", type=Path)
     args = parser.parse_args()
     upstream = args.reviewer_checkout.resolve()
     head = subprocess.check_output(["git", "-C", upstream, "rev-parse", "HEAD"], text=True).strip()
     if not __debug__:
         raise RuntimeError("Run without Python optimization so acceptance assertions execute")
-    if head != PIN:
-        raise ValueError(f"Expected reviewer revision {PIN}, got {head}")
+    if head not in REVIEWER_REVISIONS:
+        raise ValueError(f"Unrecognized pinned reviewer revision {head}")
     skill = upstream / "skills/mehscan-security"
     sys.path[:0] = [str(upstream / "scripts"), str(skill / "scripts")]
     import review_context
@@ -137,10 +141,13 @@ def main():
         def run(binary, arm):
             return capture(binary.resolve(), source, root / arm, skill, review_context, codex_launcher, codex_reviewer)
         before = run(args.baseline_cli, "baseline")
-        after = run(args.candidate_cli, "candidate")
-        assert before == after, "Schema bytes or prompt text differed between scanner revisions"
-        print("PASS: both prompts match across builds and schema bytes match all four dispatches")
-        print("Wire schema SHA-256:", hashlib.sha256(after[0][0]).hexdigest())
+        if args.candidate_cli is not None:
+            after = run(args.candidate_cli, "candidate")
+            assert before == after, "Schema bytes or prompt text differed between scanner revisions"
+            print("PASS: both prompts match across builds and schema bytes match all four dispatches")
+        else:
+            print("PASS: initial and continuation dispatches send the same response schema")
+        print("Wire schema SHA-256:", hashlib.sha256(before[0][0]).hexdigest())
 
 
 if __name__ == "__main__":

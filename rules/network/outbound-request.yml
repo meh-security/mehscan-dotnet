@@ -1,0 +1,354 @@
+- id: csharp-outbound-http
+  csharp_passes: [HttpClients, WebRequests]
+  version: 2
+  title: .NET legacy request construction
+  language: csharp
+  kind: resource
+  capability: outbound_network_request
+  cwe: [CWE-918]
+  match:
+    any:
+      - calls:
+          receiver: WebRequest
+          methods: [Create, CreateHttp, CreateDefault]
+          arguments: ['($URL)']
+        captures: { endpoint: URL }
+  symbols:
+    - canonical: System.Net.WebRequest.Create
+      captures: { endpoint: 0 }
+    - canonical: System.Net.WebRequest.CreateHttp
+      captures: { endpoint: 0 }
+    - canonical: System.Net.WebRequest.CreateDefault
+      captures: { endpoint: 0 }
+  tags: [http, network, ssrf]
+  ai: &outbound_guidance
+    investigate:
+      - origin and validation of the host, scheme, port, and path
+      - redirects, DNS behavior, private ranges, and metadata endpoints
+      - authentication material and sensitive response handling
+  provenance:
+    note: Legacy WebRequest factories create context; review typed GetResponse/GetRequestStream or asynchronous initiation consumers. HttpClient has separate typed dispatch accounting.
+    references:
+      - https://cwe.mitre.org/data/definitions/918.html
+      - https://learn.microsoft.com/en-us/dotnet/api/system.net.http.httpclient
+
+
+- id: javascript-outbound-http
+  version: 1
+  title: JavaScript outbound HTTP request
+  language: javascript
+  kind: sink
+  capability: outbound_network_request
+  cwe: [CWE-918]
+  match:
+    any:
+      - patterns:
+          - 'fetch($URL)'
+          - 'fetch($URL, $$$ARGUMENTS)'
+          - 'axios.get($URL)'
+          - 'axios.get($URL, $$$ARGUMENTS)'
+          - 'axios.post($URL, $$$ARGUMENTS)'
+        captures: { endpoint: URL }
+      - calls:
+          receiver: axios
+          methods: [put, patch, delete, head, options]
+          arguments: ['($URL)', '($URL, $$$ARGUMENTS)']
+        captures: { endpoint: URL }
+      - patterns:
+          - 'axios({ url: $URL })'
+          - 'axios({ url: $URL, $$$OPTIONS })'
+          - 'axios.request({ url: $URL })'
+          - 'axios.request({ url: $URL, $$$OPTIONS })'
+          - 'needle.get($URL, $$$ARGUMENTS)'
+          - 'http.get($URL)'
+          - 'http.get($URL, $$$ARGUMENTS)'
+          - 'http.request($URL)'
+          - 'http.request($URL, $$$ARGUMENTS)'
+          - 'https.get($URL)'
+          - 'https.get($URL, $$$ARGUMENTS)'
+          - 'https.request($URL)'
+          - 'https.request($URL, $$$ARGUMENTS)'
+          - 'html_to_pdf.generatePdf($URL, $$$ARGUMENTS)'
+        captures: { endpoint: URL }
+  symbols:
+    - canonical: fetch
+      captures: { endpoint: 0 }
+    - canonical: axios.get
+      captures: { endpoint: 0 }
+    - canonical: axios.default.get
+      captures: { endpoint: 0 }
+    - canonical: axios.post
+      captures: { endpoint: 0 }
+    - canonical: axios.default.post
+      captures: { endpoint: 0 }
+    - canonical: axios.put
+      captures: { endpoint: 0 }
+    - canonical: axios.default.put
+      captures: { endpoint: 0 }
+    - canonical: axios.patch
+      captures: { endpoint: 0 }
+    - canonical: axios.default.patch
+      captures: { endpoint: 0 }
+    - canonical: axios.delete
+      captures: { endpoint: 0 }
+    - canonical: axios.default.delete
+      captures: { endpoint: 0 }
+    - canonical: axios.head
+      captures: { endpoint: 0 }
+    - canonical: axios.default.head
+      captures: { endpoint: 0 }
+    - canonical: axios.options
+      captures: { endpoint: 0 }
+    - canonical: axios.default.options
+      captures: { endpoint: 0 }
+    - canonical: needle.get
+      captures: { endpoint: 0 }
+    - canonical: http.get
+      captures: { endpoint: 0 }
+    - canonical: http.request
+      captures: { endpoint: 0 }
+    - canonical: https.get
+      captures: { endpoint: 0 }
+    - canonical: https.request
+      captures: { endpoint: 0 }
+    - canonical: html-pdf-node.generatePdf
+      captures: { endpoint: 0 }
+  tags: [http, network, ssrf]
+  ai: *outbound_guidance
+  provenance:
+    note: Web and Node.js HTTP APIs, including the Needle client, mapped to the CWE-918 investigation surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/918.html
+      - https://nodejs.org/api/http.html
+  variants:
+    - id: typescript-outbound-http
+      language: typescript
+      title: TypeScript outbound HTTP request
+    - id: tsx-outbound-http
+      language: tsx
+      title: TSX outbound HTTP request
+
+- id: python-outbound-http
+  version: 1
+  title: Python outbound HTTP request
+  language: python
+  kind: sink
+  capability: outbound_network_request
+  cwe: [CWE-918]
+  match:
+    any:
+      - pattern: requests.get($URL)
+        captures: { endpoint: URL }
+      - calls:
+          receiver: requests
+          methods: [get, post, put, patch, delete, head, options]
+          arguments: ['($URL, $$$ARGUMENTS)']
+        captures: { endpoint: URL }
+      - pattern: requests.request($METHOD, $URL, $$$ARGUMENTS)
+        captures: { endpoint: URL, method: METHOD }
+      - patterns:
+          - 'urllib.request.urlopen($URL)'
+          - 'urllib.request.urlopen($URL, $$$ARGUMENTS)'
+          - 'httpx.get($URL)'
+        captures: { endpoint: URL }
+      - calls:
+          receiver: httpx
+          methods: [get, post, put, patch, delete, head, options]
+          arguments: ['($URL, $$$ARGUMENTS)']
+        captures: { endpoint: URL }
+      - pattern: httpx.request($METHOD, $URL, $$$ARGUMENTS)
+        captures: { endpoint: URL, method: METHOD }
+  symbols:
+    - canonical: requests.get
+      captures: { endpoint: 0 }
+    - canonical: requests.post
+      captures: { endpoint: 0 }
+    - canonical: requests.put
+      captures: { endpoint: 0 }
+    - canonical: requests.patch
+      captures: { endpoint: 0 }
+    - canonical: requests.delete
+      captures: { endpoint: 0 }
+    - canonical: requests.head
+      captures: { endpoint: 0 }
+    - canonical: requests.options
+      captures: { endpoint: 0 }
+    - canonical: requests.request
+      captures: { method: 0, endpoint: 1 }
+    - canonical: urllib.request.urlopen
+      captures: { endpoint: 0 }
+    - canonical: httpx.get
+      captures: { endpoint: 0 }
+    - canonical: httpx.post
+      captures: { endpoint: 0 }
+    - canonical: httpx.put
+      captures: { endpoint: 0 }
+    - canonical: httpx.patch
+      captures: { endpoint: 0 }
+    - canonical: httpx.delete
+      captures: { endpoint: 0 }
+    - canonical: httpx.head
+      captures: { endpoint: 0 }
+    - canonical: httpx.options
+      captures: { endpoint: 0 }
+    - canonical: httpx.request
+      captures: { method: 0, endpoint: 1 }
+  tags: [http, network, ssrf]
+  ai: *outbound_guidance
+  provenance:
+    note: Python URL-opening APIs mapped to the CWE-918 investigation surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/918.html
+      - https://docs.python.org/3/library/urllib.request.html#urllib.request.urlopen
+
+- id: go-outbound-http
+  version: 2
+  title: Go outbound HTTP request
+  language: go
+  kind: sink
+  capability: outbound_network_request
+  cwe: [CWE-918]
+  match:
+    any:
+      - pattern: http.Get($URL)
+        context: |
+          package pattern
+          func patternContext() { http.Get($URL) }
+        selector: call_expression
+        captures: { endpoint: URL }
+      - patterns:
+          - 'http.Post($URL, $CONTENT_TYPE, $BODY)'
+          - 'http.Head($URL)'
+        captures: { endpoint: URL }
+      - pattern: http.NewRequest($METHOD, $URL, $BODY)
+        captures: { endpoint: URL, method: METHOD }
+      - pattern: http.NewRequestWithContext($CONTEXT, $METHOD, $URL, $BODY)
+        captures: { endpoint: URL, method: METHOD, context: CONTEXT }
+      - pattern: $CLIENT.Do($REQUEST)
+        context: |
+          package pattern
+          func patternContext() { $CLIENT.Do($REQUEST) }
+        selector: call_expression
+        captures: { request: REQUEST }
+  symbols:
+    - canonical: net/http.Get
+      captures: { endpoint: 0 }
+    - canonical: net/http.Post
+      captures: { endpoint: 0 }
+    - canonical: net/http.Head
+      captures: { endpoint: 0 }
+    - canonical: net/http.NewRequest
+      captures: { method: 0, endpoint: 1 }
+    - canonical: net/http.NewRequestWithContext
+      captures: { context: 0, method: 1, endpoint: 2 }
+  tags: [http, network, ssrf]
+  ai: *outbound_guidance
+  provenance:
+    note: Go net/http dispatch is the review boundary; NewRequest construction retains destination context for bounded unchanged local request consumers.
+    references:
+      - https://cwe.mitre.org/data/definitions/918.html
+      - https://pkg.go.dev/net/http
+
+- id: rust-outbound-http
+  version: 2
+  title: Rust outbound HTTP request
+  language: rust
+  kind: sink
+  capability: outbound_network_request
+  cwe: [CWE-918]
+  match:
+    any:
+      - patterns:
+          - 'reqwest::get($URL)'
+          - 'reqwest::blocking::get($URL)'
+          - '$REQUEST_FUNCTION($URL)'
+          - 'reqwest::Client::new().get($URL)'
+          - 'reqwest::Client::new().post($URL)'
+          - 'reqwest::Client::new().put($URL)'
+          - 'reqwest::Client::new().patch($URL)'
+          - 'reqwest::Client::new().delete($URL)'
+          - 'reqwest::Client::new().head($URL)'
+        captures: { endpoint: URL }
+      - pattern: reqwest::Client::new().request($METHOD, $URL)
+        captures: { method: METHOD, endpoint: URL }
+      - calls:
+          receiver: $CLIENT
+          methods: [get, post, put, patch, delete, head]
+          arguments: ['($URL)']
+        captures: { client: CLIENT, endpoint: URL }
+      - pattern: $CLIENT.request($METHOD, $URL)
+        captures: { client: CLIENT, method: METHOD, endpoint: URL }
+  tags: [http, network, ssrf, rust, reqwest]
+  ai: *outbound_guidance
+  provenance:
+    note: Exact Reqwest free functions dispatch directly; owned Client methods construct destination context linked to bounded local or inline RequestBuilder.send consumers.
+    references:
+      - https://cwe.mitre.org/data/definitions/918.html
+      - https://docs.rs/reqwest/latest/reqwest/
+
+- id: c-libcurl-outbound-request
+  version: 2
+  title: C libcurl destination construction
+  language: c
+  kind: resource
+  capability: outbound_network_request
+  cwe: [CWE-918]
+  match:
+    any:
+      - pattern: curl_easy_setopt($HANDLE, CURLOPT_URL, $URL)
+        context: |
+          void pattern_context() { curl_easy_setopt($HANDLE, CURLOPT_URL, $URL); }
+        selector: call_expression
+        captures: { client: HANDLE, endpoint: URL }
+  tags: [http, network, ssrf, libcurl, native]
+  ai: &libcurl_guidance
+    investigate:
+      - origin and normalization of the effective URL
+      - allowed schemes, redirects, proxies, DNS resolution, and private or link-local destinations
+      - libcurl protocol restrictions and deployment network controls
+    verify:
+      - confirm the configured handle performs the request and retains this URL option
+      - distinguish attacker-selected destinations from fixed service endpoints
+    exclude:
+      - do not claim SSRF from a CURLOPT_URL observation without controllable destination evidence
+  provenance: &libcurl_provenance
+    note: libcurl CURLOPT_URL configures supporting destination context; easy and multi transfer consumers own the request review.
+    references:
+      - https://cwe.mitre.org/data/definitions/918.html
+      - https://curl.se/libcurl/c/CURLOPT_URL.html
+  variants:
+    - id: cpp-libcurl-outbound-request
+      language: cpp
+      title: C++ libcurl destination construction
+      tags: [http, network, ssrf, libcurl, native, cpp]
+
+- id: c-libcurl-request-dispatch
+  version: 1
+  title: C libcurl network transfer
+  language: c
+  kind: sink
+  capability: outbound_network_request
+  cwe: [CWE-918]
+  match:
+    any:
+      - pattern: curl_easy_perform($HANDLE)
+        context: |
+          void pattern_context() { curl_easy_perform($HANDLE); }
+        selector: call_expression
+        captures: { request: HANDLE }
+      - patterns:
+          - 'curl_multi_perform($MULTI, $RUNNING)'
+          - 'curl_multi_socket_action($MULTI, $SOCKET, $EVENTS, $RUNNING)'
+          - 'curl_multi_socket_all($MULTI, $RUNNING)'
+        context: |
+          void pattern_context() { {pattern}; }
+        selector: call_expression
+        captures: { request: MULTI }
+  tags: [http, network, libcurl, native, 'outbound-request:dispatch']
+  ai: *libcurl_guidance
+  provenance: *libcurl_provenance
+  variants:
+    - id: cpp-libcurl-request-dispatch
+      language: cpp
+      title: C++ libcurl network transfer
+      tags: [http, network, libcurl, native, cpp, 'outbound-request:dispatch']

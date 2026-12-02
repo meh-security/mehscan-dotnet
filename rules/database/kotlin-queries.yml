@@ -1,0 +1,156 @@
+- id: kotlin-exposed-sql-exec
+  version: 1
+  title: Kotlin Exposed raw SQL execution
+  language: kotlin
+  kind: sink
+  capability: database_query
+  cwe: [CWE-89]
+  match:
+    any:
+      - patterns:
+          - 'exec($QUERY)'
+          - 'exec($QUERY) { $$$BODY }'
+          - 'exec($QUERY, $$$ARGS)'
+          - 'exec($QUERY, $$$ARGS) { $$$BODY }'
+          - '$TRANSACTION.exec($QUERY)'
+          - '$TRANSACTION.exec($QUERY) { $$$BODY }'
+          - '$TRANSACTION.exec($QUERY, $$$ARGS)'
+          - '$TRANSACTION.exec($QUERY, $$$ARGS) { $$$BODY }'
+        captures: { query: QUERY }
+  tags: [kotlin, exposed, jdbc, sql]
+  ai:
+    investigate:
+      - Verify canonical Exposed v1 JdbcTransaction ownership or exact imported transaction entry. Review supplied containing-function context without assuming native cross-lambda propagation.
+      - Distinguish request-interpolated SQL syntax from fixed SQL with separately bound typed arguments. The BlockingExecutable overload is not a SQL-string boundary.
+    verify:
+      - Identify the exact executed SQL and its producer. Transaction entry does not sanitize interpolation; bound values do not become SQL syntax.
+    exclude:
+      - Exclude foreign exec members, unknown receiver scopes, fixed SQL and bound-only request values. Do not certify whole transactions or deployed endpoint dispatch from this source boundary.
+  provenance:
+    note: Exact declared Exposed v1 JdbcTransaction, canonical TransactionManager.current factory or direct imported transaction lambda; bounded source context, no compiler dispatch or native lambda-effect inference.
+    references:
+      - https://www.jetbrains.com/help/exposed/working-with-sql-strings.html
+      - https://www.jetbrains.com/help/exposed/transactions.html
+      - https://cwe.mitre.org/data/definitions/89.html
+
+- id: kotlin-persistence-query
+  version: 1
+  title: Kotlin persistence query execution
+  language: kotlin
+  kind: sink
+  capability: database_query
+  cwe: [CWE-89]
+  match:
+    typed_call:
+      receiver: [javax.persistence.EntityManager, jakarta.persistence.EntityManager]
+      methods:
+        createQuery: [1, 2]
+        createNativeQuery: [1, 2]
+      captures:
+        query: { argument: 0, reject_known_non_string: true }
+  tags: [kotlin, jvm, sql, persistence]
+  ai: &guidance
+    investigate:
+      - Verify API identity, input origin, execution context and applicable controls.
+      - This boundary is a review lead and does not establish attacker control.
+      - At canonical Spring MVC mappings, a non-simple unannotated handler parameter normally uses model-attribute request binding. Verify the supplied model property and applicable binder policy; binding=false and another argument resolver can disable that binding.
+    verify:
+      - Confirm the API resolves to the JVM library and the call executes in production.
+      - For digests, verify the selected algorithm and whether the use needs cryptographic strength.
+    exclude:
+      - Exclude local package lookalikes and inert examples.
+      - Exclude strong digest choices and non-security checksums from weak-cryptography findings.
+  provenance:
+    note: Exact declared javax/jakarta EntityManager receiver; query boundary alone does not establish attacker control or unsafe construction.
+    references:
+      - https://cwe.mitre.org/data/definitions/89.html
+      - https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/entitymanager
+
+- id: kotlin-jdbc-statement-query
+  version: 1
+  title: Kotlin JDBC statement SQL execution
+  language: kotlin
+  kind: sink
+  capability: database_query
+  cwe: [CWE-89]
+  match:
+    typed_call:
+      receiver: java.sql.Statement
+      methods:
+        executeQuery: [1]
+        execute: [1]
+        executeUpdate: [1]
+        executeLargeUpdate: [1]
+        addBatch: [1]
+      captures:
+        query: { argument: 0, reject_known_non_string: true }
+  tags: [kotlin, jvm, sql, jdbc]
+  ai: *guidance
+  provenance:
+    note: Canonical declared or bounded immutable-local factory java.sql.Statement receiver; caller-supplied SQL is distinct from separately bound PreparedStatement values.
+    references:
+      - https://cwe.mitre.org/data/definitions/89.html
+      - https://docs.oracle.com/en/java/javase/25/docs/api/java.sql/java/sql/Statement.html
+
+- id: kotlin-jdbc-prepare-query
+  version: 1
+  title: Kotlin JDBC prepared SQL construction
+  language: kotlin
+  kind: sink
+  capability: database_query
+  cwe: [CWE-89]
+  match:
+    typed_call:
+      receiver: java.sql.Connection
+      methods:
+        prepareStatement: [1, 2, 3, 4]
+        prepareCall: [1, 3, 4]
+      captures:
+        query: { argument: 0, reject_known_non_string: true }
+      after_match: jdbc_prepared_uses
+  tags: [kotlin, jvm, sql, jdbc, preparation]
+  ai:
+    investigate:
+      - Request-interpolated SQL construction is a lead; preparation does not sanitize it. For this review's SQL-injection invariant, establish execution of that same prepared statement before claiming query impact.
+      - Judge same-statement binding, execution, resets, closure and branches from the supplied containing callable and exact receiver-use facts. Neighboring preparations cannot supply execution or protection.
+    verify:
+      - Fixed SQL syntax with separately bound request values is data handling. Dynamic SQL followed by same-statement execution is not repaired by a prepareStatement or prepareCall overload.
+    exclude:
+      - An immediately closed preparation with no supplied execution consumer does not establish executed SQL injection. Dismiss that bounded relationship without recommending dynamic SQL construction or certifying future consumers.
+  provenance:
+    note: Canonical declared or bounded immutable-local factory java.sql.Connection receiver; preparation does not sanitize SQL already constructed from request text. Establish subsequent execution before claiming runtime query impact.
+    references:
+      - https://cwe.mitre.org/data/definitions/89.html
+      - https://docs.oracle.com/en/java/javase/25/docs/api/java.sql/java/sql/Connection.html
+
+- id: kotlin-jdbc-template-query
+  version: 1
+  title: Kotlin Spring JdbcTemplate SQL execution
+  language: kotlin
+  kind: sink
+  capability: database_query
+  cwe: [CWE-89]
+  match:
+    typed_call:
+      receiver:
+        - org.springframework.jdbc.core.JdbcTemplate
+        - org.springframework.jdbc.core.JdbcOperations
+        - org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
+        - org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations
+      methods:
+        queryForList: [1, 2, 3]
+        queryForObject: [2, 3]
+        query: [2, 3]
+        update: [1, 2]
+        execute:
+          arguments: [1, 2, 3]
+          trailing_lambda: [1, 2]
+      captures:
+        query: { argument: 0, reject_known_non_string: true }
+  tags: [kotlin, spring, sql, jdbc]
+  ai: *guidance
+  provenance:
+    note: Exact declared Spring JdbcTemplate/JdbcOperations or NamedParameterJdbcTemplate/NamedParameterJdbcOperations, or bounded canonical template construction; captures SQL rather than separately bound values. Explicitly typed non-String callback operands and direct lambdas are excluded; compiler overload resolution remains partial.
+    references:
+      - https://cwe.mitre.org/data/definitions/89.html
+      - https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/jdbc/core/JdbcTemplate.html

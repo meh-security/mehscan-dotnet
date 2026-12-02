@@ -1,0 +1,126 @@
+- id: java-extended-ldap-query
+  version: 1
+  title: Java LDAP search filter
+  language: java
+  kind: sink
+  capability: ldap_query
+  confidence: high
+  cwe: [CWE-90]
+  match: &jvm_ldap_query
+    any:
+      - pattern: $BOUNDARY.search($BASE, $FILTER, $CONTROLS)
+        captures: { boundary: BOUNDARY, base: BASE, filter: FILTER, controls: CONTROLS }
+      - pattern: $BOUNDARY.search($BASE, $FILTER, $VALUES, $CONTROLS)
+        captures: { boundary: BOUNDARY, base: BASE, filter: FILTER, values: VALUES, controls: CONTROLS }
+  tags: [extended-rules, jvm, ldap, query, injection]
+  ai: &ldap_query_guidance
+    investigate:
+      - origin and construction of the captured LDAP filter expression
+      - filter-value encoding, distinguished-name context and any placeholder values
+      - search base, scope, returned attributes and authorization boundary
+    verify:
+      - confirm the typed JNDI directory or LDAP context receiver and selected search overload
+      - keep the filter expression separate from the object-array values supplied to filter placeholders
+    exclude:
+      - exclude fixed filters, unrelated search methods and attacker data confined to correctly encoded or separately substituted values
+  provenance:
+    note: Typed JNDI search overloads add their filter expression to the existing CWE-90 query relationship.
+    references:
+      - https://cwe.mitre.org/data/definitions/90.html
+      - https://docs.oracle.com/en/java/javase/25/docs/api/java.naming/javax/naming/directory/DirContext.html
+
+- id: kotlin-extended-ldap-query
+  version: 1
+  title: Kotlin JVM LDAP search filter
+  language: kotlin
+  kind: sink
+  capability: ldap_query
+  confidence: high
+  cwe: [CWE-90]
+  match: *jvm_ldap_query
+  tags: [extended-rules, kotlin, jvm, ldap, query, injection]
+  ai: *ldap_query_guidance
+  provenance:
+    note: Typed JNDI search overloads in Kotlin add their filter expression to the existing CWE-90 query relationship.
+    references:
+      - https://cwe.mitre.org/data/definitions/90.html
+      - https://docs.oracle.com/en/java/javase/25/docs/api/java.naming/javax/naming/directory/DirContext.html
+
+- id: php-extended-ldap-query
+  version: 1
+  title: PHP LDAP search filter
+  language: php
+  kind: sink
+  capability: ldap_query
+  confidence: high
+  cwe: [CWE-90]
+  match:
+    any:
+      - patterns:
+          - 'ldap_search($CONNECTION, $BASE, $FILTER)'
+          - 'ldap_search($CONNECTION, $BASE, $FILTER, $$$ARGUMENTS)'
+          - 'ldap_list($CONNECTION, $BASE, $FILTER, $$$ARGUMENTS)'
+          - 'ldap_read($CONNECTION, $BASE, $FILTER, $$$ARGUMENTS)'
+        context: '<?php {pattern};'
+        selector: function_call_expression
+        captures: { connection: CONNECTION, base: BASE, filter: FILTER }
+  tags: [extended-rules, php, ldap, query, injection]
+  ai: *ldap_query_guidance
+  provenance:
+    note: Native PHP LDAP search functions preserve the filter separately from connection, base and attributes.
+    references:
+      - https://cwe.mitre.org/data/definitions/90.html
+      - https://www.php.net/manual/en/function.ldap-search.php
+
+- id: c-extended-ldap-query
+  version: 1
+  title: Native LDAP search filter
+  language: c
+  kind: sink
+  capability: ldap_query
+  confidence: medium
+  cwe: [CWE-90]
+  match:
+    any:
+      - patterns:
+          - 'ldap_search_s($CONNECTION, $BASE, $SCOPE, $FILTER, $$$ARGUMENTS)'
+          - 'ldap_search_ext_s($CONNECTION, $BASE, $SCOPE, $FILTER, $$$ARGUMENTS)'
+          - 'ldap_search_ext($CONNECTION, $BASE, $SCOPE, $FILTER, $$$ARGUMENTS)'
+        context: |
+          void pattern_context() { {pattern}; }
+        selector: call_expression
+        captures: { connection: CONNECTION, base: BASE, scope: SCOPE, filter: FILTER }
+  tags: [extended-rules, native, ldap, query, injection]
+  ai: *ldap_query_guidance
+  provenance:
+    note: Native LDAP search APIs preserve the filter operand; header/link identity remains a review fact.
+    references:
+      - https://cwe.mitre.org/data/definitions/90.html
+      - https://www.openldap.org/software/man.cgi?query=ldap_search_ext_s
+  variants:
+    - id: cpp-extended-ldap-query
+      language: cpp
+      tags: [extended-rules, native, cpp, ldap, query, injection]
+
+- id: rust-extended-ldap-query
+  version: 1
+  title: Rust ldap3 search filter
+  language: rust
+  kind: sink
+  capability: ldap_query
+  confidence: high
+  cwe: [CWE-90]
+  match:
+    any:
+      - calls:
+          receiver: $BOUNDARY
+          methods: [search, streaming_search]
+          arguments: ['($BASE, $SCOPE, $FILTER, $ATTRIBUTES)']
+        captures: { boundary: BOUNDARY, base: BASE, scope: SCOPE, filter: FILTER, attributes: ATTRIBUTES }
+  tags: [extended-rules, rust, ldap3, query, injection]
+  ai: *ldap_query_guidance
+  provenance:
+    note: Declared ldap3 clients preserve filter syntax separately from base, scope and returned attributes.
+    references:
+      - https://cwe.mitre.org/data/definitions/90.html
+      - https://docs.rs/ldap3/latest/ldap3/struct.Ldap.html

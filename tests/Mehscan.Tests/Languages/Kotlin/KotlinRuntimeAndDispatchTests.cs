@@ -45,6 +45,43 @@ public sealed class KotlinRuntimeAndDispatchTests
     }
 
     [Fact]
+    public void PersistenceAndSpringTypedCallsKeepTheirReceiverAndQueryBoundaries()
+    {
+        using var repo = new TestRepository();
+        repo.Write("Queries.kt", """
+            import javax.persistence.EntityManager as LegacyManager
+            import jakarta.persistence.EntityManager
+            import jakarta.persistence.criteria.CriteriaQuery
+            import org.springframework.jdbc.core.JdbcTemplate
+            import org.springframework.jdbc.core.PreparedStatementCallback
+            import org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations
+
+            class Lookalike {
+                fun createQuery(text: String) = text
+                fun execute(text: String, action: () -> Int) = action()
+            }
+            fun persistence(legacy: LegacyManager, manager: EntityManager, criteria: CriteriaQuery<String>, fake: Lookalike) {
+                legacy.createQuery("SELECT p FROM Person p")
+                manager.createNativeQuery("SELECT 2", Int::class.java)
+                manager.createQuery(criteria)
+                fake.createQuery("SELECT 3")
+            }
+            fun jdbc(jdbc: JdbcTemplate, named: NamedParameterJdbcOperations, parameters: Map<String, Any>,
+                     callback: PreparedStatementCallback<Int>, fake: Lookalike) {
+                jdbc.execute("SELECT 4") { 4 }
+                named.execute("SELECT 5", parameters) { 5 }
+                jdbc.execute(callback)
+                fake.execute("SELECT 6") { 6 }
+            }
+            """);
+        var evidence = repo.Evidence().Evidence.OfType<KotlinEvidence>().ToLookup(e => e.RuleId);
+        Assert.Equal(["\"SELECT p FROM Person p\"", "\"SELECT 2\""],
+            evidence["kotlin-persistence-query"].Select(e => e.Captures["query"].Text));
+        Assert.Equal(["\"SELECT 4\"", "\"SELECT 5\""],
+            evidence["kotlin-jdbc-template-query"].Select(e => e.Captures["query"].Text));
+    }
+
+    [Fact]
     public void CustomAdaptersPreserveTheStorageSlotAndRejectDifferentNumericKeys()
     {
         using var repo = new TestRepository();

@@ -1,0 +1,34 @@
+- id: cwe-79-remote-request-to-html-output
+  version: 2
+  source: { set: request }
+  sink: { capability: html_output, input_roles: [content] }
+  protection: &html_encoding_content
+    capability: html_encoding
+    application: value_transform
+    relation_role: content
+    value_roles: [value]
+  cwe_candidates: [CWE-79]
+  strategy: bounded_local_value
+
+- id: cwe-79-stored-subtitle-to-html-output
+  version: 1
+  source: { capability: stored_user_content }
+  sink: { capability: html_output, input_roles: [content] }
+  cwe_candidates: [CWE-79]
+  strategy: stored_subtitle_file
+
+- id: cwe-79-stored-content-to-html-output
+  version: 1
+  source: { capability: stored_user_content }
+  sink: { capability: html_output, input_roles: [content] }
+  protection: *html_encoding_content
+  cwe_candidates: [CWE-79]
+  strategy: bounded_local_value
+
+- id: cwe-79-browser-input-to-html-output
+  version: 1
+  source: { capability: browser_input }
+  sink: { capability: html_output, input_roles: [content] }
+  protection: *html_encoding_content
+  cwe_candidates: [CWE-79]
+  strategy: bounded_local_value

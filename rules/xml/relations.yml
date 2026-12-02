@@ -1,0 +1,20 @@
+- id: cwe-643-remote-request-to-xpath-expression
+  version: 1
+  source: { set: external_request }
+  sink: { capability: xpath_query, input_roles: [expression] }
+  cwe_candidates: [CWE-643]
+  strategy: bounded_local_value
+
+- id: cwe-611-uploaded-content-to-xml-parser
+  version: 1
+  source: { capability: uploaded_file_content }
+  sink: { capability: xml_parsing, input_roles: [payload] }
+  cwe_candidates: [CWE-611]
+  strategy: bounded_local_value
+
+- id: cwe-611-remote-request-to-xml-parser
+  version: 1
+  source: { set: request }
+  sink: { capability: xml_parsing, input_roles: [payload] }
+  cwe_candidates: [CWE-611]
+  strategy: bounded_local_value

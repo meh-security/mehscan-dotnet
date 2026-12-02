@@ -5,8 +5,7 @@ namespace Mehscan;
 internal sealed partial class CsharpDocument
 {
     private const string BodyWrite = "csharp-html-output", TrustedHtml = "csharp-aspnet-explicit-html-output", HtmlEncoding = "csharp-html-encoding";
-    private static readonly Lazy<PatternSet<RulePattern>> HtmlPatterns = new(() => RuleCatalog.Compile([Language.Csharp],
-        id => id is BodyWrite or TrustedHtml or HtmlEncoding)[Language.Csharp]);
+    private static readonly Lazy<PatternSet<RulePattern>> HtmlPatterns = new(() => RuleCatalog.CompileCsharp(CsharpPatternPass.Html));
 
     private readonly List<(int Site, int Value, DotnetEvidence Evidence)> encoders = [];
 
@@ -60,41 +59,47 @@ internal sealed partial class CsharpDocument
     private static bool ProtectsOperand(DotnetEvidence sink, DotnetEvidence control) => sink.Capability switch
     {
         "html_output" => control.Capability == "html_encoding",
-        "ldap_query" => control.Capability == (sink.Captures!.ContainsKey("filter") ? "ldap_filter_encoding" : "ldap_distinguished_name_encoding"),
+        "ldap_query" => control.Captures?.ContainsKey("value") == true && sink.Captures!.Keys.Any(role =>
+            RuleCatalog.LdapValueProtections.Value[role].Any(binding => binding.Capability == control.Capability)),
         _ => false
     };
 
     private DotnetEvidence[]? EncoderProtections(int target, DotnetEvidence sink, DotnetEvidence input, string parameter, bool conditional)
     {
         if (encoders.Count == 0 || sink.Capability is not ("html_output" or "ldap_query")) return null;
+        bool ldap = sink.Capability == "ldap_query";
         List<DotnetEvidence>? matches = null;
         foreach (var (site, value, item) in encoders)
         {
             if (!ProtectsOperand(sink, item)) continue;
             if (sink.EnclosingSymbol != null && item.EnclosingSymbol != null && sink.EnclosingSymbol != item.EnclosingSymbol) continue;
-            bool matchesOperand = conditional
-                ? EncoderAttached(site, target)
-                : IdentifierNodes(value).Any(n => Text(n) == parameter) &&
-                    (input.EnclosingSymbol == null || item.EnclosingSymbol == null || input.EnclosingSymbol == item.EnclosingSymbol);
-            if (matchesOperand) (matches ??= []).Add(item);
+            if ((conditional || ldap) && !EncoderAttached(site, target, requireLocalValue: ldap)) continue;
+            if ((!conditional || ldap) && (!IdentifierNodes(value).Any(n => Text(n) == parameter) ||
+                input.EnclosingSymbol != null && item.EnclosingSymbol != null && input.EnclosingSymbol != item.EnclosingSymbol)) continue;
+            (matches ??= []).Add(item);
         }
         return matches?.ToArray();
     }
 
-    private bool EncoderAttached(int site, int target)
+    private bool EncoderAttached(int site, int target, bool requireLocalValue = false)
     {
         if (site >= target && site < tree[target].Next) return true;
         foreach (int n in tree.Ancestors(site))
         {
-            if (Kind(n) is not ("assignment_expression" or "variable_declarator")) continue;
+            string kind = Kind(n);
+            if (kind is not ("assignment_expression" or "variable_declarator")) continue;
             int value = tree.Field(n, "right");
-            if (value < 0) value = tree.Field(n, "value");
+            if (value < 0) value = requireLocalValue && kind == "variable_declarator" ? Initializer(n) : tree.Field(n, "value");
             if (value < 0 || site < value || site >= tree[value].Next) continue;
             if (tree[n].End > tree[target].Start) return false;
             int left = tree.Field(n, "left");
             if (left < 0) left = tree.Field(n, "name");
             string name = Text(left);
-            return Identifier(name) && IdentifierNodes(target).Any(i => Text(i) == name);
+            if (!Identifier(name) || !IdentifierNodes(target).Any(i => Text(i) == name)) return false;
+            if (!requireLocalValue) return true;
+            int scope = FlowScope(target);
+            return FlowScope(n) == scope && BranchContains(n, target) &&
+                !LocalWrites(scope).Any(write => write.Name == name && n < write.Node && write.Node < target);
         }
         return false;
     }

@@ -1,0 +1,30 @@
+- id: php-weak-hash-selection
+  version: 1
+  title: PHP MD5 or SHA-1 selection
+  language: php
+  kind: security_configuration
+  capability: cryptographic_hash
+  cwe: [CWE-327]
+  match:
+    any:
+    - pattern: $FUNCTION($VALUE)
+      context: <?php $FUNCTION($VALUE);
+      selector: function_call_expression
+      captures: {algorithm: FUNCTION, value: VALUE}
+    - pattern: $FUNCTION($VALUE, $RAW)
+      context: <?php $FUNCTION($VALUE, $RAW);
+      selector: function_call_expression
+      captures: {algorithm: FUNCTION, value: VALUE}
+  tags: [php, cryptography, hash, algorithm-selection]
+  ai:
+    investigate:
+    - Establish the digest's security-sensitive consumer and required collision, preimage or password-cost property.
+    verify:
+    - Native MD5/SHA-1 identity establishes the selected algorithm, not a vulnerable security purpose. Trace password, signature or integrity use before choosing issue.
+    exclude:
+    - Non-security checksums, cache keys, identifiers and display-only teaching examples are not weak-crypto findings.
+  provenance:
+    note: Canonical native PHP MD5/SHA-1 calls with exact value and algorithm roles; bounded source review only.
+    references:
+    - https://www.php.net/manual/en/function.md5.php
+    - https://cwe.mitre.org/data/definitions/327.html

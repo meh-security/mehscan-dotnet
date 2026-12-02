@@ -1,0 +1,30 @@
+- id: kotlin-message-digest
+  version: 1
+  title: Kotlin JVM digest algorithm selection
+  language: kotlin
+  kind: security_configuration
+  capability: cryptographic_hash
+  cwe: [CWE-327]
+  match:
+    any:
+      - patterns:
+          - 'java.security.MessageDigest.getInstance($ALGORITHM)'
+          - '$DIGEST.getInstance($ALGORITHM)'
+        captures: { algorithm: ALGORITHM }
+  tags: [kotlin, jvm, crypto]
+  ai: &guidance
+    investigate:
+      - Verify API identity, input origin, execution context and applicable controls.
+      - This boundary is a review lead and does not establish attacker control.
+      - At canonical Spring MVC mappings, a non-simple unannotated handler parameter normally uses model-attribute request binding. Verify the supplied model property and applicable binder policy; binding=false and another argument resolver can disable that binding.
+    verify:
+      - Confirm the API resolves to the JVM library and the call executes in production.
+      - For digests, verify the selected algorithm and whether the use needs cryptographic strength.
+    exclude:
+      - Exclude local package lookalikes and inert examples.
+      - Exclude strong digest choices and non-security checksums from weak-cryptography findings.
+  provenance:
+    note: Explicit JVM digest selection in Kotlin; algorithm inventory only.
+    references:
+      - https://cwe.mitre.org/data/definitions/327.html
+      - https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/security/MessageDigest.html

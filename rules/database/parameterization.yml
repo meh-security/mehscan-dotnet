@@ -1,0 +1,273 @@
+- id: csharp-sql-parameterization
+  csharp_passes: [Database]
+  version: 1
+  title: .NET SQL parameter binding
+  language: csharp
+  kind: sanitizer
+  capability: sql_parameterization
+  confidence: medium
+  cwe: [CWE-89]
+  match:
+    any:
+      - patterns:
+          - '$COMMAND.Parameters.AddWithValue($NAME, $VALUE)'
+          - 'new SqlParameter($NAME, $VALUE)'
+        captures: { parameter: NAME, value: VALUE }
+  tags: [database, sql, parameterization, dotnet]
+  ai: &parameterization_guidance
+    investigate:
+      - whether every untrusted value occupies a data placeholder rather than SQL syntax
+      - whether placeholder names and counts agree with the associated query
+      - dynamic identifiers, clauses, and fragments that parameter binding cannot protect
+  provenance:
+    note: ADO.NET SQL parameter APIs mapped to independent parameterization evidence.
+    references:
+      - https://cwe.mitre.org/data/definitions/89.html
+      - https://learn.microsoft.com/en-us/dotnet/api/system.data.sqlclient.sqlparametercollection.addwithvalue
+
+- id: java-sql-parameterization
+  version: 1
+  title: JDBC prepared statement and parameter binding
+  language: java
+  kind: sanitizer
+  capability: sql_parameterization
+  confidence: medium
+  cwe: [CWE-89]
+  match:
+    any:
+      - pattern: $CONNECTION.prepareStatement($QUERY)
+        captures: { query: QUERY }
+      - patterns:
+          - 'statement.setString($INDEX, $VALUE)'
+          - 'statement.setInt($INDEX, $VALUE)'
+          - 'statement.setLong($INDEX, $VALUE)'
+          - 'statement.setObject($INDEX, $VALUE)'
+          - 'preparedStatement.setString($INDEX, $VALUE)'
+          - 'ps.setString($INDEX, $VALUE)'
+          - 'pstmt.setString($INDEX, $VALUE)'
+        captures: { parameter: INDEX, value: VALUE }
+  tags: [database, sql, parameterization, jdbc]
+  ai: *parameterization_guidance
+  provenance:
+    note: JDBC prepared statements and value setters mapped to independent parameterization evidence.
+    references:
+      - https://cwe.mitre.org/data/definitions/89.html
+      - https://docs.oracle.com/en/java/javase/25/docs/api/java.sql/java/sql/Connection.html#prepareStatement(java.lang.String)
+      - https://docs.oracle.com/en/java/javase/25/docs/api/java.sql/java/sql/PreparedStatement.html
+
+- id: javascript-sql-parameterization
+  version: 1
+  title: JavaScript database parameter binding
+  language: javascript
+  kind: sanitizer
+  capability: sql_parameterization
+  confidence: medium
+  cwe: [CWE-89]
+  match:
+    any:
+      - pattern: sequelize.query($QUERY, $SEQUELIZE_OPTIONS)
+        captures: { query: QUERY, parameters: SEQUELIZE_OPTIONS }
+      - pattern: $DATABASE.sequelize.query($QUERY, $SEQUELIZE_OPTIONS)
+        captures: { database: DATABASE, query: QUERY, parameters: SEQUELIZE_OPTIONS }
+      - patterns:
+          - 'pool.query($QUERY, $VALUES)'
+          - 'connection.query($QUERY, $VALUES)'
+        captures: { query: QUERY, parameters: VALUES }
+      - pattern: $DATABASE.raw($QUERY, $VALUES)
+        captures: { database: DATABASE, query: QUERY, parameters: VALUES }
+  tags: [database, sql, parameterization, nodejs, sequelize]
+  ai: *parameterization_guidance
+  provenance:
+    note: Node database value arrays and Sequelize bind/replacement options mapped to independent parameterization evidence.
+    references:
+      - https://cwe.mitre.org/data/definitions/89.html
+      - https://sequelize.org/docs/v6/core-concepts/raw-queries/#replacements
+      - https://node-postgres.com/features/queries
+  variants:
+    - id: typescript-sql-parameterization
+      language: typescript
+      title: TypeScript database parameter binding
+    - id: tsx-sql-parameterization
+      language: tsx
+      title: TSX database parameter binding
+
+- id: python-sql-parameterization
+  version: 2
+  title: Python DB-API parameter binding
+  language: python
+  kind: sanitizer
+  capability: sql_parameterization
+  confidence: medium
+  cwe: [CWE-89]
+  match:
+    any:
+      - patterns:
+          - '$DATABASE.execute($QUERY, $VALUES)'
+          - '$DATABASE.executemany($QUERY, $VALUES)'
+        captures: { query: QUERY, parameters: VALUES }
+  tags: [database, sql, parameterization, db-api]
+  ai: *parameterization_guidance
+  provenance:
+    note: Python DB-API second-argument values mapped to independent parameterization evidence.
+    references:
+      - https://cwe.mitre.org/data/definitions/89.html
+      - https://docs.python.org/3/library/sqlite3.html#how-to-use-placeholders-to-bind-values-in-sql-queries
+
+- id: go-sql-parameterization
+  version: 1
+  title: Go database/sql parameter binding
+  language: go
+  kind: sanitizer
+  capability: sql_parameterization
+  confidence: medium
+  cwe: [CWE-89]
+  match:
+    any:
+      - pattern: $DB.Query($QUERY, $VALUE)
+        context: |
+          package pattern
+          func patternContext() { $DB.Query($QUERY, $VALUE) }
+        selector: call_expression
+        captures: { query: QUERY, parameter: VALUE }
+      - pattern: $DB.Query($QUERY, $VALUE, $$$VALUES)
+        captures: { query: QUERY, parameter: VALUE }
+      - pattern: $DB.QueryContext($CONTEXT, $QUERY, $VALUE)
+        context: |
+          package pattern
+          func patternContext() { $DB.QueryContext($CONTEXT, $QUERY, $VALUE) }
+        selector: call_expression
+        captures: { query: QUERY, parameter: VALUE }
+      - pattern: $DB.QueryContext($CONTEXT, $QUERY, $VALUE, $$$VALUES)
+        captures: { query: QUERY, parameter: VALUE }
+      - pattern: $DB.QueryRow($QUERY, $VALUE)
+        context: |
+          package pattern
+          func patternContext() { $DB.QueryRow($QUERY, $VALUE) }
+        selector: call_expression
+        captures: { query: QUERY, parameter: VALUE }
+      - pattern: $DB.QueryRow($QUERY, $VALUE, $$$VALUES)
+        captures: { query: QUERY, parameter: VALUE }
+      - pattern: $DB.QueryRowContext($CONTEXT, $QUERY, $VALUE)
+        context: |
+          package pattern
+          func patternContext() { $DB.QueryRowContext($CONTEXT, $QUERY, $VALUE) }
+        selector: call_expression
+        captures: { query: QUERY, parameter: VALUE }
+      - pattern: $DB.QueryRowContext($CONTEXT, $QUERY, $VALUE, $$$VALUES)
+        captures: { query: QUERY, parameter: VALUE }
+      - pattern: $DB.Exec($QUERY, $VALUE)
+        context: |
+          package pattern
+          func patternContext() { $DB.Exec($QUERY, $VALUE) }
+        selector: call_expression
+        captures: { query: QUERY, parameter: VALUE }
+      - pattern: $DB.Exec($QUERY, $VALUE, $$$VALUES)
+        captures: { query: QUERY, parameter: VALUE }
+      - pattern: $DB.ExecContext($CONTEXT, $QUERY, $VALUE)
+        context: |
+          package pattern
+          func patternContext() { $DB.ExecContext($CONTEXT, $QUERY, $VALUE) }
+        selector: call_expression
+        captures: { query: QUERY, parameter: VALUE }
+      - pattern: $DB.ExecContext($CONTEXT, $QUERY, $VALUE, $$$VALUES)
+        captures: { query: QUERY, parameter: VALUE }
+  tags: [database, sql, parameterization, database-sql]
+  ai: *parameterization_guidance
+  provenance:
+    note: Go database/sql query arguments mapped to independent parameterization evidence.
+    references:
+      - https://cwe.mitre.org/data/definitions/89.html
+      - https://go.dev/doc/database/sql-injection
+
+- id: rust-sql-parameterization
+  version: 1
+  title: Rust SQL placeholder binding
+  language: rust
+  kind: sanitizer
+  capability: sql_parameterization
+  confidence: high
+  cwe: [CWE-89]
+  match:
+    any:
+      - patterns:
+          - '$QUERY_FUNCTION($QUERY).bind($VALUE)'
+          - '$QUERY_FUNCTION($QUERY).bind::<$TYPE, $INFERRED>($VALUE)'
+        captures: { query: QUERY, parameter: VALUE }
+      - calls:
+          receiver: $DATABASE
+          methods: [query, query_one, query_opt, execute]
+          arguments: ['($QUERY, $PARAMETERS)']
+        captures: { query: QUERY, parameter: PARAMETERS }
+  tags: [database, sql, parameterization, rust]
+  ai: *parameterization_guidance
+  provenance:
+    note: Placeholder-aware binding on exact Rust database APIs; a bind call without a placeholder is deliberately not treated as protection.
+    references:
+      - https://docs.rs/sqlx/latest/sqlx/fn.query.html
+      - https://docs.rs/diesel/latest/diesel/query_builder/struct.SqlQuery.html
+      - https://docs.rs/postgres/latest/postgres/struct.Client.html
+
+- id: php-mysqli-parameterization
+  version: 1
+  title: mysqli separately bound query values
+  language: php
+  kind: validation
+  capability: sql_parameterization
+  cwe:
+  - CWE-89
+  match:
+    any:
+    - pattern: $FUNCTION($CONNECTION, $QUERY, $PARAMETERS)
+      context: <?php $FUNCTION($CONNECTION, $QUERY, $PARAMETERS);
+      selector: function_call_expression
+      captures:
+        query: QUERY
+        parameters: PARAMETERS
+  tags:
+  - php
+  - sql
+  - parameters
+  - control
+  ai:
+    investigate:
+    - Fixed SQL and separate driver parameters protect values; dynamic identifiers or interpolated SQL
+      remain distinct.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/89.html
+
+- id: php-pdo-statement-parameters
+  version: 1
+  title: Native PDO statement with separately supplied values
+  language: php
+  kind: validation
+  capability: sql_parameterization
+  cwe: [CWE-89]
+  match:
+    any:
+    - pattern: $STATEMENT->$METHOD($PARAMETERS)
+      context: <?php $STATEMENT->$METHOD($PARAMETERS);
+      selector: member_call_expression
+      captures: {parameters: PARAMETERS}
+  tags: [php, pdo, parameters, control]
+  ai:
+    investigate:
+    - Inspect the exact native PDO prepare owner, fixed SQL template and separately supplied execute values.
+    verify:
+    - Protection applies to values in this statement; interpolated SQL, dynamic identifiers and unrelated queries remain separate.
+    exclude:
+    - Unknown or helper-replaced statement identities and dynamic SQL cannot establish parameter protection.
+  provenance:
+    note: One mandatory same-owner statement assignment from verified native PDO prepare with literal SQL; exact template and producer are supplied as captures.
+    references:
+    - https://www.php.net/manual/en/pdostatement.execute.php
+    - https://cwe.mitre.org/data/definitions/89.html

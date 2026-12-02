@@ -1,0 +1,11 @@
+- id: cwe-601-remote-request-to-redirect
+  version: 3
+  source: { set: request }
+  sink: { capability: redirect, input_roles: [location] }
+  protection:
+    capability: redirect_destination_validation
+    application: related_capture
+    relation_role: location
+    value_roles: [location]
+  cwe_candidates: [CWE-601]
+  strategy: bounded_local_value

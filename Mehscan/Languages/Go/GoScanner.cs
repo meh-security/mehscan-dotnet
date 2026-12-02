@@ -7,7 +7,7 @@ internal static class GoScanner
     private sealed record Catalog(PatternSet<RulePattern> Patterns, IReadOnlyDictionary<string, RuleDefinition> Definitions);
     private static readonly Lazy<Catalog> Rules = new(() =>
     {
-        var patterns = RuleCatalog.Compile([Language.Go], includeSymbols: true)[Language.Go];
+        var patterns = RuleCatalog.CompileEvidence(Language.Go, includeSymbols: true);
         return new(patterns, patterns.Items.Select(p => p.Definition).DistinctBy(d => d.Id).ToDictionary(d => d.Id, StringComparer.Ordinal));
     });
 

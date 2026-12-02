@@ -1,0 +1,54 @@
+- id: kotlin-servlet-redirect
+  version: 1
+  title: Kotlin JVM Servlet redirect response
+  language: kotlin
+  kind: sink
+  capability: redirect
+  cwe: [CWE-601]
+  match:
+    any:
+      - pattern: "$RESPONSE.sendRedirect($LOCATION)"
+        captures: {"location": "LOCATION"}
+  tags: [kotlin, jvm]
+  ai:
+    investigate:
+      - "Verify canonical servlet response, location origin and effective local-destination policy. Fixed local destinations are not open redirects."
+    verify:
+      - Verify exact API ownership, effective execution and supplied source controls.
+    exclude:
+      - Exclude lookalikes and claims requiring unavailable caller, configuration or deployment evidence.
+  provenance:
+    note: Exact declared receiver or enumerated immutable-local JVM factory identity; no compiler overload or helper-effect inference.
+    references:
+      - https://docs.oracle.com/en/java/javase/25/docs/api/index.html
+      - https://cwe.mitre.org/data/definitions/601.html
+
+- id: kotlin-ktor-redirect
+  version: 1
+  title: Ktor redirect response
+  language: kotlin
+  kind: sink
+  capability: redirect
+  cwe: [CWE-601]
+  match:
+    any:
+      - calls:
+          receiver: $CALL
+          methods: [respondRedirect]
+          arguments: ['(url = $LOCATION)', '(url = $LOCATION, permanent = $PERMANENT)', '(permanent = $PERMANENT, url = $LOCATION)', '($LOCATION, permanent = $PERMANENT)', '($LOCATION)', '($LOCATION, $PERMANENT)']
+        captures: { location: LOCATION }
+  tags: [kotlin, ktor]
+  ai:
+    investigate:
+      - Verify exact typed ApplicationCall or HttpClient ownership and canonical extension import.
+      - Request input alone is not a vulnerability. Confirm value origin, effective sink behavior and destination or output policy.
+    verify:
+      - For HTML establish browser interpretation and context-appropriate encoding; plain text is excluded. Judge the matched content capture at this exact response call. A fixed error response does not render the decoded payload sent by another response on a successful branch.
+      - For redirects and client requests distinguish server-owned approved destinations from caller-selected URLs.
+    exclude:
+      - Exclude lookalikes, fixed or approved destinations and evidence requiring unavailable runtime dispatch or deployment assumptions.
+  provenance:
+    note: Canonical typed Ktor receiver or bounded exact imported routing DSL rooted in canonical Application/Route extension; unknown receiver scopes and helper dispatch are not inferred.
+    references:
+      - https://ktor.io/docs/server-requests.html
+      - https://ktor.io/docs/server-responses.html

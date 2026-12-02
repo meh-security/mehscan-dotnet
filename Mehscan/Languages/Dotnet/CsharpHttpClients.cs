@@ -8,8 +8,7 @@ internal sealed partial class CsharpDocument
         RequestUri = "csharp-http-request-uri", Dispatch = "csharp-http-request-dispatch", CallEngine = "mehscan csharp-call-summary 1";
     public static readonly string[] HttpClientRuleIds = [HttpClientCall, WebClientCall, RequestUri, Dispatch, WebRequestFactory, LegacyDispatch, "csharp-url-parsing",
         "csharp-url-destination-validation", "csharp-tls-certificate-validation"];
-    private static readonly Lazy<PatternSet<RulePattern>> HttpClientPatterns = new(() => RuleCatalog.Compile([Language.Csharp],
-        id => HttpClientRuleIds.Contains(id))[Language.Csharp]);
+    private static readonly Lazy<PatternSet<RulePattern>> HttpClientPatterns = new(() => RuleCatalog.CompileCsharp(CsharpPatternPass.HttpClients));
 
     public void CollectHttpClients()
     {

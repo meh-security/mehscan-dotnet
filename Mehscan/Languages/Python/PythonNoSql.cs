@@ -5,8 +5,6 @@ internal sealed partial class PythonDocument
     private const string MongoQuery = "python-extended-nosql-query";
     private const string DynamoQuery = "python-extended-nosql-expression";
     internal const string NoSqlResearch = "python-nosql:unresolved-query-shape";
-    internal static bool SupportsNoSql(string id) => id is MongoQuery or DynamoQuery;
-
     private enum NoSqlType { Unknown, MongoClient, MongoDatabase, MongoCollection, AsyncMongoClient, AsyncMongoDatabase, AsyncMongoCollection,
         BotoSession, DynamoClient, DynamoResource, DynamoTable }
 

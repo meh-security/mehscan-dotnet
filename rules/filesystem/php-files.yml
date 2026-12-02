@@ -1,0 +1,197 @@
+- id: php-filesystem-read
+  version: 1
+  title: PHP filesystem read
+  language: php
+  kind: sink
+  capability: filesystem_read
+  cwe:
+  - CWE-22
+  match:
+    any:
+    - pattern: $FUNCTION($PATH)
+      context: <?php $FUNCTION($PATH);
+      selector: function_call_expression
+      captures: &id005
+        path: PATH
+    - pattern: $FUNCTION($PATH, $$$REST)
+      context: <?php $FUNCTION($PATH, $$$REST);
+      selector: function_call_expression
+      captures: *id005
+  tags:
+  - php
+  - filesystem
+  ai:
+    investigate:
+    - Inspect decoded path selection, containment, symlinks, and any remote stream-wrapper behavior.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/22.html
+
+- id: php-filesystem-write
+  version: 2
+  title: PHP filesystem write
+  language: php
+  kind: sink
+  capability: filesystem_write
+  cwe:
+  - CWE-22
+  match:
+    any:
+    - pattern: rename($SOURCE, $PATH)
+      context: <?php rename($SOURCE, $PATH);
+      selector: function_call_expression
+      captures:
+        source: SOURCE
+        filesystem_source: SOURCE
+        path: PATH
+    - pattern: unlink($PATH)
+      context: <?php unlink($PATH);
+      selector: function_call_expression
+      captures:
+        path: PATH
+    - pattern: rmdir($PATH)
+      context: <?php rmdir($PATH);
+      selector: function_call_expression
+      captures:
+        path: PATH
+    - pattern: touch($PATH, $$$REST)
+      context: <?php touch($PATH, $$$REST);
+      selector: function_call_expression
+      captures:
+        path: PATH
+    - pattern: $FUNCTION($PATH, $CONTENT)
+      context: <?php $FUNCTION($PATH, $CONTENT);
+      selector: function_call_expression
+      captures: &id006
+        path: PATH
+        content: CONTENT
+    - pattern: $FUNCTION($PATH, $CONTENT, $$$REST)
+      context: <?php $FUNCTION($PATH, $CONTENT, $$$REST);
+      selector: function_call_expression
+      captures: *id006
+  tags:
+  - php
+  - filesystem
+  ai:
+    investigate:
+    - Inspect the exact destination path and boundary; writing fixed server-owned files is not path traversal.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/22.html
+
+- id: php-filesystem-copy-read
+  version: 1
+  title: PHP filesystem copy source
+  language: php
+  kind: sink
+  capability: filesystem_read
+  cwe:
+  - CWE-22
+  match:
+    any:
+    - pattern: copy($PATH, $DESTINATION)
+      context: <?php copy($PATH, $DESTINATION);
+      selector: function_call_expression
+      captures:
+        path: PATH
+        destination: DESTINATION
+  tags: [php, filesystem, copy, source]
+  ai:
+    investigate:
+    - Inspect source path selection, containment, symlinks, and any remote stream-wrapper behavior.
+    verify:
+    - Verify that the captured source is the file read by the native copy operation.
+    exclude:
+    - Exclude fixed paths, namespaced lookalikes, and paths already constrained to an authorized root.
+  provenance:
+    note: Native PHP copy source mapped separately from its destination.
+    references:
+    - https://www.php.net/manual/en/function.copy.php
+    - https://cwe.mitre.org/data/definitions/22.html
+
+- id: php-filesystem-copy-write
+  version: 1
+  title: PHP filesystem copy destination
+  language: php
+  kind: sink
+  capability: filesystem_write
+  cwe:
+  - CWE-22
+  match:
+    any:
+    - pattern: copy($SOURCE, $PATH)
+      context: <?php copy($SOURCE, $PATH);
+      selector: function_call_expression
+      captures:
+        source: SOURCE
+        path: PATH
+  tags: [php, filesystem, copy, destination]
+  ai:
+    investigate:
+    - Inspect destination path selection, containment, overwrite behavior, symlinks, and authorization.
+    verify:
+    - Verify that the captured path is the destination mutated by the native copy operation.
+    exclude:
+    - Exclude fixed paths, namespaced lookalikes, and destinations already constrained to an authorized root.
+  provenance:
+    note: Native PHP copy destination mapped separately from its source.
+    references:
+    - https://www.php.net/manual/en/function.copy.php
+    - https://cwe.mitre.org/data/definitions/22.html
+
+- id: php-file-inclusion
+  version: 1
+  title: PHP executable file inclusion
+  language: php
+  kind: sink
+  capability: filesystem_read
+  cwe: [CWE-22, CWE-98]
+  match:
+    any:
+    - pattern: include $PATH
+      context: <?php include $PATH;
+      selector: include_expression
+      captures: {path: PATH}
+    - pattern: include_once $PATH
+      context: <?php include_once $PATH;
+      selector: include_once_expression
+      captures: {path: PATH}
+    - pattern: require $PATH
+      context: <?php require $PATH;
+      selector: require_expression
+      captures: {path: PATH}
+    - pattern: require_once $PATH
+      context: <?php require_once $PATH;
+      selector: require_once_expression
+      captures: {path: PATH}
+  tags: [php, filesystem, inclusion]
+  ai:
+    investigate:
+    - Inspect exact path origin, allowlisted server-owned targets, containment and executable or remote stream-wrapper behavior.
+    verify:
+    - Verify the exact inclusion anchor and same-value control; a fixed server-owned inclusion is not an issue.
+    exclude:
+    - Do not infer code execution without an executable included resource or an enabled remote wrapper.
+  provenance:
+    note: Exact PHP inclusion constructs; bounded source review only.
+    references:
+    - https://www.php.net/manual/en/function.include.php
+    - https://cwe.mitre.org/data/definitions/98.html

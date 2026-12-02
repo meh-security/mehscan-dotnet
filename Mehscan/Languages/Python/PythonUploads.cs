@@ -8,7 +8,6 @@ internal sealed partial class PythonDocument
     private static readonly RuleDefinition SourceFileWrite = new("python-source-file-content-write", "sink", "filesystem_write",
         "medium", 1, ["CWE-94"], ["python", "source-file-content", "review:source-flow-required"], []);
 
-    internal static bool SupportsUpload(string id) => id is UploadField or UploadPath or UploadContent;
     private sealed record UploadValue(string Framework, int Origin, int Field, bool Async);
 
     private void AddUploadInputs(IReadOnlyDictionary<string, RuleDefinition> definitions, Dictionary<int, PythonEvidence> ingress)

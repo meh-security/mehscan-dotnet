@@ -5,6 +5,9 @@ namespace Mehscan;
 
 internal sealed partial class CsharpDocument
 {
+    internal const string InputFlowId = "csharp-bounded-input-flow";
+    internal const string InputFlowEngine = "mehscan bounded-local-flow 1";
+    internal const string InputFlowSource = "Mehscan/Languages/Dotnet/CsharpInputPaths.cs";
     public readonly List<DirectPath> Paths = [];
     private readonly Dictionary<int, List<DotnetEvidence>> inputParameters = [];
 
@@ -128,6 +131,6 @@ internal sealed partial class CsharpDocument
         if (reason != null) reasons.Add(reason);
         if (conditional) reasons.Add(protections == null ? "control_flow_context_not_modeled" : sink.Capability == "redirect" ? "redirect_validation_guard_is_syntactic" : "value_transform_protection_is_syntactic");
         Paths.Add(new(EvidenceId.Hash("path-", key.ToString()), input.Id, sink.Id, sink.Capability, cwes ?? (sink.RuleId switch { XmlSink => ["CWE-502"], ScriptInclude => ["CWE-79"], _ => sink.CweCandidates! }),
-            state.ToLowerInvariant(), steps, reasons.Count > 0 ? [.. reasons] : null, new("mehscan bounded-local-flow 1", 4), protections?.Select(e => e.Id).ToArray()));
+            state.ToLowerInvariant(), steps, reasons.Count > 0 ? [.. reasons] : null, new(InputFlowEngine, 4), protections?.Select(e => e.Id).ToArray()));
     }
 }

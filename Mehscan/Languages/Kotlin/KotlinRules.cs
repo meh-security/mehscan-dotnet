@@ -48,6 +48,15 @@ internal sealed partial class KotlinDocument
 
     private string CanonicalShort(string name) => imports.TryGetValue(name, out string? canonical) && canonical != null ? Short(canonical) : name;
 
+    private bool OwnsCall(int node, int receiver, string method, string type) =>
+        Is(receiver, type) || receiver >= 0 && InheritedMethod(node, receiver, method, type);
+
+    private bool AcceptTypedCall(int node, TypedCall model, Dictionary<string, int> operands) =>
+        ReadCall(node) is { Receiver: >= 0, NamedArguments: false } call &&
+        model.RejectKnownNonString.All(role => operands.TryGetValue(role.Key, out int operand) &&
+            (!role.Value || !KnownNonString(operand))) &&
+        model.ReceiverTypes.Any(type => OwnsCall(node, call.Receiver, call.Method, type));
+
     private bool Accept(int node, string rule, Dictionary<string, int> operands)
     {
         if (rule == "kotlin-method-authorization")
@@ -58,7 +67,7 @@ internal sealed partial class KotlinDocument
         int receiver = call?.Receiver ?? Receiver(node);
         string method = call?.Method ?? Member(node);
         int[] args = call?.Arguments ?? [];
-        bool Owned(string type) => Is(receiver, type) || receiver >= 0 && InheritedMethod(node, receiver, method, type);
+        bool Owned(string type) => OwnsCall(node, receiver, method, type);
         bool Any(params string[] types) => types.Any(Owned);
         bool Owner(string type) => Static(receiver, type, node);
         bool Servlet(string type) => Any("javax.servlet.http." + type, "jakarta.servlet.http." + type) ||
@@ -99,11 +108,6 @@ internal sealed partial class KotlinDocument
             "kotlin-uri-parsing" => Owner("java.net.URI"),
             "kotlin-url-read" or "kotlin-url-connection" => args.Length == 0 && Owned("java.net.URL"),
             "kotlin-url-connection-consumer" => Any("java.net.URLConnection", "java.net.HttpURLConnection", "javax.net.ssl.HttpsURLConnection"),
-            "kotlin-persistence-query" => SqlText() && Any("javax.persistence.EntityManager", "jakarta.persistence.EntityManager"),
-            "kotlin-jdbc-statement-query" => SqlText() && Owned("java.sql.Statement"),
-            "kotlin-jdbc-prepare-query" => SqlText() && Owned("java.sql.Connection"),
-            "kotlin-jdbc-template-query" => SqlText() && Any("org.springframework.jdbc.core.JdbcTemplate", "org.springframework.jdbc.core.JdbcOperations",
-                "org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate", "org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations"),
             "kotlin-exposed-sql-exec" => SqlText() && (Owned("org.jetbrains.exposed.v1.jdbc.JdbcTransaction") ||
                 receiver < 0 && InExposedTransaction(node)),
             "kotlin-file-read" or "kotlin-file-write" => Owned("java.io.File"),

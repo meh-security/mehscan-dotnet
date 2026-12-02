@@ -10,21 +10,12 @@ internal static class PythonScanner
         Dictionary<string, RuleDefinition> Definitions, string[] Rules);
     private static readonly Lazy<Catalog> Rules = new(() =>
     {
-        var definitions = RuleCatalog.Definitions(Language.Python, Supports).Concat(PythonDocument.PrimitiveRules)
+        var definitions = RuleCatalog.Definitions(Language.Python).Concat(PythonDocument.PrimitiveRules)
             .ToDictionary(rule => rule.Id, StringComparer.Ordinal);
         return new(definitions.Values.SelectMany(rule => rule.Symbols.Select(symbol => (Rule: rule, Symbol: symbol)))
             .ToLookup(entry => entry.Symbol.Canonical, StringComparer.Ordinal), definitions,
             definitions.Keys.Order(StringComparer.Ordinal).ToArray());
     });
-
-    private static bool Supports(string id) => PythonDocument.SupportsSql(id) || PythonDocument.SupportsDjangoQuery(id) ||
-        PythonDocument.SupportsNoSql(id) || PythonDocument.SupportsUpload(id) ||
-        PythonDocument.SupportsBoundary(id) || PythonDocument.SupportsControls(id) || PythonDocument.SupportsPolicyFlags(id) ||
-        id is RequestRule or RouteRule or "python-process-execution" or "python-dynamic-code" or
-        "python-outbound-http" or "python-pickle-deserialization" or "python-marshal-deserialization" or
-        "python-pickle-artifact-deserialization" or "python-numpy-pickle-artifact-deserialization" or
-        "python-torch-pickle-artifact-deserialization" or "python-trusted-markup-bypass" or "python-lxml-xpath-query" or
-        "python-filesystem-write" or "python-hash-algorithm-selection";
 
     internal static LanguageEvidence Scan(SourceFile[] files, ScanContext context)
     {

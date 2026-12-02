@@ -1,0 +1,6 @@
+- id: cwe-916-password-material-to-storage-transform
+  version: 1
+  source: { capability: credential_material }
+  sink: { capability: cryptographic_hash, input_roles: [password] }
+  cwe_candidates: [CWE-916]
+  strategy: bounded_local_value

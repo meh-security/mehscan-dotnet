@@ -1,0 +1,6 @@
+- id: cwe-1336-remote-request-to-template-evaluation
+  version: 1
+  source: { set: request }
+  sink: { capability: template_evaluation, input_roles: [template] }
+  cwe_candidates: [CWE-1336]
+  strategy: bounded_local_value

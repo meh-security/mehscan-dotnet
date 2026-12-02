@@ -1,0 +1,133 @@
+- id: php-url-stream-read
+  version: 1
+  title: PHP URL-capable stream read
+  language: php
+  kind: sink
+  capability: outbound_network_request
+  cwe:
+  - CWE-918
+  match:
+    any:
+    - pattern: $FUNCTION($ENDPOINT)
+      context: <?php $FUNCTION($ENDPOINT);
+      selector: function_call_expression
+      captures: &php_url_stream
+        endpoint: ENDPOINT
+    - pattern: $FUNCTION($ENDPOINT, $$$REST)
+      context: <?php $FUNCTION($ENDPOINT, $$$REST);
+      selector: function_call_expression
+      captures: *php_url_stream
+  tags:
+  - php
+  - filesystem
+  ai:
+    investigate:
+    - Establish a URL-capable wrapper and request-controlled destination. Inspect allow_url_fopen, schemes, hosts, redirects and internal destinations. A local path or fixed host is not an SSRF finding.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/function.file-get-contents.php
+    - https://cwe.mitre.org/data/definitions/918.html
+
+- id: php-url-parsing
+  version: 2
+  title: PHP URL decomposition
+  language: php
+  kind: validation
+  capability: url_parsing
+  cwe:
+  - CWE-918
+  match:
+    any:
+    - pattern: $FUNCTION($VALUE)
+      context: <?php $FUNCTION($VALUE);
+      selector: function_call_expression
+      captures:
+        value: VALUE
+    - pattern: $FUNCTION($VALUE, $COMPONENT)
+      context: <?php $FUNCTION($VALUE, $COMPONENT);
+      selector: function_call_expression
+      captures:
+        value: VALUE
+        component: COMPONENT
+  tags:
+  - php
+  - filesystem
+  - normalization
+  - control
+  ai:
+    investigate:
+    - URL decomposition is not URL validation or a destination allowlist. Require an explicit same-value rejecting scheme, host and address policy before the outbound request.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/function.parse-url.php
+    - https://cwe.mitre.org/data/definitions/918.html
+
+- id: php-curl-request
+  version: 1
+  title: Native PHP cURL request
+  language: php
+  kind: sink
+  capability: outbound_network_request
+  cwe: [CWE-918]
+  match:
+    any:
+    - pattern: $FUNCTION($HANDLE)
+      context: <?php $FUNCTION($HANDLE);
+      selector: function_call_expression
+      captures: {handle: HANDLE}
+  tags: [php, curl, http, network]
+  ai:
+    investigate:
+    - Inspect the exact curl_init handle origin and selected URL, including any same-handle URL replacement.
+    verify:
+    - Destination authorization includes resolved addresses and redirects; URL parsing is insufficient.
+    exclude:
+    - Fixed server-owned endpoints and unknown, helper-mutated or conditionally configured handles do not establish request-selected destinations.
+  provenance:
+    note: Native curl_exec with one same-owner curl_init and bounded unconditional curl_setopt history; endpoint capture retains its actual producer location.
+    references:
+    - https://www.php.net/manual/en/function.curl-init.php
+    - https://www.php.net/manual/en/function.curl-setopt.php
+
+- id: php-curl-tls-validation
+  version: 1
+  title: Native PHP cURL TLS verification options
+  language: php
+  kind: security_configuration
+  capability: tls_configuration
+  cwe: [CWE-295]
+  match:
+    any:
+    - pattern: $FUNCTION($HANDLE, $OPTION, $VALUE)
+      context: <?php $FUNCTION($HANDLE, $OPTION, $VALUE);
+      selector: function_call_expression
+      captures: {handle: HANDLE, option: OPTION, value: VALUE}
+  tags: [php, curl, tls, certificate]
+  ai:
+    investigate:
+    - Inspect the locally established cURL handle, endpoint scheme and exact peer or hostname verification option.
+    verify:
+    - Check subsequent same-handle option changes and execution before reporting disabled HTTPS verification; HTTP-only or unused handles are different behavior.
+    exclude:
+    - Enabled verification, fixed HTTP endpoints and local option lookalikes are not certificate-validation findings.
+  provenance:
+    note: Canonical native curl_setopt with exact SSL verification option and bounded same-owner curl_init identity; observed configuration is not proof that a request executes.
+    references:
+    - https://www.php.net/manual/en/function.curl-setopt.php
+    - https://cwe.mitre.org/data/definitions/295.html

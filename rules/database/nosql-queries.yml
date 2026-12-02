@@ -1,0 +1,420 @@
+- id: javascript-extended-nosql-query
+  evidence: metadata
+  version: 1
+  title: Extended MongoDB filter and pipeline entrypoints
+  language: javascript
+  kind: sink
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-943]
+  match:
+    any:
+      - calls:
+          receiver: $DATABASE
+          methods: [find, findOne, countDocuments, deleteOne, deleteMany, updateOne, updateMany, replaceOne, findOneAndUpdate, findOneAndDelete, aggregate]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGS)']
+        captures: { database: DATABASE, nosql_query: QUERY }
+  tags: [database, extended-rules, nosql, query-filter]
+  ai: &extended_nosql_guidance
+    investigate:
+      - Trace operator-capable filters, pipelines, raw query documents and executable predicates to their producers.
+    verify:
+      - Confirm the canonical driver API, argument role, downstream query use and request influence before reporting an issue.
+    exclude:
+      - Typed scalar equality values, fixed documents and parsing without downstream query use are not injection proof.
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://www.mongodb.com/docs/drivers/node/current/crud/query/query-document/
+      - https://cwe.mitre.org/data/definitions/943.html
+  variants:
+    - id: typescript-extended-nosql-query
+      language: typescript
+    - id: tsx-extended-nosql-query
+      language: tsx
+
+- id: javascript-extended-nosql-command
+  evidence: metadata
+  version: 2
+  title: Extended DynamoDB query command construction
+  language: javascript
+  kind: resource
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-943]
+  match:
+    any:
+      - pattern: "new $TYPE($QUERY)"
+        captures: { nosql_query: QUERY }
+  tags: [database, extended-rules, nosql, query-filter]
+  ai: *extended_nosql_guidance
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/javascript_dynamodb_code_examples.html
+      - https://cwe.mitre.org/data/definitions/943.html
+  variants:
+    - id: typescript-extended-nosql-command
+      language: typescript
+    - id: tsx-extended-nosql-command
+      language: tsx
+
+- id: javascript-extended-nosql-request
+  evidence: metadata
+  version: 1
+  title: Extended DynamoDB request query entrypoints
+  language: javascript
+  kind: sink
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-943]
+  match:
+    any:
+      - calls:
+          receiver: $DATABASE
+          methods: [query, scan, executeStatement]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGS)']
+        captures: { database: DATABASE, nosql_query: QUERY }
+  tags: [database, extended-rules, nosql, query-filter]
+  ai: *extended_nosql_guidance
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Expressions.html
+      - https://cwe.mitre.org/data/definitions/943.html
+  variants:
+    - id: typescript-extended-nosql-request
+      language: typescript
+    - id: tsx-extended-nosql-request
+      language: tsx
+
+- id: python-extended-nosql-query
+  version: 1
+  title: Extended MongoDB filter and pipeline entrypoints
+  language: python
+  kind: sink
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-943]
+  match:
+    any:
+      - calls:
+          receiver: $DATABASE
+          methods: [find, find_one, count_documents, delete_one, delete_many, update_one, update_many, replace_one, find_one_and_update, find_one_and_delete, aggregate]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGS)']
+        captures: { database: DATABASE, nosql_query: QUERY }
+  tags: [database, extended-rules, nosql, query-filter]
+  ai: *extended_nosql_guidance
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://pymongo.readthedocs.io/en/stable/api/pymongo/collection.html
+      - https://cwe.mitre.org/data/definitions/943.html
+
+- id: python-extended-nosql-expression
+  version: 1
+  title: Extended DynamoDB filter and condition expressions
+  language: python
+  kind: sink
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-943]
+  match:
+    any:
+      - calls:
+          receiver: $DATABASE
+          methods: [query]
+          arguments: ['(KeyConditionExpression=$QUERY)', '(KeyConditionExpression=$QUERY, $$$AFTER)', '($$$BEFORE, KeyConditionExpression=$QUERY)', '($$$BEFORE, KeyConditionExpression=$QUERY, $$$AFTER)', '(FilterExpression=$QUERY)', '(FilterExpression=$QUERY, $$$AFTER)', '($$$BEFORE, FilterExpression=$QUERY)', '($$$BEFORE, FilterExpression=$QUERY, $$$AFTER)', '(QueryFilter=$QUERY)', '(QueryFilter=$QUERY, $$$AFTER)', '($$$BEFORE, QueryFilter=$QUERY)', '($$$BEFORE, QueryFilter=$QUERY, $$$AFTER)']
+        captures: { database: DATABASE, nosql_query: QUERY }
+      - calls:
+          receiver: $DATABASE
+          methods: [scan]
+          arguments: ['(FilterExpression=$QUERY)', '(FilterExpression=$QUERY, $$$AFTER)', '($$$BEFORE, FilterExpression=$QUERY)', '($$$BEFORE, FilterExpression=$QUERY, $$$AFTER)', '(ScanFilter=$QUERY)', '(ScanFilter=$QUERY, $$$AFTER)', '($$$BEFORE, ScanFilter=$QUERY)', '($$$BEFORE, ScanFilter=$QUERY, $$$AFTER)']
+        captures: { database: DATABASE, nosql_query: QUERY }
+      - calls:
+          receiver: $DATABASE
+          methods: [execute_statement]
+          arguments: ['(Statement=$QUERY)', '(Statement=$QUERY, $$$AFTER)', '($$$BEFORE, Statement=$QUERY)', '($$$BEFORE, Statement=$QUERY, $$$AFTER)']
+        captures: { database: DATABASE, nosql_query: QUERY }
+  tags: [database, extended-rules, nosql, query-filter]
+  ai: *extended_nosql_guidance
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://docs.aws.amazon.com/boto3/latest/reference/services/dynamodb/table/query.html
+      - https://cwe.mitre.org/data/definitions/943.html
+
+- id: java-extended-nosql-query
+  version: 1
+  title: Extended MongoDB typed filter entrypoints
+  language: java
+  kind: sink
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-943]
+  match:
+    any:
+      - calls:
+          receiver: $DATABASE
+          methods: [find, countDocuments, deleteOne, deleteMany, updateOne, updateMany, replaceOne, findOneAndUpdate, findOneAndDelete, aggregate]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGS)']
+        captures: { database: DATABASE, nosql_query: QUERY }
+  tags: [database, extended-rules, nosql, query-filter]
+  ai: *extended_nosql_guidance
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://www.mongodb.com/docs/drivers/java/sync/current/crud/query-documents/
+      - https://cwe.mitre.org/data/definitions/943.html
+  variants:
+    - id: kotlin-extended-nosql-query
+      language: kotlin
+
+- id: java-extended-nosql-json
+  version: 2
+  title: Extended MongoDB raw document query construction
+  language: java
+  kind: resource
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-943]
+  match:
+    any:
+      - patterns:
+          - '$TYPE.parse($QUERY)'
+          - 'new $TYPE($QUERY)'
+          - 'new $TYPE("$where", $QUERY)'
+        captures: { nosql_query: QUERY }
+  tags: [database, extended-rules, nosql, query-filter]
+  ai: *extended_nosql_guidance
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://mongodb.github.io/mongo-java-driver/5.6/apidocs/bson/org/bson/Document.html
+      - https://docs.spring.io/spring-data/mongodb/docs/current/api/org/springframework/data/mongodb/core/query/BasicQuery.html
+      - https://cwe.mitre.org/data/definitions/943.html
+
+- id: kotlin-extended-nosql-json
+  version: 2
+  title: Extended MongoDB raw document query construction
+  language: kotlin
+  kind: resource
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-943]
+  match:
+    any:
+      - patterns:
+          - '$TYPE.parse($QUERY)'
+          - '$TYPE($QUERY)'
+          - '$TYPE("\$where", $QUERY)'
+        captures: { nosql_query: QUERY }
+  tags: [database, extended-rules, nosql, query-filter]
+  ai: *extended_nosql_guidance
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://mongodb.github.io/mongo-java-driver/5.6/apidocs/bson/org/bson/Document.html
+      - https://docs.spring.io/spring-data/mongodb/docs/current/api/org/springframework/data/mongodb/core/query/BasicQuery.html
+      - https://cwe.mitre.org/data/definitions/943.html
+
+- id: csharp-extended-nosql-json
+  csharp_passes: [Mongo]
+  version: 2
+  title: Extended MongoDB raw JSON filter construction
+  language: csharp
+  kind: resource
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-943]
+  match:
+    any:
+      - patterns:
+          - '$TYPE.Parse($QUERY)'
+          - 'new $TYPE($QUERY)'
+        captures: { nosql_query: QUERY }
+  tags: [database, extended-rules, nosql, query-filter]
+  ai: *extended_nosql_guidance
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://www.mongodb.com/docs/drivers/csharp/current/crud/query/query-filter/
+      - https://cwe.mitre.org/data/definitions/943.html
+
+- id: csharp-extended-nosql-query
+  csharp_passes: [Mongo]
+  version: 1
+  title: Extended MongoDB typed collection filters
+  language: csharp
+  kind: sink
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-943]
+  match:
+    any:
+      - calls:
+          receiver: $DATABASE
+          methods: [Find, FindAsync, CountDocuments, CountDocumentsAsync, DeleteOne, DeleteMany, UpdateOne, UpdateMany, ReplaceOne, FindOneAndUpdate, Aggregate]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGS)']
+        captures: { database: DATABASE, nosql_query: QUERY }
+  tags: [database, extended-rules, nosql, query-filter]
+  ai: *extended_nosql_guidance
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://www.mongodb.com/docs/drivers/csharp/current/crud/query/query-filter/
+      - https://cwe.mitre.org/data/definitions/943.html
+
+- id: php-extended-nosql-query
+  version: 2
+  title: Extended MongoDB driver query filters
+  language: php
+  kind: resource
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-943]
+  match:
+    any:
+      - patterns:
+          - 'new $TYPE($QUERY)'
+          - 'new $TYPE($QUERY, $$$ARGS)'
+        context: '<?php {pattern};'
+        selector: object_creation_expression
+        captures: { nosql_query: QUERY }
+  tags: [database, extended-rules, nosql, query-filter]
+  ai: *extended_nosql_guidance
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://www.php.net/manual/en/mongodb-driver-query.construct.php
+      - https://cwe.mitre.org/data/definitions/943.html
+
+- id: javascript-extended-nosql-dispatch
+  evidence: metadata
+  version: 1
+  title: DynamoDB query command dispatch
+  language: javascript
+  kind: sink
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-943]
+  match:
+    any:
+      - patterns:
+          - '$DATABASE.send($QUERY)'
+          - '$DATABASE.send($QUERY, $$$ARGS)'
+        captures: { database: DATABASE, nosql_query: QUERY }
+  tags: [database, extended-rules, nosql, query-filter]
+  ai: *extended_nosql_guidance
+  provenance:
+    note: Owned DynamoDB dispatch with an observed query-command producer; standalone construction is supporting context.
+    references:
+      - https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/javascript_dynamodb_code_examples.html
+      - https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/dynamodb/command/QueryCommand/
+  variants:
+    - id: typescript-extended-nosql-dispatch
+      language: typescript
+    - id: tsx-extended-nosql-dispatch
+      language: tsx
+
+- id: php-extended-nosql-execution
+  version: 1
+  title: MongoDB driver query execution
+  language: php
+  kind: sink
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-943]
+  match:
+    any:
+      - patterns:
+          - '$DATABASE->executeQuery($NAMESPACE, $QUERY)'
+          - '$DATABASE->executeQuery($NAMESPACE, $QUERY, $$$ARGS)'
+        context: '<?php {pattern};'
+        selector: member_call_expression
+        captures: { database: DATABASE, nosql_query: QUERY }
+  tags: [database, extended-rules, nosql, query-filter]
+  ai: *extended_nosql_guidance
+  provenance:
+    note: Owned MongoDB Manager/Server execution; constructor facts attach to this operation.
+    references:
+      - https://www.php.net/manual/en/mongodb-driver-manager.executequery.php
+      - https://www.php.net/manual/en/mongodb-driver-server.executequery.php
+
+- id: c-extended-nosql-native
+  version: 1
+  title: Extended MongoDB C client filter entrypoints
+  language: c
+  kind: sink
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-943]
+  match:
+    any:
+      - patterns:
+          - 'mongoc_collection_find_with_opts($DATABASE, $QUERY, $OPTIONS, $PREFS)'
+          - 'mongoc_collection_count_documents($DATABASE, $QUERY, $$$ARGS)'
+          - 'mongoc_collection_delete_one($DATABASE, $QUERY, $$$ARGS)'
+          - 'mongoc_collection_delete_many($DATABASE, $QUERY, $$$ARGS)'
+          - 'mongoc_collection_update_one($DATABASE, $QUERY, $$$ARGS)'
+          - 'mongoc_collection_update_many($DATABASE, $QUERY, $$$ARGS)'
+          - 'mongoc_collection_aggregate($DATABASE, $FLAGS, $QUERY, $$$ARGS)'
+        context: 'void pattern_context() { {pattern}; }'
+        selector: call_expression
+        captures: { nosql_query: QUERY }
+  tags: [database, extended-rules, nosql, query-filter]
+  ai: *extended_nosql_guidance
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://mongoc.org/libmongoc/current/mongoc_collection_find_with_opts.html
+      - https://cwe.mitre.org/data/definitions/943.html
+  variants:
+    - id: cpp-extended-nosql-native
+      language: cpp
+
+- id: cpp-extended-nosql-query
+  version: 1
+  title: Extended MongoDB C++ typed collection filters
+  language: cpp
+  kind: sink
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-943]
+  match:
+    any:
+      - calls:
+          receiver: $DATABASE
+          methods: [find, find_one, count_documents, delete_one, delete_many, update_one, update_many, replace_one, aggregate]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGS)']
+        captures: { database: DATABASE, nosql_query: QUERY }
+  tags: [database, extended-rules, nosql, query-filter]
+  ai: *extended_nosql_guidance
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://www.mongodb.com/docs/languages/cpp/cpp-driver/current/read/
+      - https://cwe.mitre.org/data/definitions/943.html
+
+- id: rust-extended-nosql-query
+  version: 1
+  title: Extended MongoDB Rust typed collection filters
+  language: rust
+  kind: sink
+  capability: database_query
+  confidence: medium
+  cwe: [CWE-943]
+  match:
+    any:
+      - calls:
+          receiver: $DATABASE
+          methods: [find, find_one, count_documents, delete_one, delete_many, update_one, update_many, replace_one, aggregate]
+          arguments: ['($QUERY)', '($QUERY, $$$ARGS)']
+        captures: { database: DATABASE, nosql_query: QUERY }
+  tags: [database, extended-rules, nosql, query-filter]
+  ai: *extended_nosql_guidance
+  provenance:
+    note: Independently authored extended rules with bounded SDK identity and explicit query argument roles.
+    references:
+      - https://docs.rs/mongodb/latest/mongodb/struct.Collection.html
+      - https://cwe.mitre.org/data/definitions/943.html

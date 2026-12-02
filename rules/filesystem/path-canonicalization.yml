@@ -1,0 +1,238 @@
+- id: csharp-path-canonicalization
+  csharp_passes: [Archive]
+  version: 1
+  title: .NET path canonicalization
+  language: csharp
+  kind: sanitizer
+  capability: path_canonicalization
+  confidence: medium
+  cwe: [CWE-22]
+  match:
+    any:
+      - pattern: Path.GetFullPath($VALUE)
+        captures: { value: VALUE }
+      - pattern: Path.GetFullPath($VALUE, $BASE)
+        captures: { value: VALUE, base: BASE }
+      - pattern: System.IO.Path.GetFullPath($VALUE)
+        captures: { value: VALUE }
+      - pattern: System.IO.Path.GetFullPath($VALUE, $BASE)
+        captures: { value: VALUE, base: BASE }
+  tags: [filesystem, path, canonicalization, dotnet]
+  ai: &canonicalization_guidance
+    investigate:
+      - whether the canonical result, rather than the original value, reaches the filesystem API
+      - whether the canonical result is confined to an intended base directory
+      - path-boundary, case-sensitivity, alternate-root, and platform-specific behavior
+      - symlink resolution and time-of-check/time-of-use races
+  provenance:
+    note: .NET absolute path resolution mapped to contextual path protection evidence.
+    references:
+      - https://cwe.mitre.org/data/definitions/22.html
+      - https://learn.microsoft.com/en-us/dotnet/api/system.io.path.getfullpath
+
+- id: java-path-canonicalization
+  version: 1
+  title: Java path canonicalization
+  language: java
+  kind: sanitizer
+  capability: path_canonicalization
+  confidence: medium
+  cwe: [CWE-22]
+  match:
+    native_captures: [value]
+  tags: [filesystem, path, canonicalization, java]
+  ai: *canonicalization_guidance
+  provenance:
+    note: Java path normalization and real-path APIs mapped to contextual path protection evidence.
+    references:
+      - https://cwe.mitre.org/data/definitions/22.html
+      - https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/Path.html
+
+- id: javascript-path-canonicalization
+  version: 1
+  title: Node.js path canonicalization
+  language: javascript
+  kind: sanitizer
+  capability: path_canonicalization
+  confidence: medium
+  cwe: [CWE-22]
+  match:
+    any:
+      - patterns:
+          - 'path.normalize($VALUE)'
+          - 'path.resolve($VALUE)'
+        captures: { value: VALUE }
+      - pattern: path.resolve($BASE, $VALUE)
+        captures: { value: VALUE, base: BASE }
+  tags: [filesystem, path, canonicalization, nodejs]
+  ai: *canonicalization_guidance
+  provenance:
+    note: Node.js lexical path normalization mapped to contextual path protection evidence.
+    references:
+      - https://cwe.mitre.org/data/definitions/22.html
+      - https://nodejs.org/api/path.html
+  variants:
+    - id: typescript-path-canonicalization
+      language: typescript
+    - id: tsx-path-canonicalization
+      language: tsx
+
+- id: python-path-canonicalization
+  version: 1
+  title: Python path canonicalization
+  language: python
+  kind: sanitizer
+  capability: path_canonicalization
+  confidence: medium
+  cwe: [CWE-22]
+  match:
+    any:
+      - patterns:
+          - 'os.path.realpath($VALUE)'
+          - 'os.path.abspath($VALUE)'
+          - 'Path($VALUE).resolve()'
+          - 'pathlib.Path($VALUE).resolve()'
+        captures: { value: VALUE }
+  symbols:
+    - canonical: os.path.realpath
+      captures: { value: 0 }
+    - canonical: os.path.abspath
+      captures: { value: 0 }
+  tags: [filesystem, path, canonicalization, python]
+  ai: *canonicalization_guidance
+  provenance:
+    note: Python absolute and real-path APIs mapped to contextual path protection evidence.
+    references:
+      - https://cwe.mitre.org/data/definitions/22.html
+      - https://docs.python.org/3/library/os.path.html#os.path.realpath
+      - https://docs.python.org/3/library/pathlib.html#pathlib.Path.resolve
+
+- id: go-path-canonicalization
+  version: 1
+  title: Go path canonicalization
+  language: go
+  kind: sanitizer
+  capability: path_canonicalization
+  confidence: medium
+  cwe: [CWE-22]
+  match:
+    any:
+      - pattern: filepath.Clean($VALUE)
+        context: |
+          package pattern
+          func patternContext() { _ = filepath.Clean($VALUE) }
+        selector: call_expression
+        captures: { value: VALUE }
+      - pattern: filepath.Abs($VALUE)
+        context: |
+          package pattern
+          func patternContext() { _, _ = filepath.Abs($VALUE) }
+        selector: call_expression
+        captures: { value: VALUE }
+      - pattern: filepath.EvalSymlinks($VALUE)
+        context: |
+          package pattern
+          func patternContext() { _, _ = filepath.EvalSymlinks($VALUE) }
+        selector: call_expression
+        captures: { value: VALUE }
+  tags: [filesystem, path, canonicalization, go]
+  ai: *canonicalization_guidance
+  provenance:
+    note: Go lexical, absolute, and symlink-resolving path APIs mapped to contextual path protection evidence.
+    references:
+      - https://cwe.mitre.org/data/definitions/22.html
+      - https://pkg.go.dev/path/filepath
+
+- id: rust-path-canonicalization
+  version: 1
+  title: Rust path canonicalization
+  language: rust
+  kind: sanitizer
+  capability: path_canonicalization
+  confidence: medium
+  cwe: [CWE-22]
+  match:
+    any:
+      - patterns:
+          - '$PATH.canonicalize()'
+          - 'std::fs::canonicalize($PATH)'
+        captures: { value: PATH }
+  tags: [filesystem, path, canonicalization, rust]
+  ai: *canonicalization_guidance
+  provenance:
+    note: Rust filesystem canonicalization mapped to contextual path protection evidence.
+    references:
+      - https://cwe.mitre.org/data/definitions/22.html
+      - https://doc.rust-lang.org/std/fs/fn.canonicalize.html
+
+- id: c-path-canonicalization
+  version: 1
+  title: C filesystem path canonicalization
+  language: c
+  kind: sanitizer
+  capability: path_canonicalization
+  confidence: medium
+  cwe: [CWE-22]
+  match:
+    any:
+      - pattern: realpath($VALUE, $OUTPUT)
+        context: |
+          void pattern_context() { realpath($VALUE, $OUTPUT); }
+        selector: call_expression
+        captures: { value: VALUE, output: OUTPUT }
+  tags: [filesystem, path, canonicalization, native]
+  ai:
+    investigate:
+      - whether the resolved output rather than the original path reaches the filesystem operation
+      - containment enforcement, symlink behavior, and race windows after resolution
+    verify:
+      - confirm realpath succeeds and its result is checked against an allowed root
+    exclude:
+      - do not treat canonicalization alone as proof of containment or authorization
+  provenance:
+    note: POSIX realpath is contextual canonicalization evidence; containment and time-of-check/time-of-use behavior remain separate review questions.
+    references:
+      - https://cwe.mitre.org/data/definitions/22.html
+      - https://pubs.opengroup.org/onlinepubs/9799919799/functions/realpath.html
+  variants:
+    - id: cpp-path-canonicalization
+      language: cpp
+      title: C++ filesystem path canonicalization
+      tags: [filesystem, path, canonicalization, native, cpp]
+
+- id: php-path-canonicalization
+  version: 1
+  title: PHP realpath normalization
+  language: php
+  kind: validation
+  capability: path_canonicalization
+  cwe:
+  - CWE-22
+  match:
+    any:
+    - pattern: $FUNCTION($PATH)
+      context: <?php $FUNCTION($PATH);
+      selector: function_call_expression
+      captures:
+        path: PATH
+  tags:
+  - php
+  - filesystem
+  - normalization
+  - control
+  ai:
+    investigate:
+    - realpath normalizes an existing path; it does not independently enforce an allowed directory or
+      no-follow policy.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/22.html

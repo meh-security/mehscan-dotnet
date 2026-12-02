@@ -5,8 +5,50 @@ namespace Mehscan;
 
 internal static class CsharpScanner
 {
-    public static readonly string[] RuleIds = [CsharpDocument.Controller, CsharpDocument.Minimal, CsharpDocument.Grpc,
-        CsharpDocument.Hub, CsharpDocument.Wcf, .. CsharpDocument.SerializerRuleIds, .. CsharpDocument.OutputRuleIds, .. CsharpDocument.LegacyRuleIds, .. CsharpDocument.FilesystemRuleIds, .. CsharpDocument.StandaloneRuleIds, .. CsharpDocument.EfSqlRuleIds, .. CsharpDocument.EfPolicyRuleIds, .. CsharpDocument.StreamingRuleIds, .. CsharpDocument.ProcessRuleIds, .. CsharpDocument.DatabaseRuleIds, .. CsharpDocument.ArchiveRuleIds, .. CsharpDocument.IdentityRuleIds, .. CsharpDocument.HttpPolicyRuleIds, .. CsharpDocument.DirectoryRuleIds, CsharpDocument.StateTransition, .. CsharpDocument.RedirectRuleIds, .. CsharpDocument.HttpClientRuleIds, CsharpDocument.Forwarded, .. CsharpDocument.PrivilegeRuleIds, .. CsharpDocument.CatalogOperationIds, .. CsharpDocument.ConfiguredCallIds, .. CsharpDocument.CryptoRuleIds, .. CsharpDocument.MongoRuleIds];
+    private const string SourceDirectory = "Mehscan/Languages/Dotnet/";
+    private static readonly (string File, string[] Rules)[] RuleOwners =
+    [
+        ("CsharpIngress", [CsharpDocument.Controller, CsharpDocument.Minimal]),
+        ("CsharpRpc", [CsharpDocument.Grpc, CsharpDocument.Hub, CsharpDocument.Wcf]),
+        ("CsharpDeserialization", CsharpDocument.SerializerRuleIds),
+        ("CsharpOutput", CsharpDocument.OutputRuleIds),
+        ("CsharpLegacyWeb", CsharpDocument.LegacyRuleIds),
+        ("CsharpFilesystem", CsharpDocument.FilesystemRuleIds),
+        ("CsharpStandalone", CsharpDocument.StandaloneRuleIds),
+        ("CsharpEfSql", CsharpDocument.EfSqlRuleIds),
+        ("CsharpEfPolicy", CsharpDocument.EfPolicyRuleIds),
+        ("CsharpStreamingUpload", CsharpDocument.StreamingRuleIds),
+        ("CsharpProcess", CsharpDocument.ProcessRuleIds),
+        ("CsharpDatabase", CsharpDocument.DatabaseRuleIds),
+        ("CsharpArchive", CsharpDocument.ArchiveRuleIds),
+        ("CsharpIdentityRules", CsharpDocument.IdentityRuleIds),
+        ("CsharpHttpPolicy", CsharpDocument.HttpPolicyRuleIds),
+        ("CsharpDirectoryQueries", CsharpDocument.DirectoryRuleIds),
+        ("CsharpBusiness", [CsharpDocument.StateTransition]),
+        ("CsharpRedirect", CsharpDocument.RedirectRuleIds),
+        ("CsharpHttpClients", CsharpDocument.HttpClientRuleIds),
+        ("CsharpHandoffs", [CsharpDocument.Forwarded]),
+        ("CsharpPrivilege", CsharpDocument.PrivilegeRuleIds),
+        ("CsharpCatalogOperations", CsharpDocument.CatalogOperationIds),
+        ("CsharpConfiguredCalls", CsharpDocument.ConfiguredCallIds),
+        ("CsharpCryptoPolicy", CsharpDocument.CryptoRuleIds),
+        ("CsharpMongo", CsharpDocument.MongoRuleIds)
+    ];
+
+    internal static readonly IReadOnlyDictionary<string, string> DetectorSources = RuleOwners
+        .SelectMany(owner => owner.Rules.Select(rule => (Id: rule, Source: SourceDirectory + owner.File + ".cs")))
+        .ToDictionary(rule => rule.Id, rule => rule.Source, StringComparer.Ordinal);
+
+    internal static readonly Lazy<string[]> RuleIds = new(() =>
+        [.. RuleOwners.SelectMany(owner => owner.Rules), .. RuleCatalog.CsharpPatternIds().Where(id => !DetectorSources.ContainsKey(id))]);
+
+    internal static string PatternSource(string pass) => SourceDirectory + (pass switch
+    {
+        nameof(CsharpPatternPass.Directory) => "CsharpDirectoryQueries",
+        nameof(CsharpPatternPass.Operations) => "CsharpCatalogOperations",
+        nameof(CsharpPatternPass.ProcessArguments) or nameof(CsharpPatternPass.ProcessLaunch) => "CsharpProcess",
+        _ => "Csharp" + pass
+    }) + ".cs";
 
     internal static LanguageEvidence Scan(SourceFile[] files, ScanContext context)
     {
@@ -122,7 +164,7 @@ internal static class CsharpScanner
                 results[i] = result with { Coverage = result.Coverage with { EvidenceCount = result.Evidence.Count } };
             }
         }
-        return new(selected == null ? results : results.Where(r => r != null && selected.Contains(r.Coverage.Path)).ToArray(), RuleIds);
+        return new(selected == null ? results : results.Where(r => r != null && selected.Contains(r.Coverage.Path)).ToArray(), RuleIds.Value);
 
         void Complete(int i, CsharpDocument document, CsharpDocument.EfModel? model)
         {

@@ -10,7 +10,8 @@ internal static partial class Program
         mehscan report --close-receipt FILE [--format json|sarif|markdown|json-sarif] [--output FILE]
                        [--scope-label TEXT] [--project NAME] [--revision REF] [--sarif-category CATEGORY] [--sarif-run-id ID]
 
-        mehscan catalog explain RULE_OR_RELATION_ID
+        mehscan catalog explain RULE_OR_RELATION_ID [--evidence SCAN_JSON]
+        mehscan catalog list [--cwe CWE-ID] [--language LANGUAGE] [--capability CAPABILITY]
         mehscan evaluate prepare|review-prepare [ROOT] [--manifest PATH]
         mehscan evaluate score|review-score [ROOT] [--manifest PATH] --responses PATH
         mehscan benchmark [ROOT] [--manifest PATH] [--include-optional] [--format text|json]

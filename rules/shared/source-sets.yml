@@ -1,0 +1,3 @@
+request: [http_request_data, rpc_request_data]
+external_request: [http_request_data, rpc_request_data, external_input]
+external_request_or_upload: [http_request_data, rpc_request_data, external_input, uploaded_file_content]

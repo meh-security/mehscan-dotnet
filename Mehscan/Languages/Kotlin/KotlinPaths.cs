@@ -8,6 +8,17 @@ internal sealed partial class KotlinDocument
     private ILookup<int, KotlinEvidence>? sources;
     private sealed record PathOrigin(KotlinEvidence Evidence, PathStep[] Steps, string[]? Uncertainties = null);
 
+    internal static string? RelationshipInputRole(string capability, string ruleId) => capability switch
+    {
+        "filesystem_read" or "filesystem_write" => "path",
+        "process_execution" => "command",
+        "database_query" => "query",
+        "outbound_network_request" when ruleId != "kotlin-webclient-uri" => "endpoint",
+        "redirect" => "location",
+        "html_output" => "content",
+        _ => null
+    };
+
     private List<DirectPath> CollectPaths()
     {
         sources = observations.Values.Where(o => o.Item.Kind == "source" && o.Item.Context.Reachability.State == "reachable" &&
@@ -19,16 +30,7 @@ internal sealed partial class KotlinDocument
         foreach (var sink in operations)
         {
             if (sink.Item.Kind != "sink" || sink.Item.Context.Reachability.State != "reachable") continue;
-            string? role = sink.Item.Capability switch
-            {
-                "filesystem_read" or "filesystem_write" => "path",
-                "process_execution" => "command",
-                "database_query" => "query",
-                "outbound_network_request" when sink.Item.RuleId != "kotlin-webclient-uri" => "endpoint",
-                "redirect" => "location",
-                "html_output" => "content",
-                _ => null
-            };
+            string? role = RelationshipInputRole(sink.Item.Capability, sink.Item.RuleId);
             if (role == null) continue;
             bool initial = !sink.Operands.TryGetValue(role, out int operand) && sink.Operands.TryGetValue("initial_endpoint", out operand);
             if (!initial && !sink.Operands.ContainsKey(role)) continue;

@@ -1,0 +1,35 @@
+- id: php-dynamic-code
+  version: 1
+  title: PHP eval code execution
+  language: php
+  kind: sink
+  capability: dynamic_code_execution
+  cwe:
+  - CWE-94
+  match:
+    any:
+    - pattern: $FUNCTION($CODE)
+      context: <?php $FUNCTION($CODE);
+      selector: function_call_expression
+      captures:
+        code: CODE
+  tags:
+  - php
+  - eval
+  - execution
+  ai:
+    investigate:
+    - Trace executable code origin and the complete permitted grammar; arbitrary helper transformations
+      remain unresolved.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/94.html

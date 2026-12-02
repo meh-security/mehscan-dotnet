@@ -16,8 +16,6 @@ internal sealed partial class PythonDocument
     private sealed record DjangoQuery(Callable Model, int Reference, List<DjangoSelector> Selectors, int ViewDeclaration = -1);
     private Dictionary<int, int>? djangoLookupSelectors;
 
-    internal static bool SupportsDjangoQuery(string id) => id == DjangoRawSql;
-
     private void AddDjangoQueries(PythonProject project, IReadOnlyDictionary<string, RuleDefinition> definitions,
         List<PythonEvidence> evidence, Dictionary<int, PythonEvidence> ingress, List<DirectPath> paths)
     {

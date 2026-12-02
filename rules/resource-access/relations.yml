@@ -1,0 +1,55 @@
+- id: cwe-639-remote-request-to-resource-access
+  version: 2
+  source: { set: request }
+  sink: { capability: resource_access, input_roles: [filter, resource_id] }
+  cwe_candidates: [CWE-639]
+  strategy: bounded_local_value
+
+- id: cwe-200-remote-request-to-sensitive-response-field
+  version: 1
+  source: { capability: http_request_data }
+  sink: { capability: resource_access, input_roles: [field_selector] }
+  cwe_candidates: [CWE-200]
+  strategy: bounded_local_value
+
+- id: cwe-915-remote-object-to-sensitive-model
+  version: 1
+  source: { capability: http_request_data }
+  sink: { capability: resource_access, input_roles: [assigned_fields] }
+  cwe_candidates: [CWE-915]
+  strategy: bounded_local_value
+
+- id: cwe-1321-remote-key-to-dynamic-property-write
+  version: 1
+  source: { capability: http_request_data }
+  sink: { capability: resource_access, input_roles: [property_key] }
+  cwe_candidates: [CWE-1321]
+  strategy: bounded_local_value
+
+- id: cwe-352-cookie-request-to-state-change
+  version: 1
+  source: { capability: http_request_data }
+  sink: { capability: resource_access, input_roles: [operation] }
+  cwe_candidates: [CWE-352]
+  strategy: bounded_local_value
+
+- id: cwe-312-credential-to-plaintext-model-storage
+  version: 1
+  source: { capability: credential_material }
+  sink: { capability: resource_access, input_roles: [stored_value] }
+  cwe_candidates: [CWE-312]
+  strategy: bounded_local_value
+
+- id: cwe-20-model-tool-input-to-privileged-operation
+  version: 1
+  source: { capability: model_tool_input }
+  sink: { capability: resource_access, input_roles: [operation] }
+  cwe_candidates: [CWE-20]
+  strategy: bounded_local_value
+
+- id: cwe-915-php-request-to-model-attributes
+  version: 1
+  source: { capability: http_request_data }
+  sink: { capability: resource_access, input_roles: [assigned_fields] }
+  cwe_candidates: [CWE-915]
+  strategy: bounded_local_value

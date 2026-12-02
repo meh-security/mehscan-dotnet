@@ -1,0 +1,69 @@
+- id: kotlin-runtime-exec
+  version: 1
+  title: Kotlin JVM runtime command execution
+  language: kotlin
+  kind: sink
+  capability: process_execution
+  cwe: [CWE-78]
+  match:
+    any:
+      - pattern: java.lang.Runtime.getRuntime().exec($COMMAND)
+        captures: { command: COMMAND }
+      - pattern: java.lang.Runtime.getRuntime().exec($COMMAND, $ENVIRONMENT)
+        captures: { command: COMMAND, environment: ENVIRONMENT }
+      - pattern: java.lang.Runtime.getRuntime().exec($COMMAND, $ENVIRONMENT, $DIRECTORY)
+        captures: { command: COMMAND, environment: ENVIRONMENT, directory: DIRECTORY }
+      - pattern: $RUNTIME.getRuntime().exec($COMMAND)
+        captures: { command: COMMAND }
+      - pattern: $RUNTIME.getRuntime().exec($COMMAND, $ENVIRONMENT)
+        captures: { command: COMMAND, environment: ENVIRONMENT }
+      - pattern: $RUNTIME.getRuntime().exec($COMMAND, $ENVIRONMENT, $DIRECTORY)
+        captures: { command: COMMAND, environment: ENVIRONMENT, directory: DIRECTORY }
+  tags: [kotlin, jvm, command]
+  ai: &guidance
+    investigate:
+      - Verify API identity, input origin, execution context and applicable controls.
+      - This boundary is a review lead and does not establish attacker control.
+      - At canonical Spring MVC mappings, a non-simple unannotated handler parameter normally uses model-attribute request binding. Verify the supplied model property and applicable binder policy; binding=false and another argument resolver can disable that binding.
+    verify:
+      - Confirm the API resolves to the JVM library and the call executes in production.
+      - For digests, verify the selected algorithm and whether the use needs cryptographic strength.
+    exclude:
+      - Exclude local package lookalikes and inert examples.
+      - Exclude strong digest choices and non-security checksums from weak-cryptography findings.
+  provenance:
+    note: JVM Runtime identity resolved from fully qualified names, imports, aliases or default imports with lexical shadow guards.
+    references:
+      - https://cwe.mitre.org/data/definitions/78.html
+      - https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runtime.html
+
+- id: kotlin-process-builder
+  version: 1
+  title: Kotlin JVM ProcessBuilder execution
+  language: kotlin
+  kind: sink
+  capability: process_execution
+  cwe: [CWE-78]
+  match:
+    any:
+      - patterns:
+          - 'ProcessBuilder($COMMAND).start()'
+          - '$BUILDER($COMMAND).start()'
+        captures: { command: COMMAND }
+      - pattern: "$BUILDER($COMMAND, $$$ARGS).start()"
+        captures: {"command": "COMMAND", "arguments": "ARGS"}
+      - pattern: "$BUILDER.start()"
+        captures: {"command": "BUILDER"}
+  tags: [kotlin, jvm]
+  ai:
+    investigate:
+      - "Construction alone does not launch a process. Establish start, effective executable/arguments and policy. Direct argument vectors do not invoke a shell automatically."
+    verify:
+      - Verify exact API ownership, effective execution and supplied source controls.
+    exclude:
+      - Exclude lookalikes and claims requiring unavailable caller, configuration or deployment evidence.
+  provenance:
+    note: Exact declared receiver or enumerated immutable-local JVM factory identity; no compiler overload or helper-effect inference.
+    references:
+      - https://docs.oracle.com/en/java/javase/25/docs/api/index.html
+      - https://cwe.mitre.org/data/definitions/78.html

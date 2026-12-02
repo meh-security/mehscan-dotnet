@@ -19,7 +19,7 @@ The reference has 432 code rows and 51 relationships. YAML aliases expand the 41
 | Reuse a question | A named exact-text definition referenced from capability or rule guidance | The same question text renders at each existing review anchor. Each operation keeps its own membership, evidence and answer. |
 | Explain a decision | A packaged skill guide and its existing manual, on-demand or compiled route | Reviewers get applicable guidance with its existing trust and runtime binding. Preserve zero-candidate source review and exact local admission. |
 
-Start with the repeated calls in [extended-database.yml](../rules/code/extended-database.yml). For example, the methods `raw`, `fromRaw` and `whereRaw` share receiver `$DATABASE`, argument forms `($QUERY)` and `($QUERY, $$$ARGS)`, and captures `database: DATABASE` and `query: QUERY`. Expand in declared method order, then argument order. An exceptional signature gets an explicit pattern. Preserve variadic captures, selectors and canonical symbol argument indexes. Intern the identical containment question for FilesystemRead, FilesystemWrite and ArchiveEntryPath. Preserve the differing operation and anchor in each rendered packet.
+Start with the repeated calls now in [queries.yml](../rules/database/queries.yml). For example, the methods `raw`, `fromRaw` and `whereRaw` share receiver `$DATABASE`, argument forms `($QUERY)` and `($QUERY, $$$ARGS)`, and captures `database: DATABASE` and `query: QUERY`. Expand in declared method order, then argument order. An exceptional signature gets an explicit pattern. Preserve variadic captures, selectors and canonical symbol argument indexes. Intern the identical containment question for FilesystemRead, FilesystemWrite and ArchiveEntryPath. Preserve the differing operation and anchor in each rendered packet.
 
 ## Implementation sequence
 
@@ -228,3 +228,85 @@ Paired scans against the `main` Release CLI matched on one and four workers. The
 | [Juice Shop `266448a`](https://github.com/juice-shop/juice-shop/tree/266448aba68cd8ba5915f526a128da4fa7bc3f9f), complete checkout | 896 / 97 | 114 / 23 | 128 / 27 |
 
 The Juice Shop in-session replay opened Comprehensive from a newly built manual Value inventory, revalidated the two saved Sol drafts, and preserved the exact Value parent. The CLI rejected a repeated extension. A retained Comprehensive publication round-tripped through two separate local Turso page replicas. The offline launcher comparison matched the transmitted schema across both builds and both turns for the Release and Native AOT comparisons.
+
+## Database family layout
+
+The first operation family brings 61 query rules, 10 parameterization rules and both database relationships under `rules/database/`. Shared origin sets have one YAML source. The compiler collects rule and relationship files and uses stable historical order for existing IDs. The manifest carries source paths and rule capabilities for discovery. The embedded ZIP still supplies the runtime, review renderer and inspection CLI. [Family authoring guide](rule-catalog.md)
+
+The Kotlin split repeats one file-local guidance anchor to keep the expanded review text identical. The SQL relationship binds the `query` role to SQL parameterization. The NoSQL relationship binds different input roles, `nosql_query` and `nosql_expression`. Both appear in a capability search. Inspect the roles before applying either relationship to a rule.
+
+Use Release builds of the base and candidate from separate checkouts. Repeat the CLI and launcher checks on Linux x64 Native AOT for the pilot.
+
+```sh
+python3 docs/catalog_pilot_checks.py layout "$BASELINE_PACK" "$CANDIDATE_PACK"
+python3 docs/catalog_pilot_checks.py cli "$BASELINE_CLI" "$CANDIDATE_CLI" --php
+python3 docs/catalog_adapter_checks.py "$REVIEWER_CHECKOUT" "$BASELINE_CLI" "$CANDIDATE_CLI"
+dotnet test --solution Mehscan.slnx -c Release
+```
+
+- Compare every compiled payload byte, ordered ID and semantic revision. The manifest may reflect source moves and discovery metadata. Verify that a file rename with its original timestamp updates source provenance on the next incremental build, and that removing the old path leaves no duplicate definitions.
+- Compare evidence, paths and review jobs. Read the original saved inventory with the candidate and compare Value and Comprehensive requests and their bindings. Confirm rejection of an incompatible catalog revision. Saved plans and worker bindings still enforce their engine identity.
+- Compare actual initial and continuation prompts and transmitted response schema bytes at the offline launcher. Provider cache-hit rates require separate measurement.
+- Start from `catalog list --cwe CWE-89 --language kotlin`. Find the Exposed query rule, use its `query` capture and the relationship's input role to find the applicable protection, and open the source files reported by `catalog explain`. Try extending a same-shape API in one matcher and its language fixture. Use the expanded diff to verify exactly which alternatives changed before moving another family.
+
+The Release comparison against `352b6d2` matched every payload byte across 432 rules and 52 relationships, plus the semantic revision `2d1c54c512766d844ac9d81b10057bb84f9cd6c65b33e0c2bdee90a14b307f1b`. All 461 solution tests passed. An incremental rename with the file's original timestamp and the subsequent rename back both updated `catalog explain`. Release and Linux x64 Native AOT matched evidence, paths, review jobs, saved Value and Comprehensive requests, initial and continuation prompts, and the transmitted response schema.
+
+The CLI lookup reached the Exposed query from the Kotlin and CWE filters and located the protection through its query role. A temporary same-shape matcher edit in a separate catalog copy added exactly two alternatives to each of its JavaScript, TypeScript and TSX identities. A repeat build from identical inputs reproduced the ZIP byte for byte.
+
+## Filesystem family layout
+
+The second migration moves 49 rules covering file access, archive entry paths, path canonicalization and containment, plus the five relationships whose sink reads or writes a file. The shared containment mapping stays with those relationships. The uploaded-path relationship belongs with filesystem writes, and the streamed-content relationship belongs with its `file_upload` sink. The Kotlin split copies its existing file-local guidance anchor to preserve the expanded text.
+
+Repeat the same pack, Release, Native AOT and offline launcher comparisons against the database pilot. The discovery test starts with CWE-98 and PHP, finds the file inclusion rule, and follows the archive and uploaded-path relationships to the filesystem family.
+
+All 462 solution tests passed. The layout check matched all 432 ordered rules, all 52 ordered relationships, every payload byte and the semantic revision. Release and Linux x64 Native AOT matched the scan results, saved-inventory requests and bindings, and the offline launcher prompts and response schema. The Release comparison on the pinned Juice Shop checkout matched 896 evidence rows and 97 paths. Reading the same saved inventory reproduced all 114 Value entries and 128 Comprehensive entries, along with their 23 and 27 request files, respectively.
+
+## Upload family layout
+
+The third migration moves 35 rules for upload APIs, uploaded content and paths, and filename validation. C# streaming and Kotlin multipart each keep their related definitions together. The PHP upload move joins the upload API rules. Kotlin script evaluation has its own file under the legacy Kotlin tree.
+
+The upload family owns the streamed-content relationship because its sink is `file_upload`. Upload paths reaching filesystem writes still resolve through `rules/filesystem/relations.yml`. Uploaded content reaching deserialization and XML parsing follows the same sink ownership. The discovery test resolves a C# multipart rule and its storage operation, then finds the filesystem relationship through the Kotlin filename rule.
+
+All 463 solution tests passed. The layout comparison against the filesystem pilot matched all 432 ordered rules, all 52 ordered relationships, every payload byte and the semantic revision. Release and Linux x64 Native AOT matched scan results, saved Value and Comprehensive requests and bindings, and offline launcher prompts and response schema. The Release comparison on the pinned Juice Shop checkout matched 896 evidence rows and 97 paths, including all 13 upload evidence rows.
+
+## Kotlin JDBC typed rule pilot
+
+The two JDBC rules now own their receiver and call shapes in a Kotlin `typed_call` model. Prepared statement tracking is selected explicitly by `jdbc_prepared_uses` and runs in the existing C# analysis. The two shipped rules cover their original call shapes. Try the following edits in a separate copy when changing the authoring model.
+
+| Edit | Expected result |
+| --- | --- |
+| Allow two arguments for `executeLargeUpdate` on the existing Statement model | Only the typed Statement call emits the existing rule ID. The same-name local method yields no evidence. |
+| Add a fresh rule ID for the two-argument `executeUpdate` call | The new model emits its own evidence ID and query capture through the existing resolver. |
+| Add `setNString` to the binding methods in `AddPreparedUses` | The added binding is attributed to its own prepared statement alongside that statement's execution. A neighboring preparation retains its own facts. |
+
+The isolated build passed all three authoring trials. The shipped Release suite passed 471 tests. The Release comparison against `d4c10c3` matched complete reports across 37 Kotlin fixtures, including 57 paths and 35 JDBC observations. Six JDBC fixture review-job comparisons also matched. The generated pack differs in the two JDBC entries and manifest. The model transition has a new catalog revision, so rebuild saved inventories before preparing further review work. The compatibility check compares rebuilt Value and Comprehensive requests after verifying each request's binding. [Authoring reference](rule-catalog.md#express-a-matcher-once)
+
+Linux x64 Native AOT matched scan reports and review jobs on the six JDBC fixtures. Both Release and Native AOT matched the offline launcher's initial and continuation prompts and transmitted response schema.
+
+## Kotlin persistence and Spring JDBC
+
+The next slice moves EntityManager and the Spring JDBC template into the typed rule model. A single rule can list several receiver types with a common role map. An individual method can list plain positional call shapes and shapes with a trailing lambda. The counts describe the arguments inside the parentheses.
+
+The tests verify that both persistence package names resolve, that the Spring callback forms capture the SQL argument, and that explicitly typed non-string operands and same-name local receivers are excluded. The existing receiver inheritance tests continue to exercise source-owned overrides and constructor branches.
+
+All 476 Release solution tests passed. The pack comparison against `cae6013` found changes in the two detector entries and the manifest. Expanded call shapes, capture roles and their order matched. Release and Linux x64 Native AOT both matched 37 Kotlin scan reports, including 57 paths and 16 observations from the migrated rules, and six affected review-job reports. Rebuilt Value and Comprehensive request content matched after verifying each inventory binding. The offline launcher reproduced the initial and continuation prompts and response schema. Rebuild inventories for the new catalog revision.
+
+## C# rules and relationships
+
+The C# migration moves 20 shared source files and 38 relationships into operation families. The layout-only build reproduced every payload byte and the semantic revision of `abf93e6`. All 40 authored C# definitions now have family paths.
+
+The executable catalog binds 35 C# pattern definitions to their existing consumers through `csharp_passes`. The other authored entries use procedural detectors or catalog metadata. The scanner keeps the registered evidence order and adds newly bound catalog patterns to the implemented-rule list. The C# discovery view shows all 183 entries, including 143 procedural-only detectors. It also shows the native input-flow builder with its implementation source. The flow builder uses its own operand and control checks to admit C# paths. [C# authoring reference](rule-catalog.md#express-a-matcher-once)
+
+An isolated authoring trial added a relative URI pattern through `csharp_passes: [HttpClients]`. The new ID appeared in the implemented-rule list, emitted its captured operand and resolved to its YAML and C# owner in `catalog explain`.
+
+All 480 Release solution tests passed. Release and Linux x64 Native AOT matched full evidence reports across 70 C# fixture roots, including 1,638 evidence records and 319 paths. All 67 review-job reports matched, and the Native AOT comparison found every emitted C# rule ID in the catalog. Rebuilt Value and Comprehensive request content matched after checking each inventory binding. The offline launcher reproduced the initial and continuation prompts and response schema. Rebuild inventories for the revision containing the pass bindings.
+
+## Complete catalog migration
+
+All 432 authored rules and 52 relationships now live in their operation families. The layout-only pack reproduced the previous payload bytes and semantic revision. C/C++ and Python now load their complete authored catalogs for evidence or definitions. JavaScript, TypeScript and TSX use `evidence: metadata` for the 21 entries previously excluded from their evidence matcher selection. Raw matching still uses those entries. The evidence-selection change affects the three language payloads and manifest, so rebuild inventories for the new revision.
+
+`catalog list` exposes existing procedural registries across languages. `catalog explain` reports the pattern or definition pass, the procedural registry, or the catalog-only status. For rules emitted by project analysis, the same command can read scan evidence to show the reported engine, capture roles and owning pass. An actual Go scan exercised this lookup.
+
+All 483 Release solution tests passed. The Release smoke comparison covered all 12 authored languages. Saved Value and Comprehensive request content matched after each inventory binding was checked. The offline launcher matched both prompts and the transmitted response schema.
+
+Linux x64 Native AOT matched 219 scan reports across the language corpus, including Ruby, Razor and WebForms. Those reports contained 4,368 evidence records and 697 paths. All 212 review-job comparisons and ten raw JavaScript and TypeScript match comparisons also matched. The packaged CLI resolved a project-emitted Go rule from its scan evidence. Rebuilt Value and Comprehensive requests and the offline launcher inputs passed the same comparisons.

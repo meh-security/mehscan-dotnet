@@ -1,0 +1,11 @@
+- id: cwe-120-external-input-to-native-buffer-write
+  version: 1
+  source: { set: external_request }
+  sink: { capability: buffer_write, input_roles: [source, size] }
+  protection:
+    capability: buffer_capacity_validation
+    application: related_capture
+    relation_role: size
+    value_roles: [size, capacity]
+  cwe_candidates: [CWE-120, CWE-787, CWE-805]
+  strategy: bounded_local_value

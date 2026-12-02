@@ -1,0 +1,588 @@
+- id: csharp-filesystem-read
+  csharp_passes: [Filesystem]
+  version: 3
+  title: .NET filesystem read
+  language: csharp
+  kind: sink
+  capability: filesystem_read
+  cwe: [CWE-22]
+  match:
+    any:
+      - calls:
+          receiver: File
+          methods: [ReadAllText, ReadAllBytes, OpenRead, ReadAllLines, ReadLines, OpenText]
+          arguments: ['($PATH)']
+        captures: { path: PATH }
+      - calls:
+          receiver: Directory
+          methods: [GetFiles, EnumerateFiles, GetDirectories]
+          arguments: ['($PATH, $PATTERN, $OPTIONS)']
+        captures: { path: PATH }
+      - patterns:
+          - 'File.Copy($PATH, $DESTINATION)'
+          - 'File.Copy($PATH, $DESTINATION, $OVERWRITE)'
+        captures: { path: PATH, destination: DESTINATION }
+  symbols:
+    - canonical: System.IO.File.ReadAllText
+      captures: { path: 0 }
+    - canonical: System.IO.File.ReadAllBytes
+      captures: { path: 0 }
+    - canonical: System.IO.File.OpenRead
+      captures: { path: 0 }
+    - canonical: System.IO.File.ReadAllLines
+      captures: { path: 0 }
+    - canonical: System.IO.File.ReadLines
+      captures: { path: 0 }
+    - canonical: System.IO.File.OpenText
+      captures: { path: 0 }
+    - canonical: System.IO.Directory.GetFiles
+      captures: { path: 0 }
+    - canonical: System.IO.Directory.EnumerateFiles
+      captures: { path: 0 }
+    - canonical: System.IO.Directory.GetDirectories
+      captures: { path: 0 }
+    - canonical: System.IO.File.Copy
+      captures: { path: 0, destination: 1 }
+  tags: [filesystem, path]
+  ai: &filesystem_guidance
+    investigate:
+      - origin and normalization of the path
+      - allowed roots, traversal segments, symlinks, and platform path behavior
+      - authorization and tenant boundaries for the referenced resource
+  provenance: &csharp_filesystem_provenance
+    note: .NET filesystem APIs mapped to the CWE-22 investigation surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/22.html
+      - https://learn.microsoft.com/en-us/dotnet/api/system.io.file
+
+- id: csharp-filesystem-write
+  csharp_passes: [Filesystem]
+  version: 3
+  title: .NET filesystem write
+  language: csharp
+  kind: sink
+  capability: filesystem_write
+  cwe: [CWE-22]
+  match:
+    any:
+      - patterns:
+          - 'File.WriteAllText($PATH, $CONTENT)'
+          - 'File.WriteAllBytes($PATH, $CONTENT)'
+          - 'File.OpenWrite($PATH)'
+          - 'File.Create($PATH)'
+          - 'File.AppendAllText($PATH, $CONTENT)'
+          - 'File.AppendAllLines($PATH, $CONTENT)'
+          - 'File.Delete($PATH)'
+          - 'Directory.Delete($PATH)'
+          - 'Directory.Delete($PATH, $RECURSIVE)'
+        captures: { path: PATH }
+      - pattern: Directory.Move($SOURCE, $PATH)
+        captures: { source: SOURCE, filesystem_source: SOURCE, path: PATH }
+  symbols:
+    - canonical: System.IO.File.WriteAllText
+      captures: { path: 0 }
+    - canonical: System.IO.File.WriteAllBytes
+      captures: { path: 0 }
+    - canonical: System.IO.File.OpenWrite
+      captures: { path: 0 }
+    - canonical: System.IO.File.Create
+      captures: { path: 0 }
+    - canonical: System.IO.File.AppendAllText
+      captures: { path: 0 }
+    - canonical: System.IO.File.AppendAllLines
+      captures: { path: 0 }
+    - canonical: System.IO.File.Delete
+      captures: { path: 0 }
+    - canonical: System.IO.Directory.Delete
+      captures: { path: 0 }
+    - canonical: System.IO.Directory.Move
+      captures: { source: 0, filesystem_source: 0, path: 1 }
+  tags: [filesystem, path]
+  ai: *filesystem_guidance
+  provenance: *csharp_filesystem_provenance
+
+- id: java-filesystem-read
+  version: 1
+  title: Java filesystem read
+  language: java
+  kind: sink
+  capability: filesystem_read
+  cwe: [CWE-22]
+  match:
+    native_captures: [destination, path]
+  symbols:
+    - canonical: java.nio.file.Files.readString
+      captures: { path: 0 }
+    - canonical: java.nio.file.Files.readAllBytes
+      captures: { path: 0 }
+    - canonical: java.nio.file.Files.newBufferedReader
+      captures: { path: 0 }
+    - canonical: java.nio.file.Files.newInputStream
+      captures: { path: 0 }
+    - canonical: java.nio.file.Files.copy
+      captures: { path: 0, destination: 1 }
+  tags: [filesystem, path]
+  ai: *filesystem_guidance
+  provenance: &java_filesystem_provenance
+    note: Java NIO filesystem APIs mapped to the CWE-22 investigation surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/22.html
+      - https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/Files.html
+
+- id: java-filesystem-write
+  version: 2
+  title: Java filesystem write
+  language: java
+  kind: sink
+  capability: filesystem_write
+  cwe: [CWE-22]
+  match:
+    native_captures: [filesystem_source, path, source]
+  symbols:
+    - canonical: java.nio.file.Files.write
+      captures: { path: 0 }
+    - canonical: java.nio.file.Files.writeString
+      captures: { path: 0 }
+    - canonical: java.nio.file.Files.newBufferedWriter
+      captures: { path: 0 }
+    - canonical: java.nio.file.Files.copy
+      captures: { source: 0, path: 1 }
+    - canonical: java.nio.file.Files.move
+      captures: { source: 0, filesystem_source: 0, path: 1 }
+    - canonical: java.nio.file.Files.delete
+      captures: { path: 0 }
+    - canonical: java.nio.file.Files.deleteIfExists
+      captures: { path: 0 }
+  tags: [filesystem, path]
+  ai: *filesystem_guidance
+  provenance: *java_filesystem_provenance
+
+- id: javascript-filesystem-read
+  evidence: metadata
+  version: 1
+  title: Node.js filesystem read
+  language: javascript
+  kind: sink
+  capability: filesystem_read
+  cwe: [CWE-22]
+  match:
+    any:
+      - patterns:
+          - 'fs.readFile($PATH, $$$ARGUMENTS)'
+          - 'fs.readFileSync($PATH)'
+          - 'fs.readFileSync($PATH, $$$ARGUMENTS)'
+          - 'fs.createReadStream($PATH)'
+          - 'fs.createReadStream($PATH, $$$ARGUMENTS)'
+          - 'fs.promises.readFile($PATH)'
+          - 'fs.promises.readFile($PATH, $$$ARGUMENTS)'
+        captures: { path: PATH }
+      - patterns:
+          - 'fs.copyFile($PATH, $DESTINATION, $$$ARGUMENTS)'
+          - 'fs.copyFileSync($PATH, $DESTINATION)'
+          - 'fs.copyFileSync($PATH, $DESTINATION, $$$ARGUMENTS)'
+          - 'fs.promises.copyFile($PATH, $DESTINATION)'
+          - 'fs.promises.copyFile($PATH, $DESTINATION, $$$ARGUMENTS)'
+        captures: { path: PATH, destination: DESTINATION }
+  symbols:
+    - canonical: fs.readFile
+      captures: { path: 0 }
+    - canonical: fs.readFileSync
+      captures: { path: 0 }
+    - canonical: fs.createReadStream
+      captures: { path: 0 }
+    - canonical: fs.promises.readFile
+      captures: { path: 0 }
+    - canonical: fs.copyFile
+      captures: { path: 0, destination: 1 }
+    - canonical: fs.copyFileSync
+      captures: { path: 0, destination: 1 }
+    - canonical: fs.promises.copyFile
+      captures: { path: 0, destination: 1 }
+  tags: [filesystem, path, nodejs]
+  ai: *filesystem_guidance
+  provenance: &node_filesystem_provenance
+    note: Node.js filesystem APIs mapped to the CWE-22 investigation surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/22.html
+      - https://nodejs.org/api/fs.html
+  variants:
+    - id: typescript-filesystem-read
+      language: typescript
+    - id: tsx-filesystem-read
+      language: tsx
+
+- id: javascript-filesystem-write
+  evidence: metadata
+  version: 2
+  title: Node.js filesystem write
+  language: javascript
+  kind: sink
+  capability: filesystem_write
+  cwe: [CWE-22]
+  match:
+    any:
+      - patterns:
+          - 'fs.writeFile($PATH, $CONTENT, $$$ARGUMENTS)'
+          - 'fs.writeFileSync($PATH, $CONTENT)'
+          - 'fs.writeFileSync($PATH, $CONTENT, $$$ARGUMENTS)'
+          - 'fs.createWriteStream($PATH)'
+          - 'fs.createWriteStream($PATH, $$$ARGUMENTS)'
+          - 'fs.promises.writeFile($PATH, $CONTENT, $$$ARGUMENTS)'
+        captures: { path: PATH }
+      - patterns:
+          - 'fs.rename($SOURCE, $PATH, $$$ARGUMENTS)'
+          - 'fs.renameSync($SOURCE, $PATH)'
+        captures: { source: SOURCE, filesystem_source: SOURCE, path: PATH }
+      - patterns:
+          - 'fs.copyFile($SOURCE, $PATH, $$$ARGUMENTS)'
+          - 'fs.copyFileSync($SOURCE, $PATH, $$$ARGUMENTS)'
+          - 'fs.copyFileSync($SOURCE, $PATH)'
+        captures: { source: SOURCE, path: PATH }
+      - patterns:
+          - 'fs.unlink($PATH, $$$ARGUMENTS)'
+          - 'fs.unlinkSync($PATH)'
+          - 'fs.rm($PATH, $$$ARGUMENTS)'
+          - 'fs.rmSync($PATH, $$$ARGUMENTS)'
+          - 'fs.rmSync($PATH)'
+        captures: { path: PATH }
+      - pattern: fs.promises.rename($SOURCE, $PATH)
+        captures: { source: SOURCE, filesystem_source: SOURCE, path: PATH }
+      - patterns:
+          - 'fs.promises.copyFile($SOURCE, $PATH)'
+          - 'fs.promises.copyFile($SOURCE, $PATH, $$$ARGUMENTS)'
+        captures: { source: SOURCE, path: PATH }
+      - patterns:
+          - 'fs.promises.unlink($PATH)'
+          - 'fs.promises.rm($PATH)'
+          - 'fs.promises.rm($PATH, $$$ARGUMENTS)'
+        captures: { path: PATH }
+  symbols:
+    - canonical: fs.writeFile
+      captures: { path: 0 }
+    - canonical: fs.writeFileSync
+      captures: { path: 0 }
+    - canonical: fs.createWriteStream
+      captures: { path: 0 }
+    - canonical: fs.promises.writeFile
+      captures: { path: 0 }
+    - canonical: fs/promises.writeFile
+      captures: { path: 0 }
+    - canonical: fs.rename
+      captures: { source: 0, filesystem_source: 0, path: 1 }
+    - canonical: fs.renameSync
+      captures: { source: 0, filesystem_source: 0, path: 1 }
+    - canonical: fs.copyFile
+      captures: { source: 0, path: 1 }
+    - canonical: fs.copyFileSync
+      captures: { source: 0, path: 1 }
+    - canonical: fs.unlink
+      captures: { path: 0 }
+    - canonical: fs.unlinkSync
+      captures: { path: 0 }
+    - canonical: fs.rm
+      captures: { path: 0 }
+    - canonical: fs.rmSync
+      captures: { path: 0 }
+    - canonical: fs.promises.rename
+      captures: { source: 0, filesystem_source: 0, path: 1 }
+    - canonical: fs.promises.copyFile
+      captures: { source: 0, path: 1 }
+    - canonical: fs.promises.unlink
+      captures: { path: 0 }
+    - canonical: fs.promises.rm
+      captures: { path: 0 }
+  tags: [filesystem, path, nodejs]
+  ai: *filesystem_guidance
+  provenance: *node_filesystem_provenance
+  variants:
+    - id: typescript-filesystem-write
+      language: typescript
+    - id: tsx-filesystem-write
+      language: tsx
+
+- id: python-filesystem-read
+  version: 2
+  title: Python filesystem read
+  language: python
+  kind: sink
+  capability: filesystem_read
+  cwe: [CWE-22]
+  match:
+    any:
+      - patterns:
+          - 'open($PATH)'
+          - 'open($PATH, "r")'
+          - 'open($PATH, "rb")'
+          - 'open($PATH, ''r'')'
+          - 'open($PATH, ''rb'')'
+          - 'codecs.open($PATH, $$$ARGUMENTS)'
+          - 'pathlib.Path($PATH).read_text()'
+          - 'pathlib.Path($PATH).read_text($$$ARGUMENTS)'
+          - 'pathlib.Path($PATH).read_bytes()'
+        captures: { path: PATH }
+      - patterns:
+          - 'shutil.copy($PATH, $DESTINATION)'
+          - 'shutil.copy2($PATH, $DESTINATION)'
+        captures: { path: PATH, destination: DESTINATION }
+  symbols:
+    - canonical: shutil.copy
+      captures: { path: 0, destination: 1 }
+    - canonical: shutil.copy2
+      captures: { path: 0, destination: 1 }
+  tags: [filesystem, path]
+  ai: *filesystem_guidance
+  provenance: &python_filesystem_provenance
+    note: Python file-opening APIs mapped to the CWE-22 investigation surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/22.html
+      - https://docs.python.org/3/library/functions.html#open
+
+- id: python-filesystem-write
+  version: 2
+  title: Python filesystem write
+  language: python
+  kind: sink
+  capability: filesystem_write
+  cwe: [CWE-22]
+  match:
+    any:
+      - patterns:
+          - 'open($PATH, "w")'
+          - 'open($PATH, "wb")'
+          - 'open($PATH, "a")'
+          - 'open($PATH, ''w'')'
+          - 'open($PATH, ''wb'')'
+          - 'open($PATH, ''a'')'
+          - 'os.remove($PATH)'
+          - 'os.unlink($PATH)'
+        captures: { path: PATH }
+      - patterns:
+          - 'shutil.copy($SOURCE, $PATH)'
+          - 'shutil.copy2($SOURCE, $PATH)'
+        captures: { source: SOURCE, path: PATH }
+      - pattern: shutil.move($SOURCE, $PATH)
+        captures: { source: SOURCE, filesystem_source: SOURCE, path: PATH }
+      - patterns:
+          - 'pathlib.Path($PATH).write_text($CONTENT)'
+          - 'pathlib.Path($PATH).write_bytes($CONTENT)'
+          - 'pathlib.Path($PATH).unlink()'
+        captures: { path: PATH }
+  symbols:
+    - canonical: os.remove
+      captures: { path: 0 }
+    - canonical: os.unlink
+      captures: { path: 0 }
+    - canonical: shutil.copy
+      captures: { source: 0, path: 1 }
+    - canonical: shutil.copy2
+      captures: { source: 0, path: 1 }
+    - canonical: shutil.move
+      captures: { source: 0, path: 1 }
+  tags: [filesystem, path]
+  ai: *filesystem_guidance
+  provenance: *python_filesystem_provenance
+
+- id: go-filesystem-read
+  version: 2
+  title: Go filesystem read
+  language: go
+  kind: sink
+  capability: filesystem_read
+  cwe: [CWE-22]
+  match:
+    any:
+      - pattern: os.Open($PATH)
+        context: |
+          package pattern
+          func patternContext() { os.Open($PATH) }
+        selector: call_expression
+        captures: { path: PATH }
+      - pattern: os.ReadFile($PATH)
+        context: |
+          package pattern
+          func patternContext() { os.ReadFile($PATH) }
+        selector: call_expression
+        captures: { path: PATH }
+      - pattern: os.OpenFile($PATH, $FLAGS, $PERMISSIONS)
+        captures: { path: PATH, flags: FLAGS }
+  symbols:
+    - canonical: os.Open
+      captures: { path: 0 }
+    - canonical: os.ReadFile
+      captures: { path: 0 }
+    - canonical: os.OpenFile
+      captures: { path: 0, flags: 1 }
+  tags: [filesystem, path]
+  ai: *filesystem_guidance
+  provenance: &go_filesystem_provenance
+    note: Go os package APIs mapped to the CWE-22 investigation surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/22.html
+      - https://pkg.go.dev/os
+
+- id: go-filesystem-write
+  version: 2
+  title: Go filesystem write
+  language: go
+  kind: sink
+  capability: filesystem_write
+  cwe: [CWE-22]
+  match:
+    any:
+      - pattern: os.Create($PATH)
+        context: |
+          package pattern
+          func patternContext() { os.Create($PATH) }
+        selector: call_expression
+        captures: { path: PATH }
+      - pattern: os.WriteFile($PATH, $CONTENT, $PERMISSIONS)
+        captures: { path: PATH }
+      - pattern: os.Remove($PATH)
+        context: |
+          package pattern
+          func patternContext() { os.Remove($PATH) }
+        selector: call_expression
+        captures: { path: PATH }
+      - pattern: os.Rename($SOURCE, $PATH)
+        captures: { source: SOURCE, filesystem_source: SOURCE, path: PATH }
+      - pattern: os.RemoveAll($PATH)
+        captures: { path: PATH }
+  symbols:
+    - canonical: os.Create
+      captures: { path: 0 }
+    - canonical: os.WriteFile
+      captures: { path: 0 }
+    - canonical: os.Remove
+      captures: { path: 0 }
+    - canonical: os.Rename
+      captures: { source: 0, filesystem_source: 0, path: 1 }
+    - canonical: os.RemoveAll
+      captures: { path: 0 }
+  tags: [filesystem, path]
+  ai: *filesystem_guidance
+  provenance: *go_filesystem_provenance
+
+- id: rust-filesystem-read
+  version: 2
+  title: Rust filesystem read
+  language: rust
+  kind: sink
+  capability: filesystem_read
+  cwe: [CWE-22]
+  match:
+    any:
+      - patterns:
+          - 'std::fs::read($PATH)'
+          - 'std::fs::read_to_string($PATH)'
+          - 'File::open($PATH)'
+          - 'std::fs::File::open($PATH)'
+        captures: { path: PATH }
+      - pattern: std::fs::copy($PATH, $DESTINATION)
+        captures: { path: PATH, destination: DESTINATION }
+  tags: [filesystem, path, rust]
+  ai: *filesystem_guidance
+  provenance: &rust_filesystem_provenance
+    note: Rust standard filesystem entrypoints mapped to path-traversal review; imported short names require local identity verification.
+    references:
+      - https://cwe.mitre.org/data/definitions/22.html
+      - https://doc.rust-lang.org/std/fs/
+
+- id: rust-filesystem-write
+  version: 2
+  title: Rust filesystem write or removal
+  language: rust
+  kind: sink
+  capability: filesystem_write
+  cwe: [CWE-22]
+  match:
+    any:
+      - pattern: std::fs::write($PATH, $CONTENT)
+        captures: { path: PATH, content: CONTENT }
+      - patterns:
+          - 'std::fs::remove_file($PATH)'
+          - 'std::fs::remove_dir_all($PATH)'
+          - 'File::create($PATH)'
+          - 'std::fs::File::create($PATH)'
+        captures: { path: PATH }
+      - pattern: std::fs::copy($SOURCE, $PATH)
+        captures: { source: SOURCE, path: PATH }
+      - pattern: std::fs::rename($SOURCE, $PATH)
+        captures: { source: SOURCE, filesystem_source: SOURCE, path: PATH }
+      - pattern: std::fs::remove_dir($PATH)
+        captures: { path: PATH }
+  tags: [filesystem, path, rust]
+  ai: *filesystem_guidance
+  provenance: *rust_filesystem_provenance
+
+- id: c-filesystem-read
+  version: 1
+  title: C filesystem read
+  language: c
+  kind: sink
+  capability: filesystem_read
+  cwe: [CWE-22]
+  match:
+    any:
+      - patterns:
+          - 'fopen($PATH, "r")'
+          - 'fopen($PATH, "rb")'
+          - 'open($PATH, O_RDONLY)'
+        context: |
+          void pattern_context() { {pattern}; }
+        selector: call_expression
+        captures: { path: PATH }
+  tags: [filesystem, path, native]
+  ai: &native_filesystem_guidance
+    investigate:
+      - origin, normalization, and encoding of the path
+      - allowed roots, traversal segments, symlinks, races, and platform path behavior
+      - authorization and privilege boundaries for the referenced resource
+    verify:
+      - resolve the effective open mode and the path value reaching the operating system
+    exclude:
+      - do not treat a fixed path or an API observation alone as path traversal
+  provenance: &native_filesystem_provenance
+    note: Exact native open modes and path-taking filesystem APIs are mapped to the shared filesystem evidence surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/22.html
+      - https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html
+  variants:
+    - id: cpp-filesystem-read
+      language: cpp
+      title: C++ filesystem read
+      tags: [filesystem, path, native, cpp]
+
+- id: c-filesystem-write
+  version: 2
+  title: C filesystem write or removal
+  language: c
+  kind: sink
+  capability: filesystem_write
+  cwe: [CWE-22]
+  match:
+    any:
+      - patterns:
+          - 'fopen($PATH, "w")'
+          - 'fopen($PATH, "wb")'
+          - 'fopen($PATH, "a")'
+          - 'open($PATH, O_WRONLY)'
+          - 'open($PATH, O_RDWR)'
+          - 'remove($PATH)'
+          - 'unlink($PATH)'
+        context: |
+          void pattern_context() { {pattern}; }
+        selector: call_expression
+        captures: { path: PATH }
+      - pattern: rename($SOURCE, $PATH)
+        context: |
+          void pattern_context() { rename($SOURCE, $PATH); }
+        selector: call_expression
+        captures: { source: SOURCE, filesystem_source: SOURCE, path: PATH }
+  tags: [filesystem, path, native]
+  ai: *native_filesystem_guidance
+  provenance: *native_filesystem_provenance
+  variants:
+    - id: cpp-filesystem-write
+      language: cpp
+      title: C++ filesystem write or removal
+      tags: [filesystem, path, native, cpp]

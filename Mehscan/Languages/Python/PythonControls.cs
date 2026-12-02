@@ -10,9 +10,6 @@ internal sealed partial class PythonDocument
     private readonly List<GuardProof> operandGuards = [];
     private sealed record GuardProof(PythonEvidence Evidence, int Operand, int Scope, int Start, int End);
 
-    internal static bool SupportsControls(string id) => id is PathContainment or UploadBasename or ArgumentSeparation or DynamicRestriction or UrlDestination or
-        "python-login-required-authentication" or "python-permission-required-authorization";
-
     private void AddBranchControls(IReadOnlyDictionary<string, RuleDefinition> definitions, List<PythonEvidence> evidence)
     {
         bool paths = source.Bytes.AsSpan().IndexOf("commonpath"u8) >= 0 || source.Bytes.AsSpan().IndexOf("basename"u8) >= 0;

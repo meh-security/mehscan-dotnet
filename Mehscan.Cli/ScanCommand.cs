@@ -26,9 +26,10 @@ internal static partial class Program
         }
         if (format == "evidence")
         {
-            var report = Scanner.Evidence(repo, includeTests, jobs, changes, profile);
+            var report = Scanner.Evidence(repo, includeTests, jobs, changes, profile, deferLocationFilter: true);
             if (profile != null) WriteTimings(profile.Result());
-            Write(report, OutputContext.Default.EvidenceReport);
+            if (ScanReport.ProjectChangedEvidence(report) is {} scoped) Write(scoped, OutputContext.Default.JsonObject);
+            else Write(report, OutputContext.Default.EvidenceReport);
             return;
         }
         var result = Scanner.Run(repo, includeTests, jobs, changes, profile);

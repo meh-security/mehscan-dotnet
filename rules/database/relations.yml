@@ -1,0 +1,18 @@
+- id: cwe-89-remote-request-to-database-query
+  version: 3
+  source: { set: external_request }
+  sink: { capability: database_query, input_roles: [query] }
+  protection:
+    capability: sql_parameterization
+    application: related_capture
+    relation_role: query
+    value_roles: [parameters, parameter, value]
+  cwe_candidates: [CWE-89]
+  strategy: bounded_local_value
+
+- id: cwe-943-remote-request-to-nosql-query
+  version: 1
+  source: { capability: http_request_data }
+  sink: { capability: database_query, input_roles: [nosql_query, nosql_expression] }
+  cwe_candidates: [CWE-943]
+  strategy: bounded_local_value

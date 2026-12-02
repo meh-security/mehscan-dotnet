@@ -9,8 +9,7 @@ internal sealed partial class CsharpDocument
     public static readonly string[] CatalogOperationIds = [ScriptCall, ScriptRestriction, HashChoice, "csharp-file-upload-source",
         "csharp-uploaded-file-content", "csharp-uploaded-file-path", "csharp-uploaded-filename-validation"];
 
-    private static readonly Lazy<PatternSet<RulePattern>> OperationPatterns = new(() => RuleCatalog.Compile([Language.Csharp],
-        id => CatalogOperationIds.Contains(id), includeSymbols: true)[Language.Csharp]);
+    private static readonly Lazy<PatternSet<RulePattern>> OperationPatterns = new(() => RuleCatalog.CompileCsharp(CsharpPatternPass.Operations, includeSymbols: true));
 
     private Dictionary<int, DotnetEvidence>? scriptRestrictions;
     private HashSet<(int Scope, string Name)>? hashReceiverShadows;

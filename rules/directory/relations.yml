@@ -1,0 +1,23 @@
+- id: cwe-90-remote-request-to-ldap-filter
+  version: 2
+  source: { set: request }
+  sink: { capability: ldap_query, input_roles: [filter] }
+  protection:
+    capability: ldap_filter_encoding
+    application: value_transform
+    relation_role: filter
+    value_roles: [value]
+  cwe_candidates: [CWE-90]
+  strategy: bounded_local_value
+
+- id: cwe-90-remote-request-to-ldap-distinguished-name
+  version: 2
+  source: { set: request }
+  sink: { capability: ldap_query, input_roles: [distinguished_name] }
+  protection:
+    capability: ldap_distinguished_name_encoding
+    application: value_transform
+    relation_role: distinguished_name
+    value_roles: [value]
+  cwe_candidates: [CWE-90]
+  strategy: bounded_local_value

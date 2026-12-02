@@ -1,0 +1,80 @@
+- id: kotlin-ktor-query-source
+  version: 1
+  title: Ktor query parameter input
+  language: kotlin
+  kind: source
+  capability: http_request_data
+  cwe: [CWE-20]
+  match:
+    any:
+      - pattern: "$CALL.request.queryParameters[$KEY]"
+        captures: {"value": "CALL", "key": "KEY"}
+  tags: [kotlin, ktor]
+  ai:
+    investigate:
+      - Verify exact typed ApplicationCall or HttpClient ownership and canonical extension import.
+      - Request input alone is not a vulnerability. Confirm value origin, effective sink behavior and destination or output policy.
+    verify:
+      - For HTML establish browser interpretation and context-appropriate encoding; plain text is excluded. Judge the matched content capture at this exact response call. A fixed error response does not render the decoded payload sent by another response on a successful branch.
+      - For redirects and client requests distinguish server-owned approved destinations from caller-selected URLs.
+    exclude:
+      - Exclude lookalikes, fixed or approved destinations and evidence requiring unavailable runtime dispatch or deployment assumptions.
+  provenance:
+    note: Canonical typed Ktor receiver or bounded exact imported routing DSL rooted in canonical Application/Route extension; unknown receiver scopes and helper dispatch are not inferred.
+    references:
+      - https://ktor.io/docs/server-requests.html
+      - https://ktor.io/docs/server-responses.html
+
+- id: kotlin-ktor-path-source
+  version: 1
+  title: Ktor path parameter input
+  language: kotlin
+  kind: source
+  capability: http_request_data
+  cwe: [CWE-20]
+  match:
+    any:
+      - pattern: "$CALL.parameters[$KEY]"
+        captures: {"value": "CALL", "key": "KEY"}
+  tags: [kotlin, ktor]
+  ai:
+    investigate:
+      - Verify exact typed ApplicationCall or HttpClient ownership and canonical extension import.
+      - Request input alone is not a vulnerability. Confirm value origin, effective sink behavior and destination or output policy.
+    verify:
+      - For HTML establish browser interpretation and context-appropriate encoding; plain text is excluded. Judge the matched content capture at this exact response call. A fixed error response does not render the decoded payload sent by another response on a successful branch.
+      - For redirects and client requests distinguish server-owned approved destinations from caller-selected URLs.
+    exclude:
+      - Exclude lookalikes, fixed or approved destinations and evidence requiring unavailable runtime dispatch or deployment assumptions.
+  provenance:
+    note: Canonical typed Ktor receiver or bounded exact imported routing DSL rooted in canonical Application/Route extension; unknown receiver scopes and helper dispatch are not inferred.
+    references:
+      - https://ktor.io/docs/server-requests.html
+      - https://ktor.io/docs/server-responses.html
+
+- id: kotlin-ktor-body-source
+  version: 1
+  title: Ktor text body input
+  language: kotlin
+  kind: source
+  capability: http_request_data
+  cwe: [CWE-20]
+  match:
+    any:
+      - pattern: "$CALL.receiveText()"
+        captures: {"value": "CALL"}
+  tags: [kotlin, ktor]
+  ai:
+    investigate:
+      - Verify exact typed ApplicationCall or HttpClient ownership and canonical extension import.
+      - Request input alone is not a vulnerability. Confirm value origin, effective sink behavior and destination or output policy.
+    verify:
+      - For HTML establish browser interpretation and context-appropriate encoding; plain text is excluded. Judge the matched content capture at this exact response call. A fixed error response does not render the decoded payload sent by another response on a successful branch.
+      - For redirects and client requests distinguish server-owned approved destinations from caller-selected URLs.
+    exclude:
+      - Exclude lookalikes, fixed or approved destinations and evidence requiring unavailable runtime dispatch or deployment assumptions.
+  provenance:
+    note: Canonical typed Ktor receiver or bounded exact imported routing DSL rooted in canonical Application/Route extension; unknown receiver scopes and helper dispatch are not inferred.
+    references:
+      - https://ktor.io/docs/server-requests.html
+      - https://ktor.io/docs/server-responses.html

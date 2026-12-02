@@ -1,0 +1,51 @@
+- id: kotlin-object-deserialization
+  version: 1
+  title: Kotlin JVM ObjectInputStream object read
+  language: kotlin
+  kind: sink
+  capability: deserialization
+  cwe: [CWE-502]
+  match:
+    any:
+      - patterns:
+          - '$STREAM.readObject()'
+          - '$STREAM.readUnshared()'
+        captures: { payload: STREAM }
+  tags: [kotlin, jvm]
+  ai:
+    investigate:
+      - "Resolve the stream input and effective object filter before claiming unsafe object materialization. A read alone does not prove attacker-controlled gadgets."
+    verify:
+      - Verify exact API ownership, effective execution and supplied source controls.
+    exclude:
+      - Exclude lookalikes and claims requiring unavailable caller, configuration or deployment evidence.
+  provenance:
+    note: Exact declared receiver or enumerated immutable-local JVM factory identity; no compiler overload or helper-effect inference.
+    references:
+      - https://docs.oracle.com/en/java/javase/25/docs/api/index.html
+      - https://cwe.mitre.org/data/definitions/502.html
+
+- id: kotlin-jackson-deserialization
+  version: 1
+  title: Kotlin JVM Jackson object decoding
+  language: kotlin
+  kind: sink
+  capability: deserialization
+  cwe: [CWE-502]
+  match:
+    any:
+      - pattern: "$MAPPER.readValue($PAYLOAD, $TYPE)"
+        captures: {"payload": "PAYLOAD", "type": "TYPE"}
+  tags: [kotlin, jvm]
+  ai:
+    investigate:
+      - "Ordinary DTO decoding is not unsafe polymorphic deserialization. Establish enabled polymorphic typing, admitted types and gadget effects from supplied source."
+    verify:
+      - Verify exact API ownership, effective execution and supplied source controls.
+    exclude:
+      - Exclude lookalikes and claims requiring unavailable caller, configuration or deployment evidence.
+  provenance:
+    note: Exact declared receiver or enumerated immutable-local JVM factory identity; no compiler overload or helper-effect inference.
+    references:
+      - https://docs.oracle.com/en/java/javase/25/docs/api/index.html
+      - https://cwe.mitre.org/data/definitions/502.html

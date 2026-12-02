@@ -5,6 +5,58 @@ namespace Mehscan.Dotnet.Tests;
 public sealed class CsharpScanTests
 {
     [Fact]
+    public void LdapEncodersProtectOnlyTheMatchingSinkOperand()
+    {
+        using var repo = new TestRepository();
+        repo.Write("DirectoryController.cs", """
+            using Microsoft.AspNetCore.Mvc;
+            using Microsoft.Security.Application;
+            using System.DirectoryServices.Protocols;
+            class DirectoryController : ControllerBase {
+                [HttpGet] public void Matched([FromQuery] string input) {
+                    _ = new SearchRequest(Encoder.LdapDistinguishedNameEncode(input), Encoder.LdapFilterEncode(input), SearchScope.Base);
+                }
+                [HttpGet] public void Swapped([FromQuery] string input) {
+                    _ = new SearchRequest(Encoder.LdapFilterEncode(input), Encoder.LdapDistinguishedNameEncode(input), SearchScope.Base);
+                }
+                [HttpGet] public void Unrelated([FromQuery] string input, [FromQuery] string other) {
+                    _ = Encoder.LdapFilterEncode(input);
+                    _ = Encoder.LdapFilterEncode(other);
+                    _ = new SearchRequest("ou=books", input, SearchScope.Base);
+                }
+                [HttpGet] public void Reassigned([FromQuery] string input) {
+                    var filter = Encoder.LdapFilterEncode(input);
+                    filter = input;
+                    _ = new SearchRequest("ou=books", filter, SearchScope.Base);
+                }
+            }
+            """);
+
+        var report = repo.Evidence();
+        var evidence = report.Evidence.OfType<DotnetEvidence>().ToDictionary(row => row.Id);
+        var flows = report.SecurityPaths!.Where(path => path.Capability == "ldap_query")
+            .ToLookup(path => evidence[path.SinkEvidenceId].EnclosingSymbol);
+
+        Assert.Equal(2, flows["Matched"].Select(path => path.SinkEvidenceId).Distinct().Count());
+        Assert.All(flows["Matched"], path =>
+        {
+            string capability = evidence[path.SinkEvidenceId].Captures!.ContainsKey("filter")
+                ? "ldap_filter_encoding" : "ldap_distinguished_name_encoding";
+            Assert.Equal("protected", path.State);
+            Assert.NotEmpty(path.ProtectionEvidenceIds!);
+            Assert.All(path.ProtectionEvidenceIds!, id => Assert.Equal(capability, evidence[id].Capability));
+        });
+        Assert.Equal(2, flows["Swapped"].Select(path => path.SinkEvidenceId).Distinct().Count());
+        Assert.NotEmpty(flows["Unrelated"]);
+        Assert.NotEmpty(flows["Reassigned"]);
+        Assert.All(flows["Swapped"].Concat(flows["Unrelated"]).Concat(flows["Reassigned"]), path =>
+        {
+            Assert.Equal("propagated", path.State);
+            Assert.Null(path.ProtectionEvidenceIds);
+        });
+    }
+
+    [Fact]
     public void RenderedLogReviewsRequireAPathToTheMessage()
     {
         using var source = new TestRepository();

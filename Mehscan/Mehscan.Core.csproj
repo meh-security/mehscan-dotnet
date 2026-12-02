@@ -14,7 +14,7 @@
     <ProjectReference Include="../tools/CatalogPack/CatalogPack.csproj" ReferenceOutputAssembly="false"
                       OutputItemType="CatalogCompiler" Private="false"
                       GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;PublishAot;PublishTrimmed" />
-    <CatalogSource Include="../rules/legacy-rule-order.txt;../rules/code/**/*.yml;../rules/relations/security-paths.yml;Contracts/review-questions.json" />
+    <CatalogSource Include="../rules/legacy-rule-order.txt;../rules/legacy-relation-order.txt;../rules/**/*.yml;Contracts/review-questions.json" />
     <EmbeddedResource Include="$(CatalogOutput)/rule-catalog.zip" LogicalName="rule-catalog.zip" />
     <EmbeddedResource Include="Contracts/memory-*.sql" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="Contracts/triage-contract.json" LogicalName="triage-contract.json" />

@@ -15,7 +15,7 @@ internal static class JavaScanner
             if (catalog is {} initialized) return initialized;
             if (profile != null)
                 using (profile.Measure("grammar_initialization")) SyntaxTree.InitializeJavaGrammar();
-            var compiled = RuleCatalog.Compile([Language.Java], includeSymbols: true, profile: profile)[Language.Java];
+            var compiled = RuleCatalog.CompileEvidence(Language.Java, includeSymbols: true, profile: profile);
             Volatile.Write(ref catalog, compiled);
             return compiled;
         }

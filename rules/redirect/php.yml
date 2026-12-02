@@ -1,0 +1,37 @@
+- id: php-header-redirect
+  version: 1
+  title: PHP Location header redirect
+  language: php
+  kind: sink
+  capability: redirect
+  cwe:
+  - CWE-601
+  match:
+    any:
+    - pattern: $FUNCTION($URL)
+      context: <?php $FUNCTION($URL);
+      selector: function_call_expression
+      captures: &header_redirect
+        location: URL
+    - pattern: $FUNCTION($URL, $$$REST)
+      context: <?php $FUNCTION($URL, $$$REST);
+      selector: function_call_expression
+      captures: *header_redirect
+  tags:
+  - php
+  - redirect
+  ai:
+    investigate:
+    - Inspect the exact Location value and same-origin or destination allowlist; unrelated response headers are not redirect boundaries.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/function.header.php
+    - https://cwe.mitre.org/data/definitions/601.html

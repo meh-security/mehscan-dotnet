@@ -1,0 +1,81 @@
+- id: php-html-output
+  version: 1
+  title: PHP emitted response content
+  language: php
+  kind: sink
+  capability: html_output
+  cwe:
+  - CWE-79
+  match:
+    any:
+    - pattern: echo $CONTENT;
+      context: <?php echo $CONTENT;
+      selector: echo_statement
+      captures:
+        content: CONTENT
+    - pattern: print $CONTENT;
+      context: <?php print $CONTENT;
+      selector: print_intrinsic
+      captures:
+        content: CONTENT
+  tags:
+  - php
+  - html
+  - response
+  ai:
+    investigate:
+    - Verify browser response/output context and the exact emitted value; JSON, logs, and static text
+      are different boundaries.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/79.html
+
+- id: php-html-encoding
+  version: 1
+  title: PHP HTML entity encoding
+  language: php
+  kind: sanitizer
+  capability: html_encoding
+  cwe:
+  - CWE-79
+  match:
+    any:
+    - pattern: $FUNCTION($VALUE)
+      context: <?php $FUNCTION($VALUE);
+      selector: function_call_expression
+      captures: &id004
+        value: VALUE
+    - pattern: $FUNCTION($VALUE, $$$REST)
+      context: <?php $FUNCTION($VALUE, $$$REST);
+      selector: function_call_expression
+      captures: *id004
+  tags:
+  - php
+  - html
+  - encoding
+  - control
+  ai:
+    investigate:
+    - Encoding protects only compatible HTML text or quoted attributes, not script, style, URL, or arbitrary
+      template contexts.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/79.html

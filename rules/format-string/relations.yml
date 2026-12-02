@@ -1,0 +1,6 @@
+- id: cwe-134-external-input-to-format-string
+  version: 1
+  source: { set: external_request }
+  sink: { capability: format_string_output, input_roles: [format] }
+  cwe_candidates: [CWE-134]
+  strategy: bounded_local_value

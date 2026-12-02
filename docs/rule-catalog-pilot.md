@@ -300,3 +300,13 @@ The executable catalog binds 35 C# pattern definitions to their existing consume
 An isolated authoring trial added a relative URI pattern through `csharp_passes: [HttpClients]`. The new ID appeared in the implemented-rule list, emitted its captured operand and resolved to its YAML and C# owner in `catalog explain`.
 
 All 480 Release solution tests passed. Release and Linux x64 Native AOT matched full evidence reports across 70 C# fixture roots, including 1,638 evidence records and 319 paths. All 67 review-job reports matched, and the Native AOT comparison found every emitted C# rule ID in the catalog. Rebuilt Value and Comprehensive request content matched after checking each inventory binding. The offline launcher reproduced the initial and continuation prompts and response schema. Rebuild inventories for the revision containing the pass bindings.
+
+## Complete catalog migration
+
+All 432 authored rules and 52 relationships now live in their operation families. The layout-only pack reproduced the previous payload bytes and semantic revision. C/C++ and Python now load their complete authored catalogs for evidence or definitions. JavaScript, TypeScript and TSX use `evidence: metadata` for the 21 entries previously excluded from their evidence matcher selection. Raw matching still uses those entries. The evidence-selection change affects the three language payloads and manifest, so rebuild inventories for the new revision.
+
+`catalog list` exposes existing procedural registries across languages. `catalog explain` reports the pattern or definition pass, the procedural registry, or the catalog-only status. For rules emitted by project analysis, the same command can read scan evidence to show the reported engine, capture roles and owning pass. An actual Go scan exercised this lookup.
+
+All 483 Release solution tests passed. The Release smoke comparison covered all 12 authored languages. Saved Value and Comprehensive request content matched after each inventory binding was checked. The offline launcher matched both prompts and the transmitted response schema.
+
+Linux x64 Native AOT matched 219 scan reports across the language corpus, including Ruby, Razor and WebForms. Those reports contained 4,368 evidence records and 697 paths. All 212 review-job comparisons and ten raw JavaScript and TypeScript match comparisons also matched. The packaged CLI resolved a project-emitted Go rule from its scan evidence. Rebuilt Value and Comprehensive requests and the offline launcher inputs passed the same comparisons.

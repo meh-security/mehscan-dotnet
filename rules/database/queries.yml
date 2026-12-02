@@ -335,6 +335,7 @@
       tags: [database, sql, native, cpp]
 
 - id: javascript-extended-sql-query
+  evidence: metadata
   version: 1
   title: Extended raw SQL and client query entrypoints
   language: javascript

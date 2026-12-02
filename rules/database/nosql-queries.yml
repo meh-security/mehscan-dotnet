@@ -1,4 +1,5 @@
 - id: javascript-extended-nosql-query
+  evidence: metadata
   version: 1
   title: Extended MongoDB filter and pipeline entrypoints
   language: javascript
@@ -33,6 +34,7 @@
       language: tsx
 
 - id: javascript-extended-nosql-command
+  evidence: metadata
   version: 2
   title: Extended DynamoDB query command construction
   language: javascript
@@ -58,6 +60,7 @@
       language: tsx
 
 - id: javascript-extended-nosql-request
+  evidence: metadata
   version: 1
   title: Extended DynamoDB request query entrypoints
   language: javascript
@@ -287,6 +290,7 @@
       - https://cwe.mitre.org/data/definitions/943.html
 
 - id: javascript-extended-nosql-dispatch
+  evidence: metadata
   version: 1
   title: DynamoDB query command dispatch
   language: javascript

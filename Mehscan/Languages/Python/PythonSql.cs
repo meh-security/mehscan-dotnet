@@ -10,8 +10,6 @@ internal sealed partial class PythonDocument
     private const string ExtendedQuery = "python-extended-sql-query";
     private const string Parameterization = "python-sql-parameterization";
 
-    internal static bool SupportsSql(string id) => id is SqlExpression or DatabaseQuery or ProcedureCall or ExtendedQuery or Parameterization;
-
     private enum DatabaseType
     {
         None, DbConnection, DbCursor, DbPool, DjangoConnection, DjangoCursor, SqliteConnection, SqliteCursor, Psycopg2Connection, Psycopg2Cursor,

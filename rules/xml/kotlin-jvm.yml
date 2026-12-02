@@ -1,0 +1,55 @@
+- id: kotlin-xml-parse
+  version: 1
+  title: Kotlin JVM JAXP XML parsing
+  language: kotlin
+  kind: sink
+  capability: xml_parsing
+  cwe: [CWE-611]
+  match:
+    any:
+      - pattern: "$PARSER.parse($PAYLOAD)"
+        captures: {"payload": "PAYLOAD"}
+      - pattern: "$PARSER.parse($PAYLOAD, $HANDLER)"
+        captures: {"payload": "PAYLOAD", "handler": "HANDLER"}
+  tags: [kotlin, jvm]
+  ai:
+    investigate:
+      - "Review factory/parser configuration, external entities, DTDs, effective access restrictions and input origin. Parsing alone does not prove XXE."
+    verify:
+      - Verify exact API ownership, effective execution and supplied source controls.
+    exclude:
+      - Exclude lookalikes and claims requiring unavailable caller, configuration or deployment evidence.
+  provenance:
+    note: Exact declared receiver or enumerated immutable-local JVM factory identity; no compiler overload or helper-effect inference.
+    references:
+      - https://docs.oracle.com/en/java/javase/25/docs/api/index.html
+      - https://cwe.mitre.org/data/definitions/611.html
+
+- id: kotlin-xml-configuration
+  version: 1
+  title: Kotlin JVM JAXP parser configuration
+  language: kotlin
+  kind: security_configuration
+  capability: xml_parsing
+  cwe: [CWE-611]
+  match:
+    any:
+      - patterns:
+          - '$FACTORY.setFeature($FEATURE, $VALUE)'
+          - '$FACTORY.setAttribute($FEATURE, $VALUE)'
+        captures: { feature: FEATURE, value: VALUE }
+      - pattern: "$FACTORY.setExpandEntityReferences($VALUE)"
+        captures: {"value": "VALUE"}
+  tags: [kotlin, jvm]
+  ai:
+    investigate:
+      - "Configuration is context rather than an automatic finding. Verify the exact factory creates a parser that processes controlled XML, and all effective feature/access settings."
+    verify:
+      - Verify exact API ownership, effective execution and supplied source controls.
+    exclude:
+      - Exclude lookalikes and claims requiring unavailable caller, configuration or deployment evidence.
+  provenance:
+    note: Exact declared receiver or enumerated immutable-local JVM factory identity; no compiler overload or helper-effect inference.
+    references:
+      - https://docs.oracle.com/en/java/javase/25/docs/api/index.html
+      - https://cwe.mitre.org/data/definitions/611.html

@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Mehscan;
 
 internal static partial class Program
@@ -6,13 +8,20 @@ internal static partial class Program
     {
         if (args.IsEmpty || args[^1] is "--help" or "-h")
         {
-            Console.WriteLine("mehscan catalog explain RULE_OR_RELATION_ID");
+            Console.WriteLine("mehscan catalog explain RULE_OR_RELATION_ID [--evidence SCAN_JSON]");
             Console.WriteLine("mehscan catalog list [--cwe CWE-ID] [--language LANGUAGE] [--capability CAPABILITY]");
             return;
         }
         if (args is ["explain", var id])
         {
             Write(RuleCatalog.Explain(id), OutputContext.Default.JsonObject);
+            return;
+        }
+        if (args is ["explain", var observedId, "--evidence", var path])
+        {
+            using var stream = File.OpenRead(path);
+            using var report = JsonDocument.Parse(stream);
+            Write(RuleCatalog.Explain(observedId, report.RootElement), OutputContext.Default.JsonObject);
             return;
         }
         if (args[0] != "list") throw new ArgumentException("Expected catalog explain RULE_OR_RELATION_ID or catalog list");

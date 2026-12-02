@@ -1,0 +1,127 @@
+- id: java-extended-dynamic-expression
+  version: 1
+  title: JVM dynamic expression or script evaluation
+  language: java
+  kind: sink
+  capability: dynamic_code_execution
+  confidence: high
+  cwe: [CWE-94]
+  match: &jvm_dynamic_expression
+    any:
+      - calls:
+          receiver: $BOUNDARY
+          methods: [evaluate, parse, parseClass, parseExpression]
+          arguments: ['($CODE)']
+        captures: { boundary: BOUNDARY, code: CODE }
+      - patterns:
+          - '$BOUNDARY.createValueExpression($CONTEXT, $CODE, $TYPE)'
+          - '$BOUNDARY.createMethodExpression($CONTEXT, $CODE, $TYPE, $PARAMETERS)'
+        captures: { boundary: BOUNDARY, context: CONTEXT, code: CODE, type: TYPE }
+  tags: [extended-rules, jvm, expression, script, dynamic-code]
+  ai: &dynamic_expression_guidance
+    investigate:
+      - origin and allowed grammar of the captured script or expression
+      - objects, methods, classes and host capabilities exposed to evaluation
+      - authorization, isolation, resource limits and output handling
+    verify:
+      - confirm the typed Groovy, Spring Expression Language or Jakarta/Javax EL receiver and effective evaluation consumer
+      - determine whether separately supplied variables remain data rather than expression syntax
+    exclude:
+      - exclude fixed expressions, unrelated same-name methods and parsers that produce inert data
+  provenance:
+    note: Typed Groovy, Spring expression and EL boundaries extend the existing JVM dynamic-code surface.
+    references:
+      - https://cwe.mitre.org/data/definitions/94.html
+      - https://docs.groovy-lang.org/latest/html/api/groovy/lang/GroovyShell.html
+      - https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/expression/ExpressionParser.html
+      - https://jakarta.ee/specifications/expression-language/6.0/apidocs/jakarta.el/jakarta/el/expressionfactory
+
+- id: kotlin-extended-dynamic-expression
+  version: 1
+  title: Kotlin JVM dynamic expression or script evaluation
+  language: kotlin
+  kind: sink
+  capability: dynamic_code_execution
+  confidence: high
+  cwe: [CWE-94]
+  match: *jvm_dynamic_expression
+  tags: [extended-rules, kotlin, jvm, expression, script, dynamic-code]
+  ai: *dynamic_expression_guidance
+  provenance:
+    note: Typed JVM expression boundaries in Kotlin; compiler dispatch and runtime policy remain review facts.
+    references:
+      - https://cwe.mitre.org/data/definitions/94.html
+      - https://docs.groovy-lang.org/latest/html/api/groovy/lang/GroovyShell.html
+      - https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/expression/ExpressionParser.html
+
+- id: java-extended-script-engine
+  version: 1
+  title: Java script-engine evaluation
+  language: java
+  kind: sink
+  capability: dynamic_code_execution
+  confidence: high
+  cwe: [CWE-94]
+  match:
+    any:
+      - pattern: $BOUNDARY.eval($CODE)
+        captures: { boundary: BOUNDARY, code: CODE }
+      - pattern: $BOUNDARY.eval($CODE, $CONTEXT)
+        captures: { boundary: BOUNDARY, code: CODE, context: CONTEXT }
+  tags: [extended-rules, java, script-engine, dynamic-code]
+  ai: *dynamic_expression_guidance
+  provenance:
+    note: Typed ScriptEngine variables and fields extend the existing directly chained ScriptEngineManager evaluation rule.
+    references:
+      - https://cwe.mitre.org/data/definitions/94.html
+      - https://docs.oracle.com/en/java/javase/25/docs/api/java.scripting/javax/script/ScriptEngine.html
+
+- id: go-extended-dynamic-expression
+  version: 1
+  title: Go Otto JavaScript evaluation
+  language: go
+  kind: sink
+  capability: dynamic_code_execution
+  confidence: high
+  cwe: [CWE-94]
+  match:
+    any:
+      - pattern: $BOUNDARY.Run($CODE)
+        context: |
+          package pattern
+          func patternContext() { $BOUNDARY.Run($CODE) }
+        selector: call_expression
+        captures: { boundary: BOUNDARY, code: CODE }
+  tags: [extended-rules, go, otto, javascript, dynamic-code]
+  ai: *dynamic_expression_guidance
+  provenance:
+    note: Declared Otto VM receivers add their JavaScript source operand to dynamic-code review.
+    references:
+      - https://cwe.mitre.org/data/definitions/94.html
+      - https://pkg.go.dev/github.com/robertkrimen/otto#Otto.Run
+
+- id: rust-extended-dynamic-expression
+  version: 1
+  title: Rust Rhai script evaluation
+  language: rust
+  kind: sink
+  capability: dynamic_code_execution
+  confidence: high
+  cwe: [CWE-94]
+  match:
+    any:
+      - patterns:
+          - '$BOUNDARY.eval($CODE)'
+          - '$BOUNDARY.run($CODE)'
+        captures: { boundary: BOUNDARY, code: CODE }
+      - patterns:
+          - '$BOUNDARY.eval_with_scope($SCOPE, $CODE)'
+          - '$BOUNDARY.run_with_scope($SCOPE, $CODE)'
+        captures: { boundary: BOUNDARY, scope: SCOPE, code: CODE }
+  tags: [extended-rules, rust, rhai, script, dynamic-code]
+  ai: *dynamic_expression_guidance
+  provenance:
+    note: Declared Rhai engines preserve script source separately from an optional variable scope.
+    references:
+      - https://cwe.mitre.org/data/definitions/94.html
+      - https://docs.rs/rhai/latest/rhai/struct.Engine.html

@@ -55,7 +55,7 @@ public sealed class CatalogPackTests
         repo.Write("legacy-rule-order.txt", "sample-sql\n");
         repo.Write("legacy-relation-order.txt", "query-path\nfile-path\n");
         repo.Write("code/sql.yml", Rule);
-        repo.Write("relations/security-paths.yml", "[]");
+        repo.Write("queries/relations.yml", "[]");
         repo.Write("questions.json", Questions);
         return repo;
     }
@@ -201,6 +201,61 @@ public sealed class CatalogPackTests
     }
 
     [Fact]
+    public void CatalogNamesTheExecutableOwnerAcrossLanguages()
+    {
+        var metadata = RuleCatalog.Explain("javascript-extended-nosql-request");
+        Assert.Equal("catalog_only", (string?)metadata["detector"]!["kind"]);
+        var native = RuleCatalog.Explain("javascript-extended-sql-query");
+        Assert.Equal("procedural", (string?)native["detector"]!["kind"]);
+        Assert.Equal("JavaScriptAnalysis", (string?)native["detector"]!["consumer"]);
+        Assert.Equal("definition", (string?)RuleCatalog.Explain("php-http-request-data")["detector"]!["kind"]);
+        Assert.Equal("pattern", (string?)RuleCatalog.Explain("go-database-query")["detector"]!["kind"]);
+        Assert.Equal("TemplateScanner", (string?)RuleCatalog.Explain(Razor.RuleIds[0])["detector"]!["consumer"]);
+
+        var raw = RuleCatalog.Compile([AstGrep.Language.Javascript])[AstGrep.Language.Javascript];
+        Assert.Contains(raw.Items, item => item.Definition.Id == "javascript-extended-sql-query");
+        Assert.DoesNotContain(RuleCatalog.CompileEvidence(AstGrep.Language.Javascript).Items,
+            item => item.Definition.Id == "javascript-extended-sql-query");
+    }
+
+    [Fact]
+    public void ObservedRuleCanBeTracedFromEvidenceWithoutASecondDeclaration()
+    {
+        using var report = JsonDocument.Parse("""
+            {
+              "coverage": [{"path":"example.go","language":"go"}],
+              "evidence": [
+                {"rule_id":"fixture-observed-rule","kind":"resource","capability":"resource_access",
+                 "location":{"path":"example.go"},"provenance":{"engine":"fixture pass"},"captures":{"value":{}}}
+              ]
+            }
+            """);
+        var result = RuleCatalog.Explain("fixture-observed-rule", report.RootElement);
+        Assert.Equal("GoScanner", (string?)result["registered_language_pass"]);
+        Assert.Equal("Mehscan/Languages/Go/GoScanner.cs", (string?)result["source"]);
+        Assert.Equal("fixture pass", (string?)result["detector"]!["engine"]);
+        Assert.Equal("value", (string?)result["detector"]!["capture_roles"]![0]);
+    }
+
+    [Fact]
+    public void CatalogSourcesUseTheirOwningFamilies()
+    {
+        var pack = CatalogPack.Bundled;
+        foreach (var rule in pack.Members.EnumerateArray())
+        {
+            string source = rule.GetProperty("source").GetString()!;
+            Assert.Contains('/', source);
+            Assert.False(source.StartsWith("code/", StringComparison.Ordinal));
+        }
+        foreach (var relation in pack.Read("relations.json").EnumerateArray())
+        {
+            string source = pack.RelationSource(relation.GetProperty("id").GetString()!);
+            Assert.EndsWith("/relations.yml", source);
+            Assert.StartsWith("rules/", source);
+        }
+    }
+
+    [Fact]
     public void VariantSharesOrderedContextPatternsButKeepsItsOwnIdentityAndGuide()
     {
         using var repo = Fixture();
@@ -238,7 +293,7 @@ public sealed class CatalogPackTests
     public void NamedSourcesAndDefaultStrategyExpandWithoutChangingOverrides()
     {
         using var repo = Fixture();
-        repo.Write("relations/security-paths.yml", Relations);
+        repo.Write("queries/relations.yml", Relations);
         Build(repo, "test.zip");
         using var zip = ZipFile.OpenRead(Path.Combine(repo.Root, "test.zip"));
         using var relations = Read(zip, "relations.json");
@@ -257,9 +312,9 @@ public sealed class CatalogPackTests
     public void InvalidRelationshipIdentifiesSourceAndRelationship(string oldValue, string newValue, string error)
     {
         using var repo = Fixture();
-        repo.Write("relations/security-paths.yml", Relations.Replace(oldValue, newValue));
+        repo.Write("queries/relations.yml", Relations.Replace(oldValue, newValue));
         var failure = Assert.Throws<InvalidDataException>(() => Build(repo, "test.zip"));
-        Assert.Contains("security-paths.yml: query-path", failure.Message);
+        Assert.Contains("relations.yml: query-path", failure.Message);
         Assert.Contains(error, failure.Message);
     }
 
@@ -382,13 +437,13 @@ public sealed class CatalogPackTests
     public void RelationshipMovePreservesExpandedOrderAndRecordsItsNewSource()
     {
         using var repo = Fixture();
-        repo.Write("relations/security-paths.yml", Relations);
+        repo.Write("queries/relations.yml", Relations);
         Build(repo, "before.zip");
         repo.Write("shared/source-sets.yml", "request: [http, rpc]");
         int split = Relations.IndexOf("- id: file-path", StringComparison.Ordinal);
         repo.Write("z-database/relations.yml", Relations[Relations.IndexOf("- id: query-path", StringComparison.Ordinal)..split]
             + "\n  strategy: bounded\n");
-        repo.Write("relations/security-paths.yml", Relations[split..]);
+        repo.Write("queries/relations.yml", Relations[split..]);
         Build(repo, "after.zip");
 
         using var first = ZipFile.OpenRead(Path.Combine(repo.Root, "before.zip"));
@@ -408,7 +463,7 @@ public sealed class CatalogPackTests
     public void RejectsDuplicateRelationshipOrRuleIdAcrossFiles(string id)
     {
         using var repo = Fixture();
-        repo.Write("relations/security-paths.yml", Relations);
+        repo.Write("queries/relations.yml", Relations);
         repo.Write("z-database/relations.yml", $$"""
             - id: {{id}}
               source: { capability: http }

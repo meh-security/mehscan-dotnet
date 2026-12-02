@@ -7,6 +7,8 @@ namespace Mehscan;
 internal sealed class VueSfc
 {
     internal const string Extension = ".vue";
+    private const string StaticHtml = "vue-sfc-static-html-control", HtmlOutput = "vue-sfc-v-html-output";
+    internal static readonly string[] RuleIds = [StaticHtml, HtmlOutput];
     internal static bool Supports(string path) => path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase);
     internal Language Language { get; private set; } = Language.Javascript;
     internal byte[] Script { get; }
@@ -84,7 +86,7 @@ internal sealed class VueSfc
                     if (v < 0) { Gaps.Add("Vue v-html has no expression"); continue; }
                     if (string.IsNullOrWhiteSpace(Text(v))) { Gaps.Add("Vue v-html has an empty expression"); continue; }
                     bool literal = Constant(Text(v));
-                    string rule = literal ? "vue-sfc-static-html-control" : "vue-sfc-v-html-output";
+                    string rule = literal ? StaticHtml : HtmlOutput;
                     Evidence.Add(new(EvidenceId.For(path, rule, tree[n].Start, tree[n].End), rule, literal ? "literal" : "sink", "html_output",
                         source.Locate(tree[n].Start, tree[n].End), "Vue SFC template", new() { ["content"] = source.Match(tree[v].Start, tree[v].End, false) },
                         ["CWE-79"], ["browser", "vue", "vue-sfc", "trusted-markup", "explicit-raw-html", "browser-interpretation:html-markup", "html-boundary:dom-insertion"],

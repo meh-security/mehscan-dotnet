@@ -90,6 +90,9 @@ internal static class CatalogCompiler
                     throw new InvalidDataException("conflicting matcher kinds");
                 else if (match["any"] is JsonArray alternatives) match["any"] = Expand(alternatives);
                 else if (!match.ContainsKey("native_captures")) throw new InvalidDataException("missing matcher");
+                if (rule.ContainsKey("evidence") && (Required(rule, "evidence") != "metadata" ||
+                    language == "csharp" || !match.ContainsKey("any") || match.ContainsKey("typed_call")))
+                    throw new InvalidDataException("evidence: metadata requires a plain non-C# pattern");
                 if (language == "csharp" && match.ContainsKey("any"))
                 {
                     string[] passes = Strings(rule, "csharp_passes");
@@ -149,8 +152,7 @@ internal static class CatalogCompiler
     private static Dictionary<string, int> ReadOrder(string file) => File.ReadLines(file)
         .Select((id, position) => (id, position)).ToDictionary(x => x.id, x => x.position, StringComparer.Ordinal);
 
-    private static bool IsRelationFile(string source) =>
-        source == "relations/security-paths.yml" || Path.GetFileName(source) == "relations.yml";
+    private static bool IsRelationFile(string source) => Path.GetFileName(source) == "relations.yml";
 
     private static IEnumerable<JsonObject> ExpandVariants(JsonObject rule)
     {

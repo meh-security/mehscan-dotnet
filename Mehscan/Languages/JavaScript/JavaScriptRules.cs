@@ -44,7 +44,7 @@ internal static partial class JavaScriptAnalysis
         return (bind, replacements) switch { (< 0, _) => replacements, (_, < 0) => bind, _ => Math.Min(bind, replacements) };
     }
 
-    private static IEnumerable<string> ProceduralRules(Language language)
+    internal static IEnumerable<string> ProceduralRules(Language language)
     {
         string[] shared = ["dao-request-parameter", "dao-password-material", "xxe-parser-summary", "angular-rxjs-stored-source", "async-continuation-request-source", "archive-entry-path", "archive-raw-path-write", "forwarded-file-parameter", "express-file-delivery", "poison-null-byte-send-file", "express-raw-body", "sequelize-duplicate-key-mutation",
             "express-query-field-selection", "dynamic-sensitive-response-field", "express-pug-layout-filesystem-read", "nextjs-client-controlled-financial-amount-review", "nextjs-authoritative-financial-value-binding-control", "nextjs-explicit-state-transition-control",
@@ -78,13 +78,4 @@ internal static partial class JavaScriptAnalysis
 
     internal static string Family(string id) => id[(id.IndexOf('-') + 1)..];
 
-    private static bool SupportsRule(string id) => Family(id) is
-        "libxml2-xxe-parser" or "html-encoding" or "angular-route-data" or "angular-html-trust-bypass" or "database-query" or "sql-parameterization" or
-        "sequelize-resource-access" or "sequelize-primary-key-resource-access" or "http-request-data" or "http-entrypoint" or "html-output" or "http-redirect" or "redirect-destination-validation" or
-        "url-parsing" or "url-destination-validation" or "path-canonicalization" or "path-containment-check" or
-        "file-upload-source" or "uploaded-file-content" or "uploaded-file-path" or "uploaded-filename-validation" or
-        "dynamic-code" or "dynamic-code-restriction" or "yaml-deserialization" or "deserialization-restriction" or
-        "outbound-http" or "child-process" or "process-argument-separation" or "node-serialize-deserialization" or
-        "hash-algorithm-selection" or "passport-authentication" or "acl-authorization" or
-        "cookie-secure-flag" or "cookie-httponly-flag" or "tls-reject-unauthorized" or "jwt-token-generation";
 }

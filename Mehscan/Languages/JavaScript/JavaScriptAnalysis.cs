@@ -16,10 +16,10 @@ internal static partial class JavaScriptAnalysis
         if (hasVue) languages.UnionWith([Language.Javascript, Language.Typescript, Language.Tsx]);
         Dictionary<Language, PatternSet<RulePattern>> catalogs;
         using (context.Profile?.Measure("rule_compilation"))
-            catalogs = RuleCatalog.Compile(languages, acceptRule: SupportsRule, includeSymbols: true);
+            catalogs = languages.ToDictionary(language => language, language => RuleCatalog.CompileEvidence(language, includeSymbols: true));
         var ruleIds = catalogs.Values.SelectMany(set => set.Items.Select(r => r.Definition.Id))
             .Concat(catalogs.Keys.SelectMany(ProceduralRules)).Distinct().Order(StringComparer.Ordinal).ToArray();
-        if (hasVue) ruleIds = [.. ruleIds, "vue-sfc-static-html-control", "vue-sfc-v-html-output"];
+        if (hasVue) ruleIds = [.. ruleIds, .. VueSfc.RuleIds];
         var changes = context.Changes;
         var reports = new FileEvidence<JavaScriptEvidence>[files.Length];
         var documents = new JavaScriptDocument?[files.Length];

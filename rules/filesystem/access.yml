@@ -158,6 +158,7 @@
   provenance: *java_filesystem_provenance
 
 - id: javascript-filesystem-read
+  evidence: metadata
   version: 1
   title: Node.js filesystem read
   language: javascript
@@ -211,6 +212,7 @@
       language: tsx
 
 - id: javascript-filesystem-write
+  evidence: metadata
   version: 2
   title: Node.js filesystem write
   language: javascript

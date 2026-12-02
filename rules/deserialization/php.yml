@@ -1,0 +1,39 @@
+- id: php-deserialization
+  version: 1
+  title: PHP native unserialization
+  language: php
+  kind: sink
+  capability: deserialization
+  cwe:
+  - CWE-502
+  match:
+    any:
+    - pattern: $FUNCTION($PAYLOAD)
+      context: <?php $FUNCTION($PAYLOAD);
+      selector: function_call_expression
+      captures: &id007
+        payload: PAYLOAD
+    - pattern: $FUNCTION($PAYLOAD, $$$REST)
+      context: <?php $FUNCTION($PAYLOAD, $$$REST);
+      selector: function_call_expression
+      captures: *id007
+  tags:
+  - php
+  - serialization
+  - php-native
+  ai:
+    investigate:
+    - Check payload origin and reachable classes/magic methods. allowed_classes=false does not make untrusted
+      unserialize input safe.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/502.html

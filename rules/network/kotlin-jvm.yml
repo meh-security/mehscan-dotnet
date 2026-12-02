@@ -1,0 +1,297 @@
+- id: kotlin-uri-parsing
+  version: 1
+  title: Kotlin JVM URI parsing
+  language: kotlin
+  kind: validation
+  capability: url_parsing
+  cwe: [CWE-918]
+  match:
+    any:
+      - patterns:
+          - 'java.net.URI.create($URL)'
+          - '$URI.create($URL)'
+        captures: { url: URL }
+  tags: [kotlin, jvm, url]
+  ai: &guidance
+    investigate:
+      - Verify API identity, input origin, execution context and applicable controls.
+      - This boundary is a review lead and does not establish attacker control.
+      - At canonical Spring MVC mappings, a non-simple unannotated handler parameter normally uses model-attribute request binding. Verify the supplied model property and applicable binder policy; binding=false and another argument resolver can disable that binding.
+    verify:
+      - Confirm the API resolves to the JVM library and the call executes in production.
+      - For digests, verify the selected algorithm and whether the use needs cryptographic strength.
+    exclude:
+      - Exclude local package lookalikes and inert examples.
+      - Exclude strong digest choices and non-security checksums from weak-cryptography findings.
+  provenance:
+    note: Explicit JVM URI parsing in Kotlin; parsing does not validate destination policy.
+    references:
+      - https://cwe.mitre.org/data/definitions/918.html
+      - https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/net/URI.html
+
+- id: kotlin-url-read
+  version: 1
+  title: Kotlin JVM URL resource read
+  language: kotlin
+  kind: sink
+  capability: outbound_network_request
+  cwe: [CWE-918]
+  match:
+    any:
+      - patterns:
+          - '$ENDPOINT.openStream()'
+          - '$ENDPOINT.getContent()'
+        captures: { endpoint: ENDPOINT }
+  tags: [kotlin, jvm, url, network]
+  ai: &network_guidance
+    investigate:
+      - Verify canonical URL identity, request origin, reachable resource consumer and destination policy. URI parsing alone is not destination approval.
+      - Distinguish server-owned fixed destinations from caller-selected resource URLs. Do not invent cross-callable or deployment behavior.
+    verify:
+      - Check allowed schemes, exact destinations and ports, resolved-address policy and redirect handling for the named operation.
+      - Inspect URL authority syntax after interpolation. An unvalidated String inserted after a literal host and colon is not necessarily only a numeric port; user-info separators such as @ can change the parsed host. Do not infer a fixed host from a source prefix without validation.
+      - URL openConnection constructs a connection object without connecting. Establish connect or a resource-reading consumer before reporting actual resource access.
+    exclude:
+      - Exclude lookalikes, effective fixed destination selection and unused connection construction from verified resource-access findings.
+  provenance:
+    note: Canonical declared URL or bounded immutable-local URL/URI factory identity; resource access still depends on protocol and policy.
+    references:
+      - https://cwe.mitre.org/data/definitions/918.html
+      - https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/net/URL.html
+
+- id: kotlin-url-connection
+  version: 2
+  title: Kotlin JVM URL connection construction
+  language: kotlin
+  kind: resource
+  capability: outbound_network_request
+  cwe: [CWE-918]
+  match:
+    any:
+      - pattern: $ENDPOINT.openConnection()
+        captures: { endpoint: ENDPOINT }
+  tags: [kotlin, jvm, url, connection]
+  ai: *network_guidance
+  provenance:
+    note: Canonical URL connection construction is lazy; verify a subsequent connect/read consumer before claiming actual resource access.
+    references:
+      - https://cwe.mitre.org/data/definitions/918.html
+      - https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/net/URL.html
+
+- id: kotlin-tls-hostname-verifier
+  version: 1
+  title: Kotlin JVM HTTPS hostname verifier configuration
+  language: kotlin
+  kind: security_configuration
+  capability: tls_configuration
+  cwe: [CWE-295]
+  match:
+    any:
+      - pattern: "$CONNECTION.setHostnameVerifier($VERIFIER)"
+        captures: {"callback": "VERIFIER"}
+      - patterns:
+          - '$CONNECTION.setHostnameVerifier { $HOST, $SESSION -> $$$BODY }'
+          - '$CONNECTION.setHostnameVerifier() { $HOST, $SESSION -> $$$BODY }'
+        captures: { callback: BODY }
+  tags: [kotlin, jvm]
+  ai:
+    investigate:
+      - "Establish callback behavior, effective production connection use and whether rejected hostnames are accepted. Configuration syntax alone is insufficient."
+    verify:
+      - Verify exact API ownership, effective execution and supplied source controls.
+    exclude:
+      - Exclude lookalikes and claims requiring unavailable caller, configuration or deployment evidence.
+  provenance:
+    note: Exact declared receiver or enumerated immutable-local JVM factory identity; no compiler overload or helper-effect inference.
+    references:
+      - https://docs.oracle.com/en/java/javase/25/docs/api/index.html
+      - https://cwe.mitre.org/data/definitions/295.html
+
+- id: kotlin-url-connection-consumer
+  version: 2
+  title: Kotlin JVM URLConnection resource consumer
+  language: kotlin
+  kind: sink
+  capability: outbound_network_request
+  cwe: [CWE-918]
+  match:
+    any:
+      - calls:
+          receiver: $CONNECTION
+          methods: [connect, getInputStream, getContent]
+          arguments: ['()']
+        captures: { endpoint: CONNECTION }
+      - pattern: "$CONNECTION.getContent($TYPES)"
+        captures: {endpoint: CONNECTION, content_types: TYPES}
+      - patterns:
+          - '$CONNECTION.getOutputStream()'
+          - '$CONNECTION.getResponseCode()'
+          - '$CONNECTION.getResponseMessage()'
+          - '$CONNECTION.getHeaderField($NAME)'
+          - '$CONNECTION.getHeaderFields()'
+          - '$CONNECTION.inputStream'
+          - '$CONNECTION.outputStream'
+          - '$CONNECTION.content'
+          - '$CONNECTION.headerFields'
+          - '$CONNECTION.responseCode'
+          - '$CONNECTION.responseMessage'
+        captures: { endpoint: CONNECTION }
+  tags: [kotlin, jvm]
+  ai:
+    investigate:
+      - "This consumer may perform I/O. Resolve the original destination and protocol, scheme/address/port/redirect policy. Do not assume connection identity proves request-controlled URLs."
+    verify:
+      - Verify exact API ownership, effective execution and supplied source controls.
+    exclude:
+      - Exclude lookalikes and claims requiring unavailable caller, configuration or deployment evidence.
+  provenance:
+    note: Exact declared receiver or enumerated immutable-local JVM factory identity; no compiler overload or helper-effect inference.
+    references:
+      - https://docs.oracle.com/en/java/javase/25/docs/api/index.html
+      - https://cwe.mitre.org/data/definitions/918.html
+
+- id: kotlin-ktor-client-request
+  version: 1
+  title: Ktor client request
+  language: kotlin
+  kind: sink
+  capability: outbound_network_request
+  cwe: [CWE-918]
+  match:
+    any:
+      - pattern: "$CLIENT.get { $$$BODY }"
+        captures: { builder: BODY }
+      - pattern: "$CLIENT.get($URL) { $$$BODY }"
+        captures: { endpoint: URL, builder: BODY }
+      - pattern: "$CLIENT.post { $$$BODY }"
+        captures: { builder: BODY }
+      - pattern: "$CLIENT.post($URL) { $$$BODY }"
+        captures: { endpoint: URL, builder: BODY }
+      - pattern: "$CLIENT.request { $$$BODY }"
+        captures: { builder: BODY }
+      - pattern: "$CLIENT.request($URL) { $$$BODY }"
+        captures: { endpoint: URL, builder: BODY }
+      - pattern: "$CLIENT.put { $$$BODY }"
+        captures: { builder: BODY }
+      - pattern: "$CLIENT.put($URL) { $$$BODY }"
+        captures: { endpoint: URL, builder: BODY }
+      - pattern: "$CLIENT.delete { $$$BODY }"
+        captures: { builder: BODY }
+      - pattern: "$CLIENT.delete($URL) { $$$BODY }"
+        captures: { endpoint: URL, builder: BODY }
+      - pattern: "$CLIENT.patch { $$$BODY }"
+        captures: { builder: BODY }
+      - pattern: "$CLIENT.patch($URL) { $$$BODY }"
+        captures: { endpoint: URL, builder: BODY }
+      - pattern: "$CLIENT.head { $$$BODY }"
+        captures: { builder: BODY }
+      - pattern: "$CLIENT.head($URL) { $$$BODY }"
+        captures: { endpoint: URL, builder: BODY }
+      - pattern: "$CLIENT.options { $$$BODY }"
+        captures: { builder: BODY }
+      - pattern: "$CLIENT.options($URL) { $$$BODY }"
+        captures: { endpoint: URL, builder: BODY }
+      - pattern: "$CLIENT.options($URL)"
+        captures: { endpoint: URL }
+      - calls:
+          receiver: $CLIENT
+          methods: [get, post, put, delete, patch, head]
+          arguments: ['(urlString = $URL)', '($URL)']
+        captures: { endpoint: URL }
+  tags: [kotlin, ktor]
+  ai:
+    investigate:
+      - Verify exact typed ApplicationCall or HttpClient ownership and canonical extension import.
+      - Request input alone is not a vulnerability. Confirm value origin, effective sink behavior and destination or output policy.
+    verify:
+      - For HTML establish browser interpretation and context-appropriate encoding; plain text is excluded. Judge the matched content capture at this exact response call. A fixed error response does not render the decoded payload sent by another response on a successful branch.
+      - For redirects and client requests distinguish server-owned approved destinations from caller-selected URLs.
+      - A request-builder block can replace the initial URL. Establish the effective URL and any later destination mutation; the initial string alone is not the final destination.
+    exclude:
+      - Exclude lookalikes, fixed or approved destinations and evidence requiring unavailable runtime dispatch or deployment assumptions.
+  provenance:
+    note: Canonical typed Ktor receiver or bounded exact imported routing DSL rooted in canonical Application/Route extension; unknown receiver scopes and helper dispatch are not inferred.
+    references:
+      - https://ktor.io/docs/server-requests.html
+      - https://ktor.io/docs/server-responses.html
+
+- id: kotlin-http-client-request
+  version: 1
+  title: Kotlin HTTP client request boundary
+  language: kotlin
+  kind: sink
+  capability: outbound_network_request
+  cwe: [CWE-918]
+  match:
+    any:
+      - patterns:
+          - '$CLIENT.send($REQUEST, $HANDLER)'
+          - '$CLIENT.sendAsync($REQUEST, $HANDLER)'
+        captures: { endpoint: REQUEST }
+  tags: [kotlin, jvm, network]
+  ai:
+    investigate:
+      - Resolve the request URL, canonical client identity, effective execution and destination policy from supplied source.
+    verify:
+      - Java HttpClient send performs I/O; OkHttp newCall constructs a lazy call. Require execute or enqueue before claiming resource access.
+      - Verify schemes, exact destinations, ports, resolved addresses and redirect revalidation.
+    exclude:
+      - Exclude fixed approved destinations, unused lazy calls and unavailable input or consumer evidence.
+  provenance:
+    note: Exact declared client receiver; request construction and consumer behavior require source review.
+    references:
+      - https://cwe.mitre.org/data/definitions/918.html
+      - https://docs.oracle.com/en/java/javase/25/docs/api/java.net.http/java/net/http/HttpClient.html
+
+- id: kotlin-okhttp-request
+  version: 2
+  title: Kotlin OkHttp lazy call construction
+  language: kotlin
+  kind: resource
+  capability: outbound_network_request
+  cwe: [CWE-918]
+  match:
+    any:
+      - pattern: $CLIENT.newCall($REQUEST)
+        captures: { request: REQUEST }
+  tags: [kotlin, jvm, network]
+  ai:
+    investigate:
+      - Resolve the request URL, canonical client identity, effective execution and destination policy from supplied source.
+    verify:
+      - OkHttp newCall constructs a lazy call. Require execute or enqueue before claiming resource access.
+      - Verify schemes, exact destinations, ports, resolved addresses and redirect revalidation.
+    exclude:
+      - Exclude fixed approved destinations, unused lazy calls and unavailable input or consumer evidence.
+  provenance:
+    note: Exact declared client receiver; request construction and consumer behavior require source review.
+    references:
+      - https://cwe.mitre.org/data/definitions/918.html
+      - https://raw.githubusercontent.com/square/okhttp/parent-4.12.0/docs/recipes.md
+
+- id: kotlin-okhttp-dispatch
+  version: 1
+  title: Kotlin OkHttp executed or scheduled request
+  language: kotlin
+  kind: sink
+  capability: outbound_network_request
+  cwe: [CWE-918]
+  match:
+    any:
+      - pattern: $CALL.execute()
+        captures: { request: CALL }
+      - pattern: $CALL.enqueue($CALLBACK)
+        captures: { request: CALL, callback: CALLBACK }
+  tags: [kotlin, jvm, network, dispatch]
+  ai:
+    investigate:
+      - Resolve the supplied call/request destination and consequential actor at this execute/enqueue consumer.
+    verify:
+      - An initial URL does not settle interceptor rewrites or redirects. Follow an unresolved request or client-policy producer before concluding.
+    exclude:
+      - Construction-only calls, lookalike receivers and fixed effective destinations are not independent SSRF reviews.
+  provenance:
+    note: Canonical Call declarations and immutable-local or inline newCall/clone factories; destination and client policy use bounded source facts, not compiler or deployed flow proof.
+    references:
+      - https://raw.githubusercontent.com/square/okhttp/parent-4.12.0/okhttp/src/main/kotlin/okhttp3/Call.kt
+      - https://raw.githubusercontent.com/square/okhttp/parent-4.12.0/docs/recipes.md

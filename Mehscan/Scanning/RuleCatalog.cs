@@ -45,7 +45,7 @@ internal static class RuleCatalog
         var pack = CatalogPack.Bundled;
         var rules = new JsonArray();
         bool includeCsharp = language == null || string.Equals(language, "csharp", StringComparison.OrdinalIgnoreCase);
-        var authoredCsharp = new HashSet<string>(StringComparer.Ordinal);
+        var listed = new HashSet<string>(StringComparer.Ordinal);
         foreach (var member in pack.Members.EnumerateArray())
         {
             string ruleLanguage = Text(member, "language");
@@ -54,7 +54,7 @@ internal static class RuleCatalog
             string ruleCapability = Text(member, "capability");
             if (capability != null && !string.Equals(capability, ruleCapability, StringComparison.OrdinalIgnoreCase)) continue;
             string id = Text(member, "id");
-            if (ruleLanguage == "csharp") authoredCsharp.Add(id);
+            listed.Add(id);
             rules.Add((JsonNode)new JsonObject
             {
                 ["id"] = id,
@@ -63,13 +63,15 @@ internal static class RuleCatalog
                 ["capability"] = ruleCapability
             });
         }
-        if (includeCsharp && cwe == null && capability == null)
-            foreach (var (id, source) in CsharpScanner.DetectorSources)
+        if (cwe == null && capability == null)
+            foreach (var owners in ProceduralCatalog.ById.Value)
             {
-                if (authoredCsharp.Contains(id)) continue;
+                var owner = owners.FirstOrDefault(owner => language == null ||
+                    string.Equals(language, owner.Language, StringComparison.OrdinalIgnoreCase));
+                if (owner == null || !listed.Add(owner.Id)) continue;
                 rules.Add((JsonNode)new JsonObject
                 {
-                    ["id"] = id, ["source"] = source, ["language"] = "csharp", ["kind"] = "procedural"
+                    ["id"] = owner.Id, ["source"] = owner.Source, ["language"] = owner.Language, ["kind"] = "procedural"
                 });
             }
 
@@ -98,7 +100,7 @@ internal static class RuleCatalog
 
     private static readonly string[] RelationRoles = ["source", "sink", "protection"];
 
-    internal static JsonObject Explain(string id)
+    internal static JsonObject Explain(string id, JsonElement? evidenceReport = null)
     {
         if (id == CsharpDocument.InputFlowId) return CsharpRelationship();
         var pack = CatalogPack.Bundled;
@@ -162,16 +164,78 @@ internal static class RuleCatalog
                 }
                 result["applicable_sink_relationships"] = applicable;
             }
+            else result["detector"] = DescribeDetector(rule);
             return result;
         }
-        if (CsharpScanner.DetectorSources.TryGetValue(id, out var source))
+        var declared = ProceduralCatalog.ById.Value[id].FirstOrDefault();
+        if (declared != null)
             return new JsonObject
             {
-                ["source"] = source, ["registered_language_pass"] = nameof(CsharpScanner),
-                ["rule"] = new JsonObject { ["id"] = id, ["language"] = "csharp" },
-                ["detector"] = DescribeCsharpDetector(id, [])
+                ["source"] = declared.Source, ["registered_language_pass"] = declared.Consumer,
+                ["rule"] = new JsonObject { ["id"] = id, ["language"] = declared.Language },
+                ["detector"] = DescribeProcedural(declared)
             };
+        if (evidenceReport is {} report && FindObservedDetector(id, report) is {} observed) return observed;
         throw new ArgumentException($"Unknown rule or relationship ID '{id}'");
+    }
+
+    private static JsonObject DescribeDetector(JsonElement rule)
+    {
+        string language = Text(rule, "language");
+        if (!LoadsForEvidence(rule))
+        {
+            var declared = ProceduralCatalog.ById.Value[Text(rule, "id")].FirstOrDefault();
+            return declared == null ? new() { ["kind"] = "catalog_only" } : DescribeProcedural(declared);
+        }
+        if (LanguageScan.CatalogOwner(language) is not {} pass)
+            return new() { ["kind"] = "catalog_only" };
+        string kind = language is "php" or "python" ? "definition" :
+            rule.GetProperty("match").TryGetProperty("native_captures", out _) ? "procedural" : "pattern";
+        return new() { ["kind"] = kind, ["consumer"] = pass.Consumer, ["source"] = pass.Source };
+    }
+
+    private static JsonObject DescribeProcedural(ProceduralCatalog.Owner owner) =>
+        new() { ["kind"] = "procedural", ["consumer"] = owner.Consumer, ["source"] = owner.Source };
+
+    private static JsonObject? FindObservedDetector(string id, JsonElement report)
+    {
+        if (report.ValueKind != JsonValueKind.Object ||
+            !report.TryGetProperty("evidence", out var observations) || observations.ValueKind != JsonValueKind.Array ||
+            !report.TryGetProperty("coverage", out var coverage) || coverage.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException("Expected a scan evidence report with evidence and coverage arrays");
+
+        foreach (var row in observations.EnumerateArray())
+        {
+            if (row.ValueKind != JsonValueKind.Object || !row.TryGetProperty("rule_id", out var ruleId) ||
+                ruleId.ValueKind != JsonValueKind.String || ruleId.GetString() != id) continue;
+            if (!row.TryGetProperty("location", out var location) || ReportText(location, "path") is not {} path ||
+                !row.TryGetProperty("provenance", out var provenance) || ReportText(provenance, "engine") is not {} engine ||
+                ReportText(row, "kind") is not {} kind || ReportText(row, "capability") is not {} capability)
+                throw new InvalidDataException($"Incomplete scan evidence for '{id}'");
+            string? language = coverage.EnumerateArray().Where(file => ReportText(file, "path") == path)
+                .Select(file => ReportText(file, "language")).FirstOrDefault();
+            var owner = language == null ? null : LanguageScan.CatalogOwner(language);
+            var roles = new JsonArray();
+            if (row.TryGetProperty("captures", out var captures) && captures.ValueKind == JsonValueKind.Object)
+                foreach (var capture in captures.EnumerateObject()) roles.Add((JsonNode?)capture.Name);
+            return new()
+            {
+                ["source"] = owner?.Source, ["registered_language_pass"] = owner?.Consumer,
+                ["rule"] = new JsonObject
+                {
+                    ["id"] = id, ["language"] = language, ["kind"] = kind, ["capability"] = capability
+                },
+                ["detector"] = new JsonObject
+                {
+                    ["kind"] = "observed", ["consumer"] = owner?.Consumer,
+                    ["engine"] = engine, ["observed_path"] = path, ["capture_roles"] = roles
+                }
+            };
+        }
+        return null;
+
+        static string? ReportText(JsonElement item, string key) => item.ValueKind == JsonValueKind.Object &&
+            item.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
     }
 
     private static JsonObject DescribeCsharpDetector(string id, string[] passes)
@@ -230,8 +294,10 @@ internal static class RuleCatalog
         foreach (var row in rows.EnumerateArray()) yield return row;
     }
 
-    public static IEnumerable<RuleDefinition> Definitions(Language language, Func<string, bool> acceptRule) =>
-        ReadRules(language).Where(rule => acceptRule(Text(rule, "id"))).Select(rule => ReadDefinition(rule, includeSymbols: true));
+    private static bool LoadsForEvidence(JsonElement rule) => !rule.TryGetProperty("evidence", out _);
+
+    public static IEnumerable<RuleDefinition> Definitions(Language language) =>
+        ReadRules(language).Where(LoadsForEvidence).Select(rule => ReadDefinition(rule, includeSymbols: true));
 
     private static RuleDefinition ReadDefinition(JsonElement rule, bool includeSymbols) =>
         new(Text(rule, "id"), Text(rule, "kind"), Text(rule, "capability"),
@@ -255,22 +321,25 @@ internal static class RuleCatalog
             call.TryGetProperty("after_match", out var afterMatch) ? afterMatch.GetString() : null);
     }
 
-    public static Dictionary<Language, PatternSet<RulePattern>> Compile(HashSet<Language> requested, Func<string, bool>? acceptRule = null, bool includeSymbols = false, ScanProfile? profile = null)
+    public static Dictionary<Language, PatternSet<RulePattern>> Compile(HashSet<Language> requested, ScanProfile? profile = null)
         => requested.ToDictionary(language => language,
-            language => CompilePatterns(language, ReadRules(language, profile), acceptRule, includeSymbols, profile));
+            language => CompilePatterns(language, ReadRules(language, profile), false, profile));
+
+    internal static PatternSet<RulePattern> CompileEvidence(Language language, bool includeSymbols = false, ScanProfile? profile = null) =>
+        CompilePatterns(language, ReadRules(language, profile).Where(LoadsForEvidence), includeSymbols, profile);
 
     internal static PatternSet<RulePattern> CompileCsharp(CsharpPatternPass pass, bool includeSymbols = false)
     {
         string name = pass.ToString();
         var rules = ReadRules(Language.Csharp).Where(rule => Values(rule, "csharp_passes").Contains(name, StringComparer.Ordinal));
-        return CompilePatterns(Language.Csharp, rules, null, includeSymbols, null);
+        return CompilePatterns(Language.Csharp, rules, includeSymbols, null);
     }
 
     internal static IEnumerable<string> CsharpPatternIds() => ReadRules(Language.Csharp)
         .Where(rule => rule.TryGetProperty("csharp_passes", out _)).Select(rule => Text(rule, "id"));
 
     private static PatternSet<RulePattern> CompilePatterns(Language language, IEnumerable<JsonElement> rows,
-        Func<string, bool>? acceptRule, bool includeSymbols, ScanProfile? profile)
+        bool includeSymbols, ScanProfile? profile)
     {
         var compiled = new List<RulePattern>();
         foreach (var rule in rows)
@@ -278,7 +347,6 @@ internal static class RuleCatalog
             var match = rule.GetProperty("match");
             if (match.TryGetProperty("native_captures", out _)) continue;
             string id = Text(rule, "id");
-            if (acceptRule != null && !acceptRule(id)) continue;
             var definition = ReadDefinition(rule, includeSymbols);
             foreach (var spec in match.GetProperty("any").EnumerateArray())
             {

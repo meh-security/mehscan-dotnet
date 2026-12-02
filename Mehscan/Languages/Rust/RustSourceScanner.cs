@@ -9,7 +9,7 @@ internal static class RustSourceScanner
     private sealed record Catalog(PatternSet<RulePattern> Patterns, IReadOnlyDictionary<string, RuleDefinition> Definitions);
     private static readonly Lazy<Catalog> Rules = new(() =>
     {
-        var patterns = RuleCatalog.Compile([Language.Rust])[Language.Rust];
+        var patterns = RuleCatalog.CompileEvidence(Language.Rust);
         return new(patterns, patterns.Items.Select(p => p.Definition).DistinctBy(r => r.Id).ToDictionary(r => r.Id, StringComparer.Ordinal));
     });
 

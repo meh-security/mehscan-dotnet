@@ -1,0 +1,25 @@
+- id: cwe-601-browser-input-to-navigation
+  version: 1
+  source: { capability: browser_input }
+  sink: { capability: browser_navigation, input_roles: [destination] }
+  cwe_candidates: [CWE-601]
+  strategy: bounded_local_value
+
+- id: cwe-352-browser-message-to-credentialed-request
+  version: 1
+  source: { capability: browser_input }
+  sink: { capability: browser_credentialed_request, input_roles: [request_data] }
+  protection:
+    capability: authorization
+    application: related_capture
+    relation_role: request_data
+    value_roles: [value]
+  cwe_candidates: [CWE-352]
+  strategy: bounded_local_value
+
+- id: cwe-200-credential-to-wildcard-browser-message
+  version: 1
+  source: { capability: credential_material }
+  sink: { capability: browser_message_send, input_roles: [message] }
+  cwe_candidates: [CWE-200]
+  strategy: bounded_local_value

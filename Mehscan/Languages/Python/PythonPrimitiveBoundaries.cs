@@ -19,9 +19,6 @@ internal sealed partial class PythonDocument
         "high", 1, ["CWE-1336"], ["python", "jinja", "dynamic-template"], []);
     internal static readonly RuleDefinition[] PrimitiveRules = [HttpTls, JinjaEvaluation];
 
-    internal static bool SupportsBoundary(string id) => id is FilesystemRead or PathCanonicalization or HtmlOutput or HtmlEncoding or
-        "python-http-redirect" or RedirectValidation or "python-url-parsing" or UnsafeYaml or UnspecifiedYaml or RestrictedYaml or XmlParser;
-
     internal static bool FilesystemProducerResearch(string? rule, string? canonical) => rule == FilesystemRead ||
         rule == FilesystemWrite && canonical is not ("os.remove" or "os.unlink" or "shutil.copy" or "shutil.copy2" or "shutil.move");
 

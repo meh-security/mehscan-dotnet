@@ -1,0 +1,108 @@
+- id: php-command-execution
+  version: 2
+  title: PHP process or shell execution
+  language: php
+  kind: sink
+  capability: process_execution
+  cwe:
+  - CWE-78
+  match:
+    any:
+    - pattern: $FUNCTION($COMMAND)
+      context: <?php $FUNCTION($COMMAND);
+      selector: function_call_expression
+      captures: &id001
+        command: COMMAND
+    - pattern: $FUNCTION($COMMAND, $$$REST)
+      context: <?php $FUNCTION($COMMAND, $$$REST);
+      selector: function_call_expression
+      captures: *id001
+  tags:
+  - php
+  - shell
+  - command
+  ai:
+    investigate:
+    - Confirm the command argument's origin, shell interpretation, and any exact argument allowlist.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/78.html
+
+- id: php-shell-command-operator
+  version: 1
+  title: PHP shell execution operator
+  language: php
+  kind: sink
+  capability: process_execution
+  cwe:
+  - CWE-78
+  match:
+    any:
+    - pattern: "`$COMMAND`"
+      context: "<?php `$COMMAND`;"
+      selector: shell_command_expression
+      captures:
+        command: COMMAND
+  tags:
+  - php
+  - shell
+  - command
+  - language-operator
+  ai:
+    investigate:
+    - Confirm the interpolated shell command's origin and exact shell grammar.
+    verify:
+    - Check whether attacker-controlled values enter command text or executable selection.
+    exclude:
+    - Fixed command text and unrelated string interpolation are not vulnerability proof.
+  provenance:
+    note: PHP backtick syntax executes its contents through the shell and is retained as an explicit command boundary.
+    references:
+    - https://www.php.net/manual/en/language.operators.execution.php
+    - https://cwe.mitre.org/data/definitions/78.html
+
+- id: php-shell-argument-quoting
+  version: 1
+  title: PHP shell argument quoting
+  language: php
+  kind: validation
+  capability: process_argument_separation
+  cwe:
+  - CWE-78
+  match:
+    any:
+    - pattern: $FUNCTION($VALUE)
+      context: <?php $FUNCTION($VALUE);
+      selector: function_call_expression
+      captures:
+        value: VALUE
+  tags:
+  - php
+  - shell
+  - argument
+  - control
+  ai:
+    investigate:
+    - Argument quoting alone does not authorize or constrain the executable and is not a complete command-level
+      control.
+    verify:
+    - Verify the exact anchor, applicable control, and effective runtime/output context before choosing
+      a verdict.
+    exclude:
+    - Comments, literals, local API lookalikes, unrelated controls, and nonproduction material are not
+      vulnerability proof.
+  provenance:
+    note: Native PHP syntax with canonical callable or locally proven PDO identity; bounded source review
+      only.
+    references:
+    - https://www.php.net/manual/en/security.php
+    - https://cwe.mitre.org/data/definitions/78.html

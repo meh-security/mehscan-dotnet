@@ -504,6 +504,13 @@ public sealed class CatalogPackTests
             .Where(row => row.GetProperty("sink").GetProperty("capability").GetString() == "ldap_query").ToArray();
         Assert.Contains(rows, r => Matches(r, "filter", "ldap_filter_encoding"));
         Assert.Contains(rows, r => Matches(r, "distinguished_name", "ldap_distinguished_name_encoding"));
+        Assert.All(rows, row =>
+        {
+            var binding = RuleCatalog.Explain(row.GetProperty("id").GetString()!)["csharp_protection"]!;
+            Assert.Equal(nameof(CsharpScanner), (string?)binding["consumer"]);
+            Assert.Equal("value", (string?)binding["value_role"]);
+            Assert.True(Matches(row, (string)binding["sink_role"]!, (string)binding["capability"]!));
+        });
 
         static bool Matches(JsonElement row, string role, string control) =>
             row.GetProperty("sink").GetProperty("input_roles")[0].GetString() == role &&

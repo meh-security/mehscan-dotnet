@@ -15,6 +15,7 @@ internal sealed partial class CsharpDocument
             foreach (var (target, sink) in requestTargets)
             {
                 int scope = FlowScope(target);
+                bool ldap = sink.Capability == "ldap_query";
                 var pathProtections = sink.Capability == "redirect" ? RedirectProtections(target) : PathProtections(target, sink);
                 foreach (var (node, input) in byScope[scope])
                 {
@@ -31,8 +32,11 @@ internal sealed partial class CsharpDocument
                     if (cwes == null || sink.Capability == "authentication") continue;
                     bool conditional = InControlFlow(node, scope) || InControlFlow(target, scope);
                     bool direct = tree[target].Start <= tree[node].Start && tree[node].End <= tree[target].End;
-                    var protections = sink.Capability is "html_output" or "ldap_query" ? encoders.Where(e => ProtectsOperand(sink, e.Evidence) && (conditional ? EncoderAttached(e.Site, target) :
-                        tree[e.Site].Start <= tree[node].Start && tree[node].End <= tree[e.Site].End)).Select(e => e.Evidence).ToArray() : [];
+                    var protections = sink.Capability is "html_output" or "ldap_query" ? encoders
+                        .Where(e => ProtectsOperand(sink, e.Evidence) && (ldap
+                            ? ContainsInput(e.Value) && EncoderAttached(e.Site, target, requireLocalValue: true)
+                            : conditional ? EncoderAttached(e.Site, target) : ContainsInput(e.Site)))
+                        .Select(e => e.Evidence).ToArray() : [];
                     if (protections.Length == 0) protections = pathProtections;
                     if (!conditional && (direct || protections != null && sink.Capability is "html_output" or "ldap_query") || conditional && direct && (input.Capability == "archive_entry_path" || sink.Capability is "file_upload" or "process_execution"))
                     {
@@ -43,6 +47,8 @@ internal sealed partial class CsharpDocument
                     if (conditional && !lexical || tree[node].End > tree[target].Start) continue;
                     if (!assignments.TryGetValue(scope, out var writes)) assignments.Add(scope, writes = LocalWrites(scope));
                     if (RequestTransfers(node, target, writes, lexical && conditional) is {} steps) AddInputPath(input, sink, steps, conditional, protections, cwes: cwes);
+
+                    bool ContainsInput(int operand) => tree[operand].Start <= tree[node].Start && tree[node].End <= tree[operand].End;
                 }
             }
         }

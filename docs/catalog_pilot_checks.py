@@ -153,6 +153,56 @@ def bound_requests(directory, inventory):
     return requests
 
 
+def check_rebuilt_inventory(executable):
+    with tempfile.TemporaryDirectory(prefix="mehscan-catalog-ci-") as temp:
+        work = Path(temp)
+        source = work / "source"
+        source.mkdir()
+        (source / "Catalog.cs").write_text(
+            """using Microsoft.AspNetCore.Mvc;
+using System.Data.SqlClient;
+class Catalog : ControllerBase {
+    [HttpGet] public void Browse([FromQuery] string query, System.Func<string> provider) {
+        _ = new SqlCommand(query);
+        _ = new SqlCommand(provider());
+    }
+}
+""", encoding="utf-8")
+        inventory = work / "inventory"
+        invoke(executable, ["investigate", "review-inventory", source, "--output", inventory])
+
+        def prepare(inventory, policy, stage):
+            args = ["investigate", "review-inventory-list", "--selection", policy, "--inventory", inventory]
+            selected = invoke(executable, args)["entries"]
+            if not selected:
+                raise ValueError(f"{policy} fixture must select at least one question")
+            ids = ",".join(row["review_id"] for row in selected)
+            output = work / f"{policy}-{stage}"
+            invoke(executable, ["investigate", "review-bundles", source, "--inventory", inventory,
+                                "--review-ids", ids, "--output", output])
+            return ids, selected, bound_requests(output, inventory)
+
+        policies = ("value", "comprehensive")
+        original = {policy: prepare(inventory, policy, "original") for policy in policies}
+        cache_file = inventory / "scan-cache.json"
+        cache = json.loads(cache_file.read_bytes())
+        revision = cache["rule_catalog_revision"]
+        if not revision:
+            raise ValueError("fixture inventory must include its catalog revision")
+        cache["rule_catalog_revision"] = "incompatible-catalog"
+        cache_file.write_text(json.dumps(cache), encoding="utf-8")
+        check_inventory_refused(executable, source, inventory, original["comprehensive"][0], work / "stale")
+
+        rebuilt = work / "rebuilt"
+        invoke(executable, ["investigate", "review-inventory", source, "--output", rebuilt])
+        if json.loads((rebuilt / "scan-cache.json").read_bytes())["rule_catalog_revision"] != revision:
+            raise ValueError("rebuilt inventory must identify the current catalog")
+        for policy in policies:
+            if prepare(rebuilt, policy, "rebuilt") != original[policy]:
+                raise ValueError(f"rebuilt {policy} selection or bound requests differ")
+        print("PASS: incompatible inventory rejected and rebuilt Value and Comprehensive requests matched")
+
+
 def parity(baseline, candidate, catalog_changed=False, php=False):
     with tempfile.TemporaryDirectory(prefix="mehscan-catalog-") as temp:
         root = Path(temp, "source")
@@ -258,13 +308,19 @@ function catalog(PDO $pdo, string $lookup, bool $archive) {
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["contracts", "pack", "cli", "explain", "layout"])
+    parser.add_argument("mode", choices=["contracts", "pack", "cli", "explain", "layout", "inventory"])
     parser.add_argument("baseline", type=Path, help="baseline checkout, pack ZIP, or CLI executable")
-    parser.add_argument("candidate", type=Path, help="candidate checkout, pack ZIP, or CLI executable")
+    parser.add_argument("candidate", nargs="?", type=Path, help="candidate checkout, pack ZIP, or CLI executable")
     parser.add_argument("--catalog-changed", action="store_true", help="Compare rebuilt inventories after an expected catalog revision change")
     parser.add_argument("--php", action="store_true", help="Add the managed PHP fixture to the CLI parity comparison")
     args = parser.parse_args()
-    if args.mode == "contracts":
+    if args.mode == "inventory":
+        if args.candidate is not None:
+            parser.error("inventory mode expects a single CLI executable")
+        check_rebuilt_inventory(args.baseline)
+    elif args.candidate is None:
+        parser.error(f"{args.mode} mode expects a baseline and a candidate")
+    elif args.mode == "contracts":
         contracts(args.baseline, args.candidate)
     elif args.mode == "pack":
         expanded(args.baseline, args.candidate)

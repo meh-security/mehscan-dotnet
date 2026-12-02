@@ -1,5 +1,5 @@
 - id: cwe-90-remote-request-to-ldap-filter
-  version: 1
+  version: 2
   source: { set: request }
   sink: { capability: ldap_query, input_roles: [filter] }
   protection:
@@ -11,7 +11,7 @@
   strategy: bounded_local_value
 
 - id: cwe-90-remote-request-to-ldap-distinguished-name
-  version: 1
+  version: 2
   source: { set: request }
   sink: { capability: ldap_query, input_roles: [distinguished_name] }
   protection:

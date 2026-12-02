@@ -36,6 +36,14 @@ internal static class ScanReport
         return report;
     }
 
+    internal static JsonObject? ProjectChangedEvidence(EvidenceReport report)
+    {
+        if (report.ImpactScope is not { ResultPolicy: "changed_locations" } scope) return null;
+        var output = JsonSerializer.SerializeToNode(report, OutputContext.Default.EvidenceReport)!.AsObject();
+        RetainChanged(scope, output["evidence"]!.AsArray(), output["security_paths"]?.AsArray() ?? []);
+        return output;
+    }
+
     public static void WriteSummary(JsonObject scan, TextWriter writer)
     {
         writer.WriteLine($"root: {scan["root"]}");

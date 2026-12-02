@@ -49,12 +49,12 @@ internal static class Scanner
         return new(".", "declarative_pattern_matches", files, scope);
     }
 
-    public static EvidenceReport Evidence(Repository repo, bool includeTests, int jobs, ChangeRequest? request, ScanProfile? profile = null)
+    public static EvidenceReport Evidence(Repository repo, bool includeTests, int jobs, ChangeRequest? request, ScanProfile? profile = null, bool deferLocationFilter = false)
     {
         using var timer = profile?.Measure("scan");
         List<SourceFile> files;
         using (profile?.Measure("discovery")) files = repo.Discover(includeTests: includeTests);
-        return Evidence(files, includeTests, jobs, request, false, profile);
+        return Evidence(files, includeTests, jobs, request, deferLocationFilter, profile);
     }
 
     internal static EvidenceReport Evidence(List<SourceFile> discovered, bool includeTests, int jobs, ChangeRequest? request, bool deferLocationFilter, ScanProfile? profile = null, bool includeReviewQuestions = false)

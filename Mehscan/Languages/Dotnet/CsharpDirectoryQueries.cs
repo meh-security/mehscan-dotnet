@@ -14,6 +14,13 @@ internal sealed partial class CsharpDocument
         DirectoryPath + "-assignment", XPath, FilterEncoder, DnEncoder, AppliedFilter, AppliedDn];
     private static readonly Lazy<PatternSet<RulePattern>> LdapPatterns = new(() => RuleCatalog.CompileCsharp(CsharpPatternPass.Directory, includeSymbols: true));
 
+    private static (string Rule, string Capability, string Tag)? LdapEncoder(string method) => method switch
+    {
+        "LdapFilterEncode" => (FilterEncoder, "ldap_filter_encoding", "filter"),
+        "LdapDistinguishedNameEncode" => (DnEncoder, "ldap_distinguished_name_encoding", "distinguished-name"),
+        _ => null
+    };
+
     public void CollectDirectoryQueries(ImportScope project)
     {
         if (tree.Source.IndexOf("DirectoryServices"u8) < 0 && tree.Source.IndexOf("XPath"u8) < 0 && tree.Source.IndexOf("Xml"u8) < 0 &&
@@ -107,9 +114,8 @@ internal sealed partial class CsharpDocument
         {
             int fn = tree.Field(call, "function");
             string method = Kind(fn) == "member_access_expression" ? Name(fn) : Text(fn);
-            if (method is not ("LdapFilterEncode" or "LdapDistinguishedNameEncode")) continue;
-            bool filter = method == "LdapFilterEncode";
-            string observed = Text(fn).Trim(), capability = filter ? "ldap_filter_encoding" : "ldap_distinguished_name_encoding";
+            if (LdapEncoder(method) is not {} encoder) continue;
+            string observed = Text(fn).Trim();
             var symbol = OwnedSymbol(project, call, observed, EncoderType + "." + method);
             // An alias names a type even when an object initializer assigns a property with the same spelling.
             if (symbol == null && apiBindings!.Imports.Resolve(observed, EncoderType + "." + method, false) is { Method: "alias" } imported)
@@ -120,8 +126,8 @@ internal sealed partial class CsharpDocument
             bool pattern = raw.TryGetValue(call, out int value);
             if (!pattern) value = Named(tree.Field(call, "arguments")).FirstOrDefault(-1);
             if (value < 0 || symbol == null && (!pattern || ShadowsApi(observed.Split('.', 2)[0], call))) continue;
-            var item = AddObservation(call, value, filter ? FilterEncoder : DnEncoder, "sanitizer", capability, "value", ["CWE-90"],
-                ["ldap", filter ? "filter" : "distinguished-name", "encoding", "antixss", "dotnet"],
+            var item = AddObservation(call, value, encoder.Rule, "sanitizer", encoder.Capability, "value", ["CWE-90"],
+                ["ldap", encoder.Tag, "encoding", "antixss", "dotnet"],
                 pattern ? "ast-grep 0.45.1" : "ast-grep 0.45.1 + symbol-normalizer", "medium");
             if (symbol != null) Evidence[^1] = item = item with { SymbolResolution = symbol };
             if (Usable(item)) encoders.Add((call, value, item));
@@ -129,19 +135,21 @@ internal sealed partial class CsharpDocument
         var seen = new HashSet<(int, string)>();
         foreach (var (_, operand, rule, role) in queries)
         {
-            bool filter = role == "filter";
             if (rule == XPath) continue;
+            var protections = RuleCatalog.LdapValueProtections.Value[role];
+            if (!protections.Any()) continue;
             for (int n = operand; n < tree[operand].Next; n++)
             {
                 if (Kind(n) != "invocation_expression") continue;
                 int fn = tree.Field(n, "function");
-                if (Kind(fn) != "member_access_expression" || Name(fn) != (filter ? "LdapFilterEncode" : "LdapDistinguishedNameEncode") ||
+                if (Kind(fn) != "member_access_expression" || LdapEncoder(Name(fn)) is not {} encoder ||
+                    !protections.Any(binding => binding.Capability == encoder.Capability) ||
                     !TypeIs(Text(tree.Field(fn, "expression")), EncoderType)) continue;
                 int val = Named(tree.Field(n, "arguments")).FirstOrDefault(-1);
                 if (val < 0) continue;
                 if (!seen.Add((n, role))) break;
-                var item = AddObservation(n, operand, filter ? AppliedFilter : AppliedDn, "validation",
-                    filter ? "ldap_filter_encoding" : "ldap_distinguished_name_encoding", role, ["CWE-90"], ["ldap", "encoding", "exact-context"], DirectoryEngine, "medium");
+                var item = AddObservation(n, operand, role == "filter" ? AppliedFilter : AppliedDn, "validation",
+                    encoder.Capability, role, ["CWE-90"], ["ldap", "encoding", "exact-context"], DirectoryEngine, "medium");
                 AddLiteralCapture(item, "value", val);
                 if (Usable(item)) encoders.Add((n, val, item));
                 break;

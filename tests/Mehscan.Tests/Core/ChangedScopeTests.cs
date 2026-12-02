@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Mehscan.Testing;
 
 namespace Mehscan.Core.Tests;
@@ -82,6 +83,46 @@ public sealed class ChangedScopeTests
         Assert.False(context.MatchesChangedScope(At(other, 3, 3)));
 
         static Location At(string path, int start, int end) => new(path, new(start, 1, 0), new(end, 1, 0));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FullDiffFormatsKeepChangedPathsAndTheirEvidence(bool useLineRange)
+    {
+        using var repo = new TestRepository();
+        const string changed = "DirectoryController.cs";
+        repo.Write(changed, """
+            using Microsoft.AspNetCore.Mvc;
+            using Microsoft.Security.Application;
+            using System.DirectoryServices.Protocols;
+            class DirectoryController : ControllerBase {
+                [HttpGet] public void Read([FromQuery] string input) {
+                    var filter = Encoder.LdapFilterEncode(input);
+                    _ = new SearchRequest("ou=books", filter, SearchScope.Base);
+                }
+            }
+            """);
+        repo.Write("Context.kt", """fun date() = java.lang.Runtime.getRuntime().exec("date")""");
+        var changes = repo.Changes("full", new ChangedFile(changed, "modified",
+            ChangedLines: useLineRange ? [new(7, 7)] : null));
+        var raw = Scanner.Evidence(repo.Repository, false, 1, changes, deferLocationFilter: true);
+        var evidenceReport = Assert.IsType<JsonObject>(ScanReport.ProjectChangedEvidence(raw));
+        var report = repo.Scan(changes);
+
+        var evidence = report["evidence"]!.AsArray();
+        Assert.Equal(evidence.ToJsonString(), evidenceReport["evidence"]!.ToJsonString());
+        Assert.DoesNotContain(evidence, row => (string?)row?["location"]?["path"] == "Context.kt");
+        var paths = Assert.IsType<JsonArray>(report["security_paths"]);
+        Assert.Equal(paths.ToJsonString(), evidenceReport["security_paths"]!.ToJsonString());
+        var path = Assert.Single(paths)!;
+        Assert.Equal("protected", (string?)path["state"]);
+        var ids = evidence.Select(row => (string)row!["id"]!).ToHashSet(StringComparer.Ordinal);
+        Assert.Contains((string)path["source_evidence_id"]!, ids);
+        Assert.Contains((string)path["sink_evidence_id"]!, ids);
+        var protections = Assert.IsType<JsonArray>(path["protection_evidence_ids"]);
+        Assert.NotEmpty(protections);
+        Assert.All(protections, id => Assert.Contains((string)id!, ids));
     }
 
     [Theory]

@@ -107,11 +107,20 @@ internal static class RuleCatalog
         var relations = RelationRows.Value;
         foreach (var relation in relations.EnumerateArray())
             if (Text(relation, "id") == id)
-                return new JsonObject
+            {
+                var result = new JsonObject
                 {
                     ["source"] = pack.RelationSource(id),
                     ["relation"] = JsonNode.Parse(relation.GetRawText())
                 };
+                if (LdapValueProtectionFor(relation) is {} binding)
+                    result["csharp_protection"] = new JsonObject
+                    {
+                        ["consumer"] = nameof(CsharpScanner), ["sink_role"] = binding.SinkRole,
+                        ["capability"] = binding.Capability, ["value_role"] = "value"
+                    };
+                return result;
+            }
 
         foreach (var member in pack.Members.EnumerateArray())
         {
@@ -273,6 +282,22 @@ internal static class RuleCatalog
             string? protection = row.TryGetProperty("protection", out var guard) ? Text(guard, "capability") : null;
             return new Relation(Text(sink, "capability"), sources, Values(sink, "input_roles"), Values(row, "cwe_candidates"), protection);
         }).ToLookup(relation => relation.Sink, StringComparer.Ordinal));
+
+    internal sealed record LdapValueProtection(string SinkRole, string Capability);
+
+    internal static readonly Lazy<ILookup<string, LdapValueProtection>> LdapValueProtections = new(() =>
+        RelationRows.Value.EnumerateArray().Select(LdapValueProtectionFor).OfType<LdapValueProtection>()
+            .ToLookup(binding => binding.SinkRole, StringComparer.Ordinal));
+
+    private static LdapValueProtection? LdapValueProtectionFor(JsonElement row)
+    {
+        var sink = row.GetProperty("sink");
+        if (Text(sink, "capability") != "ldap_query" || Text(row, "strategy") != "bounded_local_value" ||
+            !row.TryGetProperty("protection", out var guard) || Text(guard, "application") != "value_transform" ||
+            !Values(guard, "value_roles").Contains("value", StringComparer.Ordinal)) return null;
+        string role = Text(guard, "relation_role");
+        return Values(sink, "input_roles").Contains(role, StringComparer.Ordinal) ? new(role, Text(guard, "capability")) : null;
+    }
 
     internal static readonly Lazy<Dictionary<string, HashSet<string>>> RelationSources = new(() =>
         Relations.Value.ToDictionary(g => g.Key, g => g.SelectMany(r => r.Sources).ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal));

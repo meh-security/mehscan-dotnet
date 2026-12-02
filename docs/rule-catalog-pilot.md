@@ -282,3 +282,11 @@ The two JDBC rules now own their receiver and call shapes in a Kotlin `typed_cal
 The isolated build passed all three authoring trials. The shipped Release suite passed 471 tests. The Release comparison against `d4c10c3` matched complete reports across 37 Kotlin fixtures, including 57 paths and 35 JDBC observations. Six JDBC fixture review-job comparisons also matched. The generated pack differs in the two JDBC entries and manifest. The model transition has a new catalog revision, so rebuild saved inventories before preparing further review work. The compatibility check compares rebuilt Value and Comprehensive requests after verifying each request's binding. [Authoring reference](rule-catalog.md#express-a-matcher-once)
 
 Linux x64 Native AOT matched scan reports and review jobs on the six JDBC fixtures. Both Release and Native AOT matched the offline launcher's initial and continuation prompts and transmitted response schema.
+
+## Kotlin persistence and Spring JDBC
+
+The next slice moves EntityManager and the Spring JDBC template into the typed rule model. A single rule can list several receiver types with a common role map. An individual method can list plain positional call shapes and shapes with a trailing lambda. The counts describe the arguments inside the parentheses.
+
+The tests verify that both persistence package names resolve, that the Spring callback forms capture the SQL argument, and that explicitly typed non-string operands and same-name local receivers are excluded. The existing receiver inheritance tests continue to exercise source-owned overrides and constructor branches.
+
+All 476 Release solution tests passed. The pack comparison against `cae6013` found changes in the two detector entries and the manifest. Expanded call shapes, capture roles and their order matched. Release and Linux x64 Native AOT both matched 37 Kotlin scan reports, including 57 paths and 16 observations from the migrated rules, and six affected review-job reports. Rebuilt Value and Comprehensive request content matched after verifying each inventory binding. The offline launcher reproduced the initial and continuation prompts and response schema. Rebuild inventories for the new catalog revision.

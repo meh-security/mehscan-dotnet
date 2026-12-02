@@ -41,12 +41,13 @@
   capability: database_query
   cwe: [CWE-89]
   match:
-    any:
-      - calls:
-          receiver: $MANAGER
-          methods: [createQuery, createNativeQuery]
-          arguments: ['($QUERY)', '($QUERY, $TYPE)']
-        captures: { query: QUERY }
+    typed_call:
+      receiver: [javax.persistence.EntityManager, jakarta.persistence.EntityManager]
+      methods:
+        createQuery: [1, 2]
+        createNativeQuery: [1, 2]
+      captures:
+        query: { argument: 0, reject_known_non_string: true }
   tags: [kotlin, jvm, sql, persistence]
   ai: &guidance
     investigate:
@@ -130,23 +131,22 @@
   capability: database_query
   cwe: [CWE-89]
   match:
-    any:
-      - pattern: $TEMPLATE.queryForList($QUERY)
-        captures: { query: QUERY }
-      - calls:
-          receiver: $TEMPLATE
-          methods: [queryForList, queryForObject, query]
-          arguments: ['($QUERY, $ARGUMENT)', '($QUERY, $ARGUMENT, $OPTIONS)']
-        captures: { query: QUERY }
-      - patterns:
-          - '$TEMPLATE.update($QUERY)'
-          - '$TEMPLATE.update($QUERY, $ARGUMENT)'
-          - '$TEMPLATE.execute($QUERY)'
-          - '$TEMPLATE.execute($QUERY, $CALLBACK)'
-          - '$TEMPLATE.execute($QUERY, $PARAMETERS, $CALLBACK)'
-          - '$TEMPLATE.execute($QUERY) { $$$BODY }'
-          - '$TEMPLATE.execute($QUERY, $PARAMETERS) { $$$BODY }'
-        captures: { query: QUERY }
+    typed_call:
+      receiver:
+        - org.springframework.jdbc.core.JdbcTemplate
+        - org.springframework.jdbc.core.JdbcOperations
+        - org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
+        - org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations
+      methods:
+        queryForList: [1, 2, 3]
+        queryForObject: [2, 3]
+        query: [2, 3]
+        update: [1, 2]
+        execute:
+          arguments: [1, 2, 3]
+          trailing_lambda: [1, 2]
+      captures:
+        query: { argument: 0, reject_known_non_string: true }
   tags: [kotlin, spring, sql, jdbc]
   ai: *guidance
   provenance:

@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace Mehscan;
 
 internal sealed record RuleSymbol(string Canonical, Dictionary<string, int> Captures);
-internal sealed record TypedCall(string Receiver, Dictionary<string, bool> RejectKnownNonString, string? AfterMatch);
+internal sealed record TypedCall(string[] ReceiverTypes, Dictionary<string, bool> RejectKnownNonString, string? AfterMatch);
 internal sealed record RuleDefinition(string Id, string Kind, string Capability, string Confidence, int Version, string[] Cwe,
     string[] Tags, RuleSymbol[] Symbols, TypedCall? TypedCall = null);
 internal sealed record RulePattern(RuleDefinition Definition, Pattern Pattern, Dictionary<string, string> Captures);
@@ -198,7 +198,9 @@ internal static class RuleCatalog
         var operands = call.GetProperty("captures").EnumerateObject().ToDictionary(role => role.Name,
             role => role.Value.TryGetProperty("reject_known_non_string", out var flag) && flag.GetString() == "true",
             StringComparer.Ordinal);
-        return new(Text(call, "receiver"), operands,
+        string[] receivers = call.GetProperty("receiver").ValueKind == JsonValueKind.Array
+            ? Values(call, "receiver") : [Text(call, "receiver")];
+        return new(receivers, operands,
             call.TryGetProperty("after_match", out var afterMatch) ? afterMatch.GetString() : null);
     }
 

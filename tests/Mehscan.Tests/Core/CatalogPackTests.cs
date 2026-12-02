@@ -114,9 +114,30 @@ public sealed class CatalogPackTests
         Assert.All(patterns, p => Assert.Equal("ARG0", p.GetProperty("captures").GetProperty("query").GetString()));
     }
 
+    [Fact]
+    public void TypedCallKeepsTrailingLambdasSeparateFromPositionalArguments()
+    {
+        using var repo = Fixture();
+        repo.Write("database/kotlin.yml", TypedRule.Replace("receiver: java.sql.Statement",
+            "receiver: [example.Client, example.Operations]", StringComparison.Ordinal)
+            .Replace("executeLargeUpdate: [1, 2]", "executeLargeUpdate: { arguments: [1], trailing_lambda: [1, 2] }", StringComparison.Ordinal));
+        Build(repo, "catalog.zip");
+        using var zip = ZipFile.OpenRead(Path.Combine(repo.Root, "catalog.zip"));
+        using var shard = Read(zip, "rules/kotlin.json");
+        var match = Assert.Single(shard.RootElement.EnumerateArray()).GetProperty("match");
+        Assert.Equal(["example.Client", "example.Operations"],
+            match.GetProperty("typed_call").GetProperty("receiver").EnumerateArray().Select(r => r.GetString()));
+        Assert.Equal(["$RECEIVER.executeQuery($ARG0)", "$RECEIVER.executeLargeUpdate($ARG0)",
+            "$RECEIVER.executeLargeUpdate($ARG0) { $$$BODY }", "$RECEIVER.executeLargeUpdate($ARG0, $ARG1) { $$$BODY }"],
+            match.GetProperty("any").EnumerateArray().Select(p => p.GetProperty("pattern").GetString()));
+    }
+
     [Theory]
     [InlineData("java.sql.Statement", "Statement", "qualified type")]
+    [InlineData("java.sql.Statement", "[java.sql.Statement, java.sql.Statement]", "duplicate typed_call receiver")]
     [InlineData("[1, 2]", "[1, 1]", "duplicate arity")]
+    [InlineData("[1, 2]", "{ callbacks: [1] }", "invalid typed_call shapes")]
+    [InlineData("[1, 2]", "{ trailing_lambda: [0] }", "outside the arguments")]
     [InlineData("argument: 0", "argument: 1", "outside the arguments")]
     [InlineData("reject_known_non_string: true", "reject_known_non_string: maybe", "expected true or false")]
     [InlineData("language: kotlin", "language: java", "supported by the Kotlin pass")]

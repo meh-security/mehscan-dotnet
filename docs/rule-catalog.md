@@ -66,6 +66,15 @@ match:
 
 Add an API or overload with the same role map in `methods`, then test the expected receiver and a same-name lookalike. A new typed rule ID runs through the same Kotlin resolver. The resolver handles the supported declared, inferred and inherited receivers. The argument counts describe positional call shapes.
 
+A receiver can be a list when the same call shapes and capture roles apply to several qualified types. For example, the persistence model accepts both EntityManager packages. Spring also uses trailing lambdas. Declare those separately from the plain call shapes and count only the arguments inside the parentheses. In the example below, the second trailing-lambda form has two arguments before the callback.
+
+```yaml
+methods:
+  execute:
+    arguments: [1, 2, 3]
+    trailing_lambda: [1, 2]
+```
+
 The prepared-statement model explicitly selects `after_match: jdbc_prepared_uses`. This calls `AddPreparedUses` in `KotlinOperands.cs` to track bindings, execution and lifecycle events on the same receiver. Change that implementation and its fixture when the lifecycle analysis changes. [Prepared-statement model](../rules/database/kotlin-queries.yml) · [Prepared-use analysis](../Mehscan/Languages/Kotlin/KotlinOperands.cs)
 
 Keep one explicit `pattern` for a unique shape. Use `patterns` for an ordered list with a common role map. Use `calls` when every listed method accepts every listed argument shape with the same roles. Method order is outermost, argument order innermost. A signature that binds a different operand gets a separate entry.

@@ -197,9 +197,11 @@ internal static class CatalogCompiler
     {
         if (call.Any(p => p.Key is not ("receiver" or "methods" or "captures" or "after_match")))
             throw new InvalidDataException("unknown typed_call field");
-        var receiver = Required(call, "receiver");
-        if (!Regex.IsMatch(receiver, @"\A[A-Za-z_]\w*(\.[A-Za-z_]\w*)+\z"))
+        string[] receivers = call["receiver"] is JsonArray ? Strings(call, "receiver") : [Required(call, "receiver")];
+        if (receivers.Any(receiver => !Regex.IsMatch(receiver, @"\A[A-Za-z_]\w*(\.[A-Za-z_]\w*)+\z")))
             throw new InvalidDataException("typed_call receiver must be a qualified type");
+        if (receivers.Distinct(StringComparer.Ordinal).Count() != receivers.Length)
+            throw new InvalidDataException("duplicate typed_call receiver");
         if (call["methods"] is not JsonObject { Count: > 0 } methods)
             throw new InvalidDataException("typed_call requires methods");
         if (call["captures"] is not JsonObject { Count: > 0 } roles)
@@ -218,19 +220,34 @@ internal static class CatalogCompiler
         }
 
         if (call.ContainsKey("after_match") &&
-            (Required(call, "after_match") != "jdbc_prepared_uses" || receiver != "java.sql.Connection" ||
+            (Required(call, "after_match") != "jdbc_prepared_uses" || receivers is not ["java.sql.Connection"] ||
              Required(rule, "kind") != "sink" || Required(rule, "capability") != "database_query" ||
              !positions.TryGetValue("query", out int query) || query != 0 ||
-             methods.Any(p => p.Key is not ("prepareStatement" or "prepareCall"))))
+             methods.Any(p => p.Key is not ("prepareStatement" or "prepareCall") ||
+                 p.Value is JsonObject shape && shape.ContainsKey("trailing_lambda"))))
             throw new InvalidDataException("jdbc_prepared_uses requires a JDBC preparation sink with query at argument 0");
 
         var patterns = new JsonArray();
-        foreach (var (method, _) in methods)
+        foreach (var (method, shape) in methods)
         {
             if (!Regex.IsMatch(method, @"\A[A-Za-z_]\w*\z"))
                 throw new InvalidDataException($"invalid typed_call method '{method}'");
+            if (shape is JsonObject forms)
+            {
+                if (forms.Count == 0 || forms.Any(p => p.Key is not ("arguments" or "trailing_lambda")))
+                    throw new InvalidDataException($"invalid typed_call shapes for method '{method}'");
+                if (forms.ContainsKey("arguments")) AddPatterns(method, Strings(forms, "arguments"), "");
+                if (forms.ContainsKey("trailing_lambda"))
+                    AddPatterns(method, Strings(forms, "trailing_lambda"), " { $$$BODY }");
+            }
+            else AddPatterns(method, Strings(methods, method), "");
+        }
+        return patterns;
+
+        void AddPatterns(string method, string[] counts, string suffix)
+        {
             var arities = new HashSet<int>();
-            foreach (string value in Strings(methods, method))
+            foreach (string value in counts)
             {
                 int arity = JvmArgumentNumber(value);
                 if (!arities.Add(arity)) throw new InvalidDataException($"duplicate arity for typed_call method '{method}'");
@@ -239,10 +256,9 @@ internal static class CatalogCompiler
                 var arguments = string.Join(", ", Enumerable.Range(0, arity).Select(i => $"$ARG{i}"));
                 var captures = new JsonObject();
                 foreach (var (role, position) in positions) captures.Add(role, $"ARG{position}");
-                patterns.Add(new JsonObject { ["pattern"] = $"$RECEIVER.{method}({arguments})", ["captures"] = captures });
+                patterns.Add(new JsonObject { ["pattern"] = $"$RECEIVER.{method}({arguments}){suffix}", ["captures"] = captures });
             }
         }
-        return patterns;
     }
 
     private static int JvmArgumentNumber(string value) =>

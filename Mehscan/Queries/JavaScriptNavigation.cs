@@ -55,8 +55,7 @@ internal sealed class JavaScriptNavigation
     {
         string relative = path.Replace('\\', '/');
         while (relative.StartsWith("./", StringComparison.Ordinal)) relative = relative[2..];
-        if (relative.StartsWith('/') || relative.Contains(':') || relative.Split('/').Contains(".."))
-            throw new ArgumentException("Query path must stay inside the scan root");
+        Repository.RequireRelativeQueryPath(relative);
         return files.TryGetValue(relative, out var file) ? file : throw new IOException($"File '{relative}' was not found under the scan root");
     }
 

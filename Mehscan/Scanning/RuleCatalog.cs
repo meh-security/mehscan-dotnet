@@ -16,19 +16,19 @@ internal static class RuleCatalog
 {
     private const string ArchiveWriteId = "cwe-22-archive-entry-to-filesystem-write";
     private static readonly Lazy<Dictionary<Language, Lazy<JsonElement>>> Shards = new(() =>
-        CatalogPack.Bundled.Members.EnumerateArray().Select(row => Text(row, "language")).Distinct(StringComparer.Ordinal)
+        CatalogPack.Current.Members.EnumerateArray().Select(row => Text(row, "language")).Distinct(StringComparer.Ordinal)
             .ToDictionary(name => Enum.Parse<Language>(name, true),
-                name => new Lazy<JsonElement>(() => CatalogPack.Bundled.Read($"rules/{name}.json"))));
+                name => new Lazy<JsonElement>(() => CatalogPack.Current.Read($"rules/{name}.json"))));
 
     private static string Text(JsonElement row, string field) => row.GetProperty(field).GetString()!;
     private static string[] Values(JsonElement row, string field) =>
         row.TryGetProperty(field, out var list) && list.ValueKind != JsonValueKind.Null
             ? list.EnumerateArray().Select(item => item.GetString()!).ToArray() : [];
 
-    private static readonly Lazy<JsonElement> Guidance = new(() => CatalogPack.Bundled.Read("guidance.json"));
-    private static readonly Lazy<JsonElement> RelationRows = new(() => CatalogPack.Bundled.Read("relations.json"));
+    private static readonly Lazy<JsonElement> Guidance = new(() => CatalogPack.Current.Read("guidance.json"));
+    private static readonly Lazy<JsonElement> RelationRows = new(() => CatalogPack.Current.Read("relations.json"));
     internal static readonly Lazy<Dictionary<string, (Language Language, string[] Cwes, string[] Guidance)>> Metadata = new(() =>
-        CatalogPack.Bundled.Members.EnumerateArray().ToDictionary(row => Text(row, "id"), row =>
+        CatalogPack.Current.Members.EnumerateArray().ToDictionary(row => Text(row, "id"), row =>
             (Enum.Parse<Language>(Text(row, "language"), true), Values(row, "cwe"),
              Values(Guidance.Value.GetProperty(Text(row, "id")).GetProperty("ai"), "investigate")), StringComparer.Ordinal));
 
@@ -43,7 +43,7 @@ internal static class RuleCatalog
 
     internal static JsonObject List(string? cwe, string? language, string? capability)
     {
-        var pack = CatalogPack.Bundled;
+        var pack = CatalogPack.Current;
         var rules = new JsonArray();
         bool includeCsharp = language == null || string.Equals(language, "csharp", StringComparison.OrdinalIgnoreCase);
         var listed = new HashSet<string>(StringComparer.Ordinal);
@@ -104,7 +104,7 @@ internal static class RuleCatalog
     internal static JsonObject Explain(string id, JsonElement? evidenceReport = null)
     {
         if (id == CsharpDocument.InputFlowId) return CsharpRelationship();
-        var pack = CatalogPack.Bundled;
+        var pack = CatalogPack.Current;
         var relations = RelationRows.Value;
         foreach (var relation in relations.EnumerateArray())
             if (Text(relation, "id") == id)

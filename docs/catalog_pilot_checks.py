@@ -2,11 +2,14 @@
 import argparse
 import hashlib
 import json
+import os
+import shutil
 import zipfile
 import subprocess
 import tempfile
 from pathlib import Path
 from difflib import unified_diff
+from unittest.mock import patch
 
 
 def compare(label, before, after):
@@ -121,8 +124,9 @@ def explanations(baseline, executable):
     print(f"PASS: catalog explain reproduced {count} rules and {len(relations)} relationships")
 
 
-def check_inventory_refused(executable, root, inventory, ids, output):
-    rejected = subprocess.run([str(executable.resolve()), "investigate", "review-bundles",
+def check_inventory_refused(executable, root, inventory, ids, output, catalog=None):
+    prefix = ["--catalog", str(catalog)] if catalog is not None else []
+    rejected = subprocess.run([str(executable.resolve()), *prefix, "investigate", "review-bundles",
                                str(root), "--inventory", str(inventory), "--review-ids", ids,
                                "--output", str(output)], capture_output=True, text=True, timeout=120)
     if rejected.returncode == 0 or "Rule catalog changed" not in rejected.stderr or output.exists():
@@ -201,6 +205,78 @@ class Catalog : ControllerBase {
             if prepare(rebuilt, policy, "rebuilt") != original[policy]:
                 raise ValueError(f"rebuilt {policy} selection or bound requests differ")
         print("PASS: incompatible inventory rejected and rebuilt Value and Comprehensive requests matched")
+
+
+def check_external_catalog(executable, pack, compiler):
+    checkout = Path(__file__).resolve().parents[1]
+    with tempfile.TemporaryDirectory(prefix="mehscan-external-catalog-") as temp:
+        work = Path(temp)
+        source = work / "source"
+        source.mkdir()
+        (source / "Catalog.cs").write_text("""using System.Data.SqlClient;
+using System.IO;
+class Catalog {
+    object Query(string statement) => new SqlCommand(statement);
+    string Directory() => Path.GetFullPath("books");
+}
+""", encoding="utf-8")
+        scan = ["scan", source, "--format", "evidence"]
+        bundled = invoke(executable, scan)
+        with patch.dict(os.environ, {"MEHSCAN_CATALOG": str(pack.resolve())}):
+            if invoke(executable, scan) != bundled:
+                raise ValueError("standalone pack differs from the embedded catalog")
+
+        original = work / "original"
+        invoke(executable, ["investigate", "review-inventory", source, "--output", original])
+        queue = ["investigate", "review-inventory-list", "--selection", "comprehensive", "--inventory"]
+        reviews = invoke(executable, [*queue, original])["entries"]
+        if not reviews:
+            raise ValueError("catalog fixture must have an admitted review question")
+
+        rule_id = "csharp-external-fixture-path"
+        rules = work / "rules"
+        shutil.copytree(checkout / "rules", rules)
+        (rules / "filesystem/external-fixture.yml").write_text(f"""- id: {rule_id}
+  csharp_passes: [Archive]
+  version: 1
+  title: External catalog fixture
+  language: csharp
+  kind: validation
+  capability: path_canonicalization
+  confidence: medium
+  cwe: [CWE-22]
+  match:
+    any:
+      - pattern: 'Path.GetFullPath($PATH)'
+        captures: {{ path: PATH }}
+  ai: {{}}
+  provenance: {{ note: External catalog fixture }}
+""", encoding="utf-8")
+        revised = work / "updated.zip"
+        subprocess.run(["dotnet", compiler.resolve(), rules, checkout / "Mehscan/Contracts/review-questions.json", revised],
+                       check=True, timeout=120)
+        override = ["--catalog", revised]
+        with patch.dict(os.environ, {"MEHSCAN_CATALOG": str(pack.resolve())}):
+            observed = invoke(executable, [*override, *scan])["evidence"]
+            if [row["rule_id"] for row in observed if row["rule_id"] == rule_id] != [rule_id]:
+                raise ValueError("modified ZIP did not add the rule to the installed engine")
+        if any(row["rule_id"] == rule_id for row in bundled["evidence"]):
+            raise ValueError("fixture rule must be exclusive to the modified catalog")
+        explanation = invoke(executable, [*override, "catalog", "explain", rule_id])
+        if explanation["source"] != "rules/filesystem/external-fixture.yml":
+            raise ValueError("catalog explain read a different pack than the scan")
+
+        ids = ",".join(row["review_id"] for row in reviews)
+        check_inventory_refused(executable, source, original, ids, work / "stale", catalog=revised)
+        updated = work / "rebuilt"
+        invoke(executable, [*override, "investigate", "review-inventory", source, "--output", updated])
+        if invoke(executable, [*queue, updated])["entries"] != reviews:
+            raise ValueError("new observation changed the fixture's review queue")
+        output = work / "bundles"
+        invoke(executable, [*override, "investigate", "review-bundles", source, "--inventory", updated,
+                            "--review-ids", ids, "--output", output])
+        bound_requests(output, updated)
+        print("PASS: rebuilt catalog adds a live rule, rejects the prior inventory, and prepares bundles with the new binding")
 
 
 def parity(baseline, candidate, catalog_changed=False, php=False):
@@ -308,11 +384,12 @@ function catalog(PDO $pdo, string $lookup, bool $archive) {
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["contracts", "pack", "cli", "explain", "layout", "inventory"])
+    parser.add_argument("mode", choices=["contracts", "pack", "cli", "explain", "layout", "inventory", "external"])
     parser.add_argument("baseline", type=Path, help="baseline checkout, pack ZIP, or CLI executable")
     parser.add_argument("candidate", nargs="?", type=Path, help="candidate checkout, pack ZIP, or CLI executable")
     parser.add_argument("--catalog-changed", action="store_true", help="Compare rebuilt inventories after an expected catalog revision change")
     parser.add_argument("--php", action="store_true", help="Add the managed PHP fixture to the CLI parity comparison")
+    parser.add_argument("--compiler", type=Path, help="Path to the built CatalogPack.dll for external mode")
     args = parser.parse_args()
     if args.mode == "inventory":
         if args.candidate is not None:
@@ -328,5 +405,9 @@ if __name__ == "__main__":
         explanations(args.baseline, args.candidate)
     elif args.mode == "layout":
         layout(args.baseline, args.candidate)
+    elif args.mode == "external":
+        if args.compiler is None:
+            parser.error("external mode requires --compiler")
+        check_external_catalog(args.baseline, args.candidate, args.compiler)
     else:
         parity(args.baseline, args.candidate, args.catalog_changed, args.php)

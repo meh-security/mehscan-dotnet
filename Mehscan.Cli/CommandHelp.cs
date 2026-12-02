@@ -5,6 +5,9 @@ internal static partial class Program
     private const string Help = """
         mehscan (.NET 11 port)
 
+        mehscan --catalog PACK.zip COMMAND [ARGS]
+        MEHSCAN_CATALOG=PACK.zip selects the catalog for a series of commands.
+
         mehscan report (--run DIR [--source-root ROOT] | --project-run FILE) [--responses DIR] [--reviewer NAME] [--allow-partial true|false]
                        [--include-dismissed true|false] [--format json|sarif|markdown|json-sarif] [--output FILE]
         mehscan report --close-receipt FILE [--format json|sarif|markdown|json-sarif] [--output FILE]

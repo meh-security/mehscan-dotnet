@@ -1,6 +1,20 @@
 # Authoring and inspecting the .NET rule catalog
 
-The .NET build compiles the YAML under `rules/` and the review-question contract into the CLI's embedded ZIP. The scanner, review renderer and inspection commands read the expanded pack.
+The .NET build compiles the YAML under `rules/` and the review-question contract into the CLI's default catalog ZIP. The scanner, review renderer and inspection commands can also load a separately built ZIP.
+
+## Build and load a standalone catalog
+
+Build the compiler once with the .NET 11 SDK. Run the same compiler again after YAML or review-question edits to produce a new catalog without rebuilding the scanner.
+
+```sh
+dotnet build tools/CatalogPack -c Release
+dotnet tools/CatalogPack/bin/Release/net11.0/CatalogPack.dll \
+  rules Mehscan/Contracts/review-questions.json rule-catalog.zip
+mehscan --catalog ./rule-catalog.zip catalog explain kotlin-jdbc-prepare-query
+mehscan --catalog ./rule-catalog.zip scan ./project --format json
+```
+
+Set `MEHSCAN_CATALOG` to an absolute ZIP path for a workflow that invokes the scanner several times, including review workers. The global `--catalog` option overrides the environment for one invocation. Each process reads the selected ZIP once into memory and decompresses individual sections on demand. Use one versioned ZIP path throughout a review. Changing the catalog's semantic revision requires rebuilding the inventory, and the reviewer continues to use its pinned response schema.
 
 ## Find the owning family
 

@@ -8,6 +8,7 @@ internal static partial class Program
     {
         try
         {
+            args = SelectCatalog(args);
             if (args.Length == 0 || args[0] is "help" or "--help" or "-h")
                 Console.WriteLine(Help);
             else if (args is ["version" or "--version" or "-V"])
@@ -26,6 +27,24 @@ internal static partial class Program
             Console.Error.WriteLine($"error: {e.Message}");
             return 2;
         }
+    }
+
+    private static string[] SelectCatalog(string[] args)
+    {
+        string? path = Environment.GetEnvironmentVariable(CatalogPack.EnvironmentVariable);
+        if (args is ["--catalog", ..])
+        {
+            if (args.Length < 3 || string.IsNullOrWhiteSpace(args[1]) || args[1].StartsWith("--", StringComparison.Ordinal))
+                throw new ArgumentException("Expected mehscan --catalog PACK.zip COMMAND");
+            path = args[1];
+            args = args[2..];
+        }
+        if (!string.IsNullOrEmpty(path))
+        {
+            Environment.SetEnvironmentVariable(CatalogPack.EnvironmentVariable, Path.GetFullPath(path));
+            _ = CatalogPack.Current.Revision;
+        }
+        return args;
     }
 
     private static void Run(string[] args)

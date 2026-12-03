@@ -52,11 +52,14 @@ public sealed class ScriptReviewIdentityTests
         {
             string output = Path.Combine(artifacts.Root, stage);
             ReviewBundles.CreateInventory(source.Root, output, false, null, "fixture/argument-identity", null, out _);
-            return JsonNode.Parse(File.ReadAllText(Path.Combine(output, "scan-cache.json")))!
-                ["identity_catalog"]!["subjects"]!.AsObject().Select(row => row.Value!)
-                .Where(row => ((string?)row["occurrence"]!["weakness_identity"])?.EndsWith("-auth-cookie-missing-secure",
-                    StringComparison.Ordinal) == true && (string?)row["relationship_scope"]!["kind"] == "source_to_operation")
-                .ToArray();
+            var subjects = JsonNode.Parse(File.ReadAllText(Path.Combine(output, "scan-cache.json")))!
+                ["identity_catalog"]!["subjects"]!.AsObject().Where(row =>
+                    ((string?)row.Value!["occurrence"]!["weakness_identity"])?.EndsWith("-auth-cookie-missing-secure",
+                        StringComparison.Ordinal) == true && (string?)row.Value["relationship_scope"]!["kind"] == "source_to_operation").ToArray();
+            if (stage == "baseline")
+                ReviewBundles.BuildRun(source.Root, Path.Combine(artifacts.Root, "bundles"), 6, false, 128_000, 5, null,
+                    new(Inventory: output, ReviewIds: subjects.Select(row => row.Key).ToArray()), null);
+            return subjects.Select(row => row.Value!).ToArray();
         }
 
         static string Key(JsonNode operation) => operation["structural_context"]!.ToJsonString();

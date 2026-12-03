@@ -297,7 +297,7 @@ mehscan memory review-delta --project-run ../head/project-run.json --baseline ..
 
 The report pairs unique review subjects and lists `review_ids_to_recheck` with the observed changes in scanner evidence, dependent files, cited ranges, identifier references, or review premises. Pending judgments and ambiguous bindings require review. Prior reviews with no verified counterpart remain visible in `unmatched_baseline_reviews`. A `dependencies_unchanged` result describes the recorded observations. Decision admission and exact memory reuse continue through the regular review workflow.
 
-For JavaScript, TypeScript and TSX paths where the source is a direct argument of a uniquely identified call, the argument position helps identify the source use. Identical duplicate calls still require review. If an older baseline captured a different subject key, the comparison schedules a recheck under the new binding.
+For JavaScript, TypeScript and TSX paths where the source is a direct argument of a uniquely identified call, the argument position helps identify the source use. Identical duplicate calls still require review. Bundle preparation uses the identity recorded in a saved inventory. If an older baseline captured a different subject key, the comparison schedules a recheck under the new binding.
 
 Use `investigate review-ledger --inventory DIR --history RUN_ROOT[,RUN_ROOT] --output ledger.json` to consolidate completed decisions from earlier runs. Each history root supplies its inventory overview and bound review requests. Conflicting decisions stay open.
 

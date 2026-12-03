@@ -60,7 +60,8 @@ internal static partial class ReviewBundles
     private static bool ReviewBoundary(JsonObject e) => Str(e["kind"]) is "sink" or "sensitive_operation" or "security_configuration" &&
         Words(e,"cwe_candidates").Any() && !Tagged(e, PythonDocument.MutationTag);
 
-    private static void BuildReviewEntries(Dictionary<string, SourceFile> files, JsonObject scan, JsonObject catalog, JsonObject inventory, bool material, ReviewJobInputs? job = null, int markerPage = 0)
+    private static void BuildReviewEntries(Dictionary<string, SourceFile> files, JsonObject scan, JsonObject catalog, JsonObject inventory,
+        bool material, ReviewJobInputs? job = null, int markerPage = 0, JsonObject? savedSubjects = null)
     {
         var order = ChangedSnapshot.PathOrder;
         var observations = Objects(scan["evidence"]).ToArray();
@@ -149,7 +150,9 @@ internal static partial class ReviewBundles
             pathOwned.UnionWith(used);
             string id = "review-" + Str(candidate["id"])![5..];
             if (job != null) job.Paths.Add(id, candidate);
-            subjects[id] = PathSubject(catalog, candidate, Index);
+            // Selected bundles reproduce the identity strategy of their saved
+            // inventory before comparing the recomputed subject with it.
+            subjects[id] = PathSubject(catalog, candidate, Index, savedSubjects == null || HasCallArgumentIdentity(savedSubjects[id]));
             var entry = InventoryEntry(anchor, id, "path", Str(candidate["state"])!, Str(anchor["enclosing_symbol"]));
             entry["cwe_candidates"] = Copy(candidate["cwe_candidates"]);
             if (Str(candidate["state"]) == "protected" && files[EvidencePath(anchor)].Language == AstGrep.Language.Python)

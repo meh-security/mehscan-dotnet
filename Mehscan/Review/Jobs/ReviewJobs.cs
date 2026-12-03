@@ -40,7 +40,8 @@ internal static partial class ReviewBundles
             profile?.Finish("source_load");
             var scanResult = selection.Cache["scan"]!.AsObject();
             cache = new JsonObject { ["source_fingerprint"] = currentSource, ["identity_catalog"] = identity };
-            BuildReviewEntries(files, scanResult, identity, cache, material, inputs, checked((int)Num(selection.Cache["marker_admission"]!["page"])!.Value));
+            BuildReviewEntries(files, scanResult, identity, cache, material, inputs,
+                checked((int)Num(selection.Cache["marker_admission"]!["page"])!.Value), selection.Cache["identity_catalog"]!["subjects"]!.AsObject());
             cache["scan"] = scanResult.DeepClone();
             cache["identity_catalog"] = FindingContract.ReadInventory(JsonSerializer.SerializeToElement(identity, OutputContext.Default.JsonObject), "ReviewIdentityCatalog");
         }

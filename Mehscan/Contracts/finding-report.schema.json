@@ -283,6 +283,7 @@
       "type": "object",
       "properties": {
         "source_review_cases": {"type": "array", "items": {"$ref": "#/$defs/SourceReviewCase"}, "default": [], "x-omit-default": true},
+        "modeled_review": {"anyOf": [{"$ref": "#/$defs/ModeledReview"}, {"type": "null"}], "default": null, "x-omit-default": true},
         "decision_records": {"type": "array", "items": {"$ref": "#/$defs/ReviewDecisionRecord"}, "default": [], "x-omit-default": true},
         "schema_version": {"type": "string"},
         "report_kind": {"type": "string"},
@@ -297,6 +298,62 @@
         "quality_warnings": {"type": "array", "items": {"type": "string"}, "default": [], "x-omit-default": true}
       },
       "required": ["schema_version", "report_kind", "tool", "scan", "triage", "summary", "findings", "review_required"]
+    },
+    "ModeledReview": {
+      "type": "object",
+      "properties": {
+        "model_id": {"type": "string"},
+        "revision": {"type": "string"},
+        "artifact_sha256": {"type": "string"},
+        "deployment": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        "state": {"enum": ["planned", "in_progress", "finished", "interrupted"]},
+        "scope": {"type": "string"},
+        "coverage_limits": {"type": "array", "items": {"type": "string"}},
+        "stop_reason": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        "summary": {
+          "type": "object",
+          "properties": {
+            "satisfied": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+            "violated": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+            "excluded": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+            "deferred": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+            "unstarted": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615}
+          },
+          "required": ["satisfied", "violated", "excluded", "deferred", "unstarted"]
+        },
+        "checks": {"type": "array", "items": {"$ref": "#/$defs/ModeledReportCheck"}}
+      },
+      "required": ["model_id", "revision", "artifact_sha256", "deployment", "state", "scope", "coverage_limits", "stop_reason", "summary", "checks"]
+    },
+    "ModeledReportCheck": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string"},
+        "revision": {"type": "string"},
+        "question": {"type": "string"},
+        "status": {"enum": ["unstarted", "satisfied", "violated", "excluded", "deferred"]},
+        "answer": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "missing_fact": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "deployment": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "x-omit-default": true},
+        "review_ids": {"type": "array", "items": {"type": "string"}},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/ModeledReportEvidence"}}
+      },
+      "required": ["id", "revision", "question", "status", "review_ids", "evidence"]
+    },
+    "ModeledReportEvidence": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string"},
+        "statement": {"type": "string"},
+        "artifact": {"enum": ["source", "deployment"]},
+        "path": {"type": "string"},
+        "first_line": {"type": "integer", "minimum": 1, "maximum": 18446744073709551615},
+        "last_line": {"type": "integer", "minimum": 1, "maximum": 18446744073709551615},
+        "sha256": {"type": "string"},
+        "deployment": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        "withdrawn": {"type": "boolean", "default": false, "x-omit-default": true}
+      },
+      "required": ["id", "statement", "artifact", "path", "first_line", "last_line", "sha256", "deployment"]
     },
     "FindingReportScan": {
       "type": "object",

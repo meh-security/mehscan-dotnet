@@ -20,6 +20,7 @@ internal static partial class ReviewBundles
         var origin = draft.GetProperty("origin");
         Require(Text(origin, "kind") == "comprehensive_follow_up", "Expected a Comprehensive follow-up model");
         var checks = ModelRows(draft, "checks");
+        var evidence = ModelRows(draft, "evidence");
         var flows = Array(draft, "flows").ToArray();
         string stage = Text(draft.GetProperty("scope"), "state");
         string? scopeDeployment = ModelNullableText(draft.GetProperty("scope"), "deployment");
@@ -27,6 +28,11 @@ internal static partial class ReviewBundles
         {
             string? target = ModelNullableText(check, "deployment") ?? scopeDeployment;
             Require(target == null || target == Str(binding["deployment"]), "A checkpoint answer requires its bound deployment");
+            var references = ModelStrings(check, "evidence_ids").Select(id => evidence[id]).ToArray();
+            Require(!references.Any(e => e.TryGetProperty("withdrawn", out var withdrawn) && withdrawn.GetBoolean()),
+                "A checkpoint answer cannot rely on withdrawn evidence");
+            Require(target == null || references.Any(e => Text(e, "artifact") == "deployment" && ModelNullableText(e, "deployment") == target),
+                "A checkpoint answer requires deciding evidence for its deployment");
         }
         Require(flows.Length > 0 && checks.Values.All(c => ModelStrings(c, "review_ids").All(id => binding["subjects"]![id] != null)),
             "A checkpoint requires modeled flows and review IDs from its inventory");
@@ -80,6 +86,16 @@ internal static partial class ReviewBundles
                 using var cmd = db.CreateCommand();
                 cmd.Transaction = tx;
                 SharingBinding(cmd, snapshot.Repository);
+                if (Str(checkpoint["parent_revision"]) is {} parent)
+                {
+                    var saved = ReadModelRevision(cmd, snapshot.RepositoryId, Str(checkpoint["model_id"])!, parent) ??
+                        throw new InvalidDataException("Checkpoint parent is missing from the model archive");
+                    using var previous = ParseIntake(saved.Bytes);
+                    var before = previous.RootElement;
+                    Require(ModelRows(before, "checks").Keys.All(checks.ContainsKey) &&
+                        ModelRows(before, "flows").Keys.All(ModelRows(draft, "flows").ContainsKey),
+                        "A checkpoint must retain earlier flows and checks. Record an exclusion or deferral to account for scope changes.");
+                }
                 SaveModel(cmd, snapshot, source, input, bytes, draft, null, evidenceDirectory);
                 tx.Commit();
             }

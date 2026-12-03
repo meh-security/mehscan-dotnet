@@ -126,7 +126,9 @@ internal static partial class ReviewBundles
                 bool currentEvidence = evidence.Count > 0 && evidence.All(e => Str(e!["availability"]) == "current");
                 bool deployEvidence = scope == null || evidence.Any(e => Str(e!["artifact"]) == "deployment" && Str(e["deployment"]) == scope);
                 bool canDecide = currentEvidence && deployEvidence;
-                string status = Str(check["status"])!, reason = Str(check["missing_fact"]) ?? "Check the named requirement using its cited evidence.";
+                string? missingFact = Str(check["missing_fact"]);
+                string? outdatedReason = EvidenceChangeReason(evidence);
+                string status = Str(check["status"])!, reason = missingFact ?? "Check the named requirement using its cited evidence.";
                 string? answer = null;
                 var previous = prior[(id, checkId)].LastOrDefault();
                 if (previous != null || SettledModelStatus(status))
@@ -141,24 +143,27 @@ internal static partial class ReviewBundles
                     else
                     {
                         status = "reopened";
-                        reason = AvailabilityReason(evidence, deployEvidence) ?? "The requirement or deciding evidence changed.";
+                        reason = outdatedReason ?? AvailabilityReason(evidence, deployEvidence) ?? "The requirement or deciding evidence changed.";
                     }
                 }
                 else if (!canDecide || status == "deferred")
                 {
                     status = "deferred";
-                    reason = Str(check["missing_fact"]) ?? AvailabilityReason(evidence, deployEvidence) ?? reason;
+                    reason = outdatedReason != null ? outdatedReason + " Revalidate the scope before using the recorded question." :
+                        missingFact ?? AvailabilityReason(evidence, deployEvidence) ?? reason;
                 }
                 else status = "open";
 
-                result.Add(new()
+                var row = new JsonObject
                 {
                     ["model_id"] = id, ["model_revision"] = revision, ["check_id"] = checkId, ["check_revision"] = checkRevision,
                     ["kind"] = Copy(check["kind"]), ["deployment"] = deployment, ["required_deployment"] = scope, ["basis_id"] = basis,
                     ["flows"] = flows, ["question"] = Copy(check["question"]), ["parameters"] = Copy(check["parameters"]),
                     ["status"] = status, ["answer"] = answer, ["reason"] = reason, ["can_decide"] = canDecide,
                     ["last_decision_id"] = Copy(previous?["decision_id"]), ["review_ids"] = Copy(check["review_ids"]), ["evidence"] = evidence
-                });
+                };
+                if (outdatedReason != null && missingFact != null) row["historical_missing_fact"] = missingFact;
+                result.Add(row);
             }
         }
         return result.ToArray();
@@ -166,11 +171,13 @@ internal static partial class ReviewBundles
 
     private static string? AvailabilityReason(JsonArray rows, bool deployEvidence)
     {
-        var unavailable = rows.FirstOrDefault(e => Str(e!["availability"]) != "current");
-        if (unavailable != null) return $"Deciding evidence {Str(unavailable["id"])} is {Str(unavailable["availability"])}.";
         if (!deployEvidence) return "Deciding evidence for this deployment is missing.";
         return rows.Count == 0 ? "Deciding evidence has not been cited." : null;
     }
+
+    private static string? EvidenceChangeReason(JsonArray rows) =>
+        rows.FirstOrDefault(e => Str(e!["availability"]) != "current") is {} unavailable ?
+            $"Deciding evidence {Str(unavailable["id"])} is {Str(unavailable["availability"])}." : null;
 
     private static bool SettledModelStatus(string status) => status is "satisfied" or "violated" or "excluded";
 

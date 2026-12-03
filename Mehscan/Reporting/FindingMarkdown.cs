@@ -12,6 +12,11 @@ internal static partial class ClosedReport
         var triage = report["triage"]!;
         var summary = report["summary"]!;
         var work = triage["work"]!;
+        var model = report["modeled_review"];
+        var modeledChecks = model == null ? [] : Items(model, "checks").ToArray();
+        var pendingModel = modeledChecks.Where(ModelCheckPending).ToArray();
+        var sourceChecks = IndependentSourceChecks(report).ToArray();
+        var pendingSource = sourceChecks.Where(SourceCheckPending).ToArray();
         void Line(string value = "") => text.Append(value).Append('\n');
 
         Line($"- Scanner: {Escape(S(report["tool"]!, "name"))} {Escape(S(report["tool"]!, "version"))}");
@@ -24,6 +29,10 @@ internal static partial class ClosedReport
         Line($"| Review required | {summary["review_required"]} | A named missing fact can change the verdict |");
         Line($"| Not issues | {summary["dismissed"]} | Supplied evidence did not establish the reviewed weakness |");
         Line($"| Decisions reviewed | {summary["reviewed"]} | {summary["issue_decisions"]} issue, {summary["needs_review_decisions"]} needs review, {summary["not_issue_decisions"]} not issue |");
+        if (model?["summary"] is {} modeled)
+            Line($"| Modeled checks | {modeledChecks.Length} | {modeled["violated"]} violated, {modeled["satisfied"]} satisfied, {modeled["excluded"]} excluded, {pendingModel.Length} pending |");
+        if (sourceChecks.Length > 0)
+            Line($"| Named source checks | {sourceChecks.Length} | {sourceChecks.Count(c => S(c, "status") == "violated")} violated, {pendingSource.Length} pending |");
         int Count(string key) => work[key]!.AsArray().Count;
         if (N(work, "scheduled_review_count") != 0 || Count("missing_review_ids") != 0 || Count("invalid_review_ids") != 0)
             Line($"| Review work | {work["completed_review_count"]}/{work["scheduled_review_count"]} scheduled completed; {work["admitted_review_count"]} admitted | {work["accepted_investigation_count"]} accepted investigation traces; {Count("deferred_review_ids")} deferred, {Count("blocked_review_ids")} blocked, {Count("truncated_review_ids")} truncated, {Count("missing_review_ids")} missing, {Count("invalid_review_ids")} invalid |");
@@ -45,15 +54,41 @@ internal static partial class ClosedReport
 
         Line("\n## Review next\n");
         var outstanding = Items(report, "review_required").ToArray();
-        if (outstanding.Length == 0) Line("No findings require additional review.");
-        else
+        bool modelOpen = model != null && S(model, "state") != "finished";
+        if (outstanding.Length == 0 && pendingModel.Length == 0 && pendingSource.Length == 0 && !modelOpen)
+            Line(model == null && sourceChecks.Length == 0 ? "No findings require additional review." : "No checks require additional review.");
+        if (modelOpen) Line($"Complete the modeled review checkpoint ({Label(model!, "state")}).");
+        if (outstanding.Length > 0)
         {
             Line("Resolve these evidence gaps first. Each check names the fact needed to reach a decisive verdict.\n");
             for (int i = 0; i < outstanding.Length; i++) Finding(text, i + 1, [outstanding[i]], true);
         }
-        SourceCases(text, report);
+        foreach (var check in pendingModel.Concat(pendingSource))
+        {
+            var fact = (string?)check["missing_fact"] ?? (string?)check["next_deciding_fact"];
+            Line($"- **{Label(check, "status")}** {Description(S(check, "question"))} ({Code(S(check, "id"))})" +
+                (fact == null ? "" : " — " + Description(fact)));
+        }
+        if (model != null)
+        {
+            Line($"\n## Modeled review\n\n{Code(S(model, "model_id"))} revision {Code(S(model, "revision"))}. Checkpoint {Label(model, "state")}.");
+            if (model["deployment"] is {} deployment) Line($"\nDeployment {Code(deployment.GetValue<string>())}.");
+            Line("\n" + Description(S(model, "scope")));
+            foreach (string limit in Strings(model, "coverage_limits")) Line("- " + Description(limit));
+            if (model["stop_reason"] is {} stop) Line("\n" + Description(stop.GetValue<string>()));
+            foreach (var check in modeledChecks)
+            {
+                Line($"\n- **{Label(check, "status")}** {Description(S(check, "question"))} ({Code(S(check, "id"))})");
+                if (check["answer"] is {} answer) Line("  - " + Description(answer.GetValue<string>()));
+                foreach (var cite in Items(check, "evidence"))
+                    Line($"  - {Code($"{cite["path"]}:{cite["first_line"]}-{cite["last_line"]}")} ({Label(cite, "artifact")})" +
+                        ((bool?)cite["withdrawn"] == true ? " — withdrawn" : ""));
+            }
+        }
+        SourceCases(text, report, modeledChecks.Select(CheckIdentity).ToHashSet());
         Line("\n## Confirmed issues\n");
-        if (report["findings"]!.AsArray().Count == 0) Line("No confirmed issues were reported.");
+        if (report["findings"]!.AsArray().Count == 0)
+            Line(model == null && sourceChecks.Length == 0 ? "No confirmed issues were reported." : "No confirmed native findings were recorded.");
         int index = 0;
         foreach (var group in Items(report, "findings").GroupBy(f =>
             (S(f, "title"), S(f, "category"), (string?)f["remediation"]?["text"])))
@@ -129,16 +164,23 @@ internal static partial class ClosedReport
         Line();
     }
 
-    private static void SourceCases(StringBuilder text, JsonObject report)
+    private static void SourceCases(StringBuilder text, JsonObject report, HashSet<(string Id, string Question)> modeled)
     {
         if (report["source_review_cases"] == null) return;
         void Line(string value = "") => text.Append(value).Append('\n');
-        Line("\n## Named source checks\n\nRecorded at source handoff, before native audit.");
+        bool heading = false;
         foreach (var row in Items(report, "source_review_cases"))
         {
+            var checks = Items(row, "checks").Where(c => !modeled.Contains(CheckIdentity(c))).ToArray();
+            if (checks.Length == 0) continue;
+            if (!heading)
+            {
+                Line("\n## Named source checks\n\nRecorded at source handoff, before native audit.");
+                heading = true;
+            }
             Line($"\n### {Code(S(row, "id"))} in {Code(S(row, "owner_path"))} ({Escape(S(row, "status"))})\n\n{Escape(S(row, "actor"))} — {Escape(S(row, "conditions"))}");
             var mentioned = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var check in Items(row, "checks"))
+            foreach (var check in checks)
             {
                 text.Append($"\n- **{Label(check, "status")}** {Description(S(check, "question"))} ({Code(S(check, "id"))})");
                 if (check["summary"] is {} summary) text.Append(" — ").Append(Description(summary.GetValue<string>()));
@@ -147,12 +189,12 @@ internal static partial class ClosedReport
                 if (check["next_deciding_fact"] is {} fact)
                 {
                     mentioned.Add(fact.GetValue<string>());
-                    Line("  - Next fact needed: " + Description(fact.GetValue<string>()));
+                    Line("  - Fact requested at handoff: " + Description(fact.GetValue<string>()));
                 }
                 foreach (string condition in Strings(check, "conditions")) Line("  - Applies when " + Description(condition));
                 foreach (string limit in Strings(check, "limitations")) Line("  - Limitation: " + Description(limit));
             }
-            foreach (string fact in Strings(row, "next_deciding_facts").Where(f => !mentioned.Contains(f))) Line("\nNext fact needed: " + Description(fact));
+            foreach (string fact in Strings(row, "next_deciding_facts").Where(f => !mentioned.Contains(f))) Line("\nFact requested at handoff: " + Description(fact));
         }
     }
 

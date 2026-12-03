@@ -304,7 +304,19 @@ internal static partial class ReviewBundles
                 ["completion"] = new JsonObject { ["status"] = "not_planned", ["review_work_complete"] = false, ["accounting_complete"] = false, ["security_resolution"] = "not_established" },
                 ["pending_questions"] = PendingView(stream) };
             if (current.Plans.Count > 0) result["completion"] = CompletionView(current.Plans[^1]!, current.Binding, subjects);
-            if (current.ModelCheckpoints.Count > 0) result["threat_model"] = Copy(current.ModelCheckpoints[^1]);
+            if (current.ModelCheckpoints.Count > 0)
+            {
+                var checkpoint = current.ModelCheckpoints[^1]!;
+                result["threat_model"] = Copy(checkpoint);
+                var completion = result["completion"]!;
+                bool nativeComplete = Flag(completion["review_work_complete"]);
+                bool modeledComplete = Str(checkpoint["state"]) == "finished" && !Words(checkpoint, "pending_check_ids").Any();
+                completion["native_status"] = Copy(completion["status"]);
+                completion["native_review_work_complete"] = nativeComplete;
+                completion["modeled_review_complete"] = modeledComplete;
+                completion["review_work_complete"] = nativeComplete && modeledComplete;
+                if (!modeledComplete) completion["status"] = "incomplete";
+            }
             if (current.Binding["deployment"] != null) result["deployment"] = Copy(current.Binding["deployment"]);
             if (stream.Assignments.Count > 0) result["assignments"] = AssignmentView(stream, history);
             if (history)

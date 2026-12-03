@@ -24,7 +24,7 @@ internal static partial class Program
         {
             if (options.Keys.Any(key => key is "--run" or "--project-run" or "--responses" or "--allow-partial" or "--source-root" or "--reviewer" or "--include-dismissed"))
                 throw new ArgumentException("Run options require --run DIR");
-            report = ClosedReport.ReadReceipt(ClosedReport.ReadCloseBinding(receipt), format is "json" or "json-sarif");
+            report = ReviewBundles.ClosedFindingReport(receipt, format is "json" or "json-sarif");
         }
         else
         {

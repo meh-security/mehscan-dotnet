@@ -161,6 +161,8 @@ Bind a deployment with `project bind --deployment ID` or the `deployment` field 
 
 Use `memory model-work` to get a check's revision, evidence, pending reason and `basis_id`. To record an attributed answer, send the `basis_id` and `last_decision_id` as `parent_decision_id` in `memory model-decide`. A named deployment requires its own current deployment evidence. New requirement revisions, replaced or withdrawn evidence and changes to deciding source ranges reopen dependent answers. `--history true` returns earlier model decisions and their original evidence. [Model decision schema](Mehscan/Contracts/model-decision.schema.json)
 
+When evidence for a deferred check changes, the work package asks the reviewer to revalidate its scope and exposes the earlier request as `historical_missing_fact`.
+
 Work packets prioritize open model checks within the context size limit. `omitted_model_checks` counts additional applicable checks available through `memory model-work`.
 
 ```sh
@@ -271,6 +273,8 @@ Use `mehscan memory shared-facts --source-root ROOT --inventory DIR --store FILE
 A follow-up review can inherit the plan from a sealed close. Run `mehscan state claim --close-receipt FILE --attempt-id ID --operation-key KEY`. The claim checks the report, source snapshot and journal sequence. Add `--policy comprehensive` to extend a full-repository Value plan that was created with `--skill-root`. Use the same scanner build for the continuation.
 
 For a named Comprehensive continuation, pass `--threat-model MODEL.json` to the packaged reviewer with the expanded `--work-plan`. Match each investigated flow and check to the same work-plan ID and question. Include source citations for exclusions and the missing facts for deferrals. The reviewer checkpoints validated answers in persistent review memory and exposes the model in its ledger. A finished close with `result.threat_model` pins an exact model revision, including when the batch has zero native assessments. Use that ID and revision with `memory model-list`. [Threat model schema](Mehscan/Contracts/threat-model.schema.json)
+
+Every Comprehensive checkpoint carries forward its earlier flows and checks. Use an exclusion or deferral to account for scope changes. Checkpoint answers require active cited evidence and a matching deployment artifact for deployment-bound checks. `report --close-receipt` reads the exact archived model pinned to the journal close. Model outcomes appear in Markdown, in the JSON `modeled_review` field, and in SARIF run properties. Keep the journal and review memory alongside the close receipt to render modeled outcomes later.
 
 Use `mehscan memory prepare` with the active generation, owner, source, inventory, state store, stream and skill root to get the remaining work package. Eligible settled decisions can carry forward from an earlier finished generation with the same source, plan, runtime and applicable knowledge. The receipt lists reused and remaining review IDs. Use `memory reuse` with an explicit batch and work package to select a retained batch yourself.
 

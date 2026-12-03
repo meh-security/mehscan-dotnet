@@ -58,6 +58,13 @@ internal static partial class Program
                     options.GetValueOrDefault("--input"), options.GetValueOrDefault("--output")), OutputContext.Default.JsonObject);
                 return;
 
+            case "memory-lead-propose":
+                if (root != ".") throw new ArgumentException("Lead proposals accept named options only");
+                Write(ReviewBundles.LeadMatch(RequireOption(options, "--project-run"), RequireOption(options, "--artifact"), null, null,
+                    new(RequireOption(options, "--origin"), options.GetValueOrDefault("--packet"), options.GetValueOrDefault("--input"),
+                        options.GetValueOrDefault("--model"), options.GetValueOrDefault("--threat-model"))), OutputContext.Default.JsonObject);
+                return;
+
             case "memory-shared-facts":
                 if (root != ".") throw new ArgumentException("Memory operations accept named options only");
                 Write(ReviewBundles.SharedFacts(RequireOption(options, "--source-root"), RequireOption(options, "--inventory"), options.GetValueOrDefault("--store"), options.GetValueOrDefault("--input")), OutputContext.Default.JsonObject);

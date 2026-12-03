@@ -177,6 +177,24 @@ public sealed class ReviewLeadStoreTests
         }.ToJsonString());
         var fingerprint = ReviewBundles.LeadMatch(project, sha, null, null)["inventory_fingerprint"];
         string request = Input("open", match, fingerprint), derived = Path.Combine(output, "derived");
+        var packet = ReviewBundles.LeadMatch(project, sha, null, null, new(origin, null, null, null));
+        Assert.Equal("Check the boundary.", (string?)packet["claim"]!["text"]);
+        Assert.All(packet["citations"]!.AsArray(), c => Assert.Equal(64, ((string)c!["range_sha256"]!).Length));
+        string packetFile = artifacts.Write("packet.json", packet.ToJsonString());
+        string Draft(JsonObject data) => artifacts.Write("draft.json", new JsonObject
+        {
+            ["packet_id"] = packet["packet_id"]!.DeepClone(), ["match_request"] = data
+        }.ToJsonString());
+        string draft = Draft(JsonNode.Parse(File.ReadAllText(request))!.AsObject());
+        JsonObject Validate(string saved, string response) => ReviewBundles.LeadMatch(project, sha, null, null, new(origin, saved, response, "fixture-model"));
+        var proposed = Validate(packetFile, draft);
+        Assert.Equal("proposal_only", (string?)proposed["status"]);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(draft))), (string?)proposed["output_sha256"]);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(packetFile))), (string?)proposed["input_sha256"]);
+        Assert.Equal((string?)proposed["proposal_id"], (string?)Validate(packetFile, draft)["proposal_id"]);
+        Assert.Empty(ReviewBundles.LeadMatch(project, sha, null, null)["match_receipts"]!.AsArray());
+        packet["claim"]!["text"] = "Altered claim";
+        Assert.Throws<InvalidDataException>(() => Validate(artifacts.Write("altered.json", packet.ToJsonString()), draft));
         var opened = ReviewBundles.LeadMatch(project, sha, request, derived);
         string id = (string)Assert.Single(opened["open_review_ids"]!.AsArray())!;
         Assert.True((bool)ReviewBundles.LeadMatch(project, sha, request, derived)["replayed"]!);

@@ -9,7 +9,7 @@ internal static partial class ReviewBundles
 {
     private const string LeadMatchTable = "review_lead_matches";
 
-    internal static JsonObject LeadMatch(string projectRun, string artifact, string? input, string? output)
+    internal static JsonObject LeadMatch(string projectRun, string artifact, string? input, string? output, LeadProposal? proposalRun = null)
     {
         Require(input != null || output == null, "--output requires a lead match input");
         var project = ProjectReceipt.Resolve(projectRun);
@@ -35,8 +35,14 @@ internal static partial class ReviewBundles
             using var cmd = db.CreateCommand();
             cmd.Transaction = tx;
             SharingBinding(cmd, snapshot.Repository);
-            var report = ListLeadArtifacts(cmd, snapshot, new IntakeSources(root, snapshot), artifact);
+            var sources = new IntakeSources(root, snapshot);
+            var report = ListLeadArtifacts(cmd, snapshot, sources, artifact);
             var candidates = LeadCandidates(cache, report);
+            if (proposalRun != null)
+            {
+                var modelWork = proposalRun.ThreatModel == null ? [] : ReadModelWork(cmd, root, snapshot, deployment, proposalRun.ThreatModel);
+                return PrepareLeadProposal(root, cache, fingerprint, sources, report, candidates, proposalRun, stream, deployment, modelWork);
+            }
             var recorded = ReadLeadReceipts(cmd, snapshot, stream, deployment);
             if (input == null)
             {
@@ -49,12 +55,7 @@ internal static partial class ReviewBundles
             byte[] bytes = ReadIntakeBytes(input, "Lead match input", MaxIntakeBytes);
             using var document = ParseIntake(bytes);
             var request = document.RootElement;
-            ContractFields(request, "schema_version", "inventory_fingerprint", "reviewer", "matches");
-            Require(Number(request, "schema_version") == 1 && Text(request, "inventory_fingerprint") == fingerprint,
-                "Lead match input must name the current inventory and schema version 1");
-            string reviewer = Text(request, "reviewer");
-            ProjectReceipt.ValidateLabel(reviewer, "lead reviewer");
-            Require(reviewer != "mehscan:review", "Lead matching requires an attributed reviewer");
+            string reviewer = LeadRequestReviewer(request, fingerprint);
             string id = MemoryHash("review-lead-match-batch/v1", snapshot.RepositoryId, stream, artifact, fingerprint, Sha256(bytes));
             if (deployment != null) id = MemoryHash("review-deployment-lead-match/v1", id, deployment);
             var prior = recorded.FirstOrDefault(r => Str(r["batch_id"]) == id);

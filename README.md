@@ -135,6 +135,18 @@ mehscan memory lead-match --project-run ../inventory/project-run.json --artifact
 
 Use `--output` when the request opens a source question. The receipt gives the derived project run and the review IDs that need work. A link can reference an applicable decision already in the stream. Subsequent work exposes stored matches under `payload.knowledge.lead_matches`, and a reassessment becomes a premise for the affected review. Record the answer and any supersession through `state record`.
 
+Use `memory lead-propose` to prepare one claim for assisted review. The packet contains the original message, verified scopes, bounded source excerpts and candidate review IDs. `--threat-model` also includes matching flow and check revisions for the project's deployment. Packets contain source text. Keep the packet, reviewer response and receipt together to reproduce a proposal.
+
+```sh
+mehscan memory lead-propose --project-run ../inventory/project-run.json --artifact SHA256 \
+  --origin ORIGIN_ID --threat-model MODEL_ID > ../proposal-packet.json
+mehscan memory lead-propose --project-run ../inventory/project-run.json --artifact SHA256 \
+  --origin ORIGIN_ID --threat-model MODEL_ID --packet ../proposal-packet.json \
+  --input ../proposal-response.json --model MODEL_VERSION > ../proposal-receipt.json
+```
+
+Supply the reviewer with the packet and [lead match request schema](Mehscan/Contracts/lead-match.schema.json). The response envelope contains `packet_id` and `match_request`. An optional `model_links` array contains `claim_id`, `model_candidate_id` and `reason` for each proposed link. Validation checks the current packet and returns a `proposal_only` receipt with the input and output SHA-256 hashes, reviewer contract version and dispositions. After reviewing a draft, set your attribution on the extracted `match_request` and submit it through `memory lead-match`. Model links in the receipt are suggestions for the reviewer who maintains the threat model.
+
 Use `memory model-import` to retain a structured threat model with its flows, checks, exclusions and evidence. Source evidence paths are relative to the scan root. Put deployment evidence beside the model and refer to it by a relative path and its SHA-256. The import verifies citations and deployment scopes and retains the original model and deployment artifact bytes. New revisions name the current head as parent. An exact retry returns the stored revision. [Threat model schema](Mehscan/Contracts/threat-model.schema.json)
 
 ```sh

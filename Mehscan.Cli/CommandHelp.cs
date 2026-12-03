@@ -18,6 +18,7 @@ internal static partial class Program
         mehscan catalog info|verify
         mehscan evaluate prepare|review-prepare [ROOT] [--manifest PATH]
         mehscan evaluate score|review-score [ROOT] [--manifest PATH] --responses PATH
+        mehscan evaluate memory-prepare|memory-score [ROOT] --manifest PATH [--responses PATH]
         mehscan benchmark [ROOT] [--manifest PATH] [--include-optional] [--format text|json]
         mehscan scan [ROOT] [--format text|matches|matches-text|evidence|json|candidates|sarif-candidates] [--include-tests] [--jobs N] [--timings]
                      [--include-provenance (JSON only)]
@@ -55,6 +56,7 @@ internal static partial class Program
         mehscan memory lead-import --source-root ROOT --inventory DIR --sarif FILE [--store FILE]
         mehscan memory lead-list --source-root ROOT --inventory DIR [--artifact SHA256] [--store FILE]
         mehscan memory lead-match --project-run FILE --artifact SHA256 [--input FILE [--output NEW_DIR]]
+        mehscan memory lead-propose --project-run FILE --artifact SHA256 --origin ID [--threat-model ID] [--packet FILE --input FILE --model ID]
         mehscan memory model-import --source-root ROOT --inventory DIR --input FILE [--store FILE]
         mehscan memory model-work --project-run FILE [--model ID] [--history true]
         mehscan memory model-decide --project-run FILE --input FILE

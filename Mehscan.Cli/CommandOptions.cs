@@ -82,6 +82,7 @@ internal static partial class Program
         "memory-lead-import" => ["--source-root", "--inventory", "--sarif", "--store"],
         "memory-lead-list" => ["--source-root", "--inventory", "--artifact", "--store"],
         "memory-lead-match" => ["--project-run", "--artifact", "--input", "--output"],
+        "memory-lead-propose" => ["--project-run", "--artifact", "--origin", "--threat-model", "--packet", "--input", "--model"],
         "memory-model-import" => ["--source-root", "--inventory", "--input", "--store"],
         "memory-model-list" => ["--source-root", "--inventory", "--model", "--revision", "--store"],
         "memory-model-work" => ["--project-run", "--model", "--history"],

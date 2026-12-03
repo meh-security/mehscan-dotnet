@@ -57,6 +57,12 @@ internal static partial class ReviewBundles
 
         internal string? RangeDigest(string path, int first, int last)
         {
+            var range = SourceRange(path, first, last);
+            return range == null ? null : Sha256(range.Value.Span);
+        }
+
+        internal ReadOnlyMemory<byte>? SourceRange(string path, int first, int last)
+        {
             if (!RelativeArtifactPath(path) || Str(snapshot.Files[path]) is not { } expected) return null;
             if (!rangeFiles.TryGetValue(path, out var bytes))
             {
@@ -81,7 +87,7 @@ internal static partial class ReviewBundles
                 int newline = span[end..].IndexOf((byte)'\n');
                 end = newline < 0 ? span.Length : end + newline + 1;
             }
-            return Sha256(span[start..end]);
+            return bytes.AsMemory(start, end - start);
         }
 
         private string Manifest()

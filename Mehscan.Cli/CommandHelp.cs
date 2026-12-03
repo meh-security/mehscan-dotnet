@@ -21,7 +21,6 @@ internal static partial class Program
         mehscan evaluate memory-prepare|memory-score [ROOT] --manifest PATH [--responses PATH]
         mehscan benchmark [ROOT] [--manifest PATH] [--include-optional] [--format text|json]
         mehscan scan [ROOT] [--format text|matches|matches-text|evidence|json|candidates|sarif-candidates] [--include-tests] [--jobs N] [--timings]
-                     [--include-provenance (JSON only)]
                      [--changed-from REV | --files-from FILE] [--diff-mode full|impact|files]
                      [--target REV] [--merge-base]
         mehscan state claim --store DIR --stream NAME --inventory DIR --source-root ROOT --attempt-id ID --expected-generation N --operation-key KEY [--retry true]

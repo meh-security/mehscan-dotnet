@@ -1,13 +1,29 @@
 # Install the .NET preview
 
-Choose the complete ZIP for your platform from the **Build and test** workflow's artifacts. It contains the Native AOT scanner, the native filesystem and SQLite libraries, and the matching review skill and Python tooling. The scanner requires Git for Git-based comparisons. The optional worker uses Python 3.11 or later.
+## Download and run
 
-Check the ZIP against its companion SHA-256 file. On Linux, run `sha256sum --check mehscan-dotnet-vVERSION-linux-x86_64.zip.sha256`. On macOS, use `shasum -a 256 -c FILE.sha256`. On Windows, compare the output of `Get-FileHash -Algorithm SHA256 -LiteralPath FILE.zip` with the published digest. For a tagged archive with an attestation, also run `gh attestation verify FILE.zip --repo meh-security/mehscan-dotnet --signer-workflow meh-security/mehscan-dotnet/.github/workflows/build-and-test.yml --source-ref refs/tags/vVERSION --deny-self-hosted-runners`.
+1. Open a successful **Build and test** run and download the artifact for Linux x64, Windows x64, Intel macOS, or Apple Silicon. [Build and test](https://github.com/meh-security/mehscan-dotnet/actions/workflows/build-and-test.yml)
+2. Extract the archive. If the artifact contains a second ZIP, extract that ZIP as well. Keep the filesystem and SQLite libraries beside the executable.
+3. Run `./mehscan --version` on Linux or macOS, or `.\mehscan.exe --version` in PowerShell. On Linux or macOS, use `chmod +x mehscan` if your extractor cleared the executable bit. Call the executable by its full path or add its directory to PATH.
 
-Extract the whole ZIP to a directory you control. On Linux and macOS, run `chmod +x mehscan` if your extractor leaves the executable bit unset, then run `./mehscan --version`. On Windows, run `.\mehscan.exe --version` in PowerShell. Use the scanner's full path or add the containing directory to PATH. Keep both native libraries beside the executable.
+Install Git for Git-based scans. Python 3.11 or later is needed for the optional standalone review worker.
 
-The scanner has an embedded rule catalog. To use a standalone update, download `rule-catalog.zip` and its SHA-256 file from **mehscan-rule-catalog**. Check the digest and run `mehscan --catalog PATH catalog verify`. Set `MEHSCAN_CATALOG` to the absolute ZIP path before launching the review skill or worker so its scanner calls use that revision. Rebuild saved inventories after switching semantic revisions.
+For agent-assisted reviews, load `skills/mehscan-security/SKILL.md` from this archive with the scanner from the same directory. The skill ships with its reference guides alongside it. [Run an agent-assisted review](review.md)
 
-Use `skills/mehscan-security/SKILL.md` from the extracted archive with the scanner from that directory. For explicit automation, point the worker or advisory Action at the same executable. [Worker guide](https://github.com/meh-security/mehscan/blob/v0.20.0/docs/review-worker.md) · [GitHub Action](https://github.com/meh-security/mehscan/blob/v0.20.0/docs/github-action.md)
+## Check the archive
 
-The public installers use the public Mehscan repository's release and provenance policy. Use this preview archive's extraction procedure for .NET builds.
+Compare the ZIP with its companion SHA-256 file before extracting it. On Linux run `sha256sum --check FILE.zip.sha256`. On macOS run `shasum -a 256 -c FILE.zip.sha256`. On Windows run `Get-FileHash -Algorithm SHA256 -LiteralPath FILE.zip` and compare the result with the published digest.
+
+For a tagged ZIP with an attestation, verify the tag and signing workflow with GitHub CLI. Substitute the archive name and release version.
+
+```sh
+gh attestation verify FILE.zip --repo meh-security/mehscan-dotnet \
+  --signer-workflow meh-security/mehscan-dotnet/.github/workflows/build-and-test.yml \
+  --source-ref refs/tags/vVERSION --deny-self-hosted-runners
+```
+
+## Use a separate rule catalog
+
+Mehscan ships with a built-in catalog. To use a standalone update, download `rule-catalog.zip` and its checksum from the **mehscan-rule-catalog** artifact. Check the digest and run `mehscan --catalog PATH catalog verify`. Set `MEHSCAN_CATALOG` to the absolute ZIP path before launching the review skill or worker so its scanner calls use that revision. Rebuild saved inventories after switching catalog revisions. [Catalog authoring and compatibility](https://github.com/meh-security/mehscan-dotnet/blob/main/docs/rule-catalog.md)
+
+The public installers in the standalone Mehscan repository follow that repository's release and provenance policy. Use the ZIP from **Build and test** for the .NET build.

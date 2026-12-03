@@ -10,8 +10,17 @@ internal static partial class ReviewBundles
     internal static JsonObject ExportClosedMemory(string path, string? sourceRoot = null) => ClosedPublication(path, false, sourceRoot).Content;
 
     private sealed record PublicationInput(string Root, LocalSnapshot Snapshot, string Stream, string Batch, string? PreparedInventory, JsonObject Content);
+    private sealed record ClosedMemoryBinding(string Root, LocalSnapshot Snapshot, string Stream, string Store, string Batch,
+        JsonObject Inventory, JsonObject Admission);
 
     private static PublicationInput ClosedPublication(string path, bool withIds, string? sourceRoot = null)
+    {
+        var (root, snapshot, stream, store, batch, cache, _) = ReadClosedMemory(path, sourceRoot);
+        return new(root, snapshot, stream, batch, Str(cache["source_inputs"]?["prepared_inventory"]),
+            ReadMemoryContext(root, store, snapshot, stream, batch, true, cache["scan"]?["impact_scope"]?["comparison"], withIds));
+    }
+
+    private static ClosedMemoryBinding ReadClosedMemory(string path, string? sourceRoot = null, bool includeReviewDependencies = false)
     {
         using var file = File.OpenRead(path);
         using var parsed = JsonDocument.Parse(file, new JsonDocumentOptions { AllowDuplicateProperties = false });
@@ -33,7 +42,8 @@ internal static partial class ReviewBundles
         var snapshot = CaptureSources(root, cache, fingerprint);
         string key = StateStreamKey(Str(snapshot.Repository["repository_key"])!, stream);
         ulong sequence = Number(receipt, "sequence");
-        var admission = Journal(Str(descriptor["state_store"])!, key, false, project: state => state.Admission(key, generation, snapshot), through: sequence);
+        var admission = Journal(Str(descriptor["state_store"])!, key, false,
+            project: state => state.Admission(key, generation, snapshot, includeReviewDependencies), through: sequence);
         string batch = RetainedBatchId(snapshot, stream, admission);
         var terminal = Typed(receipt, "result", JsonValueKind.Object);
         string? closeDeployment = terminal.TryGetProperty("deployment", out _) ? ModelNullableText(terminal, "deployment") : null;
@@ -42,8 +52,7 @@ internal static partial class ReviewBundles
             Str(admission["deployment"]) == closeDeployment &&
             batch == Text(memory, "batch") && snapshot.Id == Text(memory, "snapshot"), "Retained batch differs from the journal close");
         CheckStore(root, store);
-        return new(root, snapshot, stream, batch, Str(cache["source_inputs"]?["prepared_inventory"]),
-            ReadMemoryContext(root, store, snapshot, stream, batch, true, cache["scan"]?["impact_scope"]?["comparison"], withIds));
+        return new(root, snapshot, stream, store, batch, cache, admission);
     }
 
     private static JsonObject ExportMemory(SqliteCommand cmd, LocalSnapshot snapshot, string stream, string batch, long version, JsonNode? comparison, bool withIds)

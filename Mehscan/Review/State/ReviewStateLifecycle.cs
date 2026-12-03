@@ -251,7 +251,7 @@ internal static partial class ReviewBundles
                 .Where(stream.Current.Admissions.Contains).Select(id => Copy(stream.Decisions[id])).ToArray());
         }
 
-        internal JsonObject Admission(string key, ulong generation, LocalSnapshot snapshot)
+        internal JsonObject Admission(string key, ulong generation, LocalSnapshot snapshot, bool includeReviewDependencies = false)
         {
             if (!streams.TryGetValue(key, out var stream)) throw new InvalidDataException("Unknown state stream");
             var attempt = stream.Current;
@@ -262,6 +262,22 @@ internal static partial class ReviewBundles
             var result = new JsonObject { ["generation"] = generation, ["attempt"] = attempt.Id, ["status"] = attempt.Status, ["records"] = CurrentRecords(key, true),
                 ["sharing"] = Copy(stream.Sharing), ["close_sequence"] = attempt.ClosedAt, ["findings_sha256"] = attempt.ReportDigest };
             if (attempt.Binding["deployment"] != null) result["deployment"] = Copy(attempt.Binding["deployment"]);
+            if (includeReviewDependencies)
+            {
+                var pending = PendingEvidence(stream).Select(item => Str(item.Question["origin"]?["decision_id"])).OfType<string>()
+                    .ToHashSet(StringComparer.Ordinal);
+                var dependencies = new JsonObject();
+                foreach (var record in Objects(result["records"]))
+                {
+                    string id = String(record, "decision_id");
+                    dependencies[id] = new JsonObject
+                    {
+                        ["settled"] = Settled(record) && !pending.Contains(id),
+                        ["premises"] = attempt.Premises.TryGetValue(id, out var premises) ? JsonStrings(premises) : null
+                    };
+                }
+                result["review_dependencies"] = dependencies;
+            }
             return result;
         }
 

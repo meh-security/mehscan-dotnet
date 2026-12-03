@@ -7,7 +7,7 @@ namespace Mehscan;
 
 internal static partial class ReviewBundles
 {
-    private const int MaxModelDeltaBytes = 8 * 1024 * 1024;
+    private const int MaxDeltaSnapshotBytes = 8 * 1024 * 1024;
     private const string ModelDeltaKind = "mehscan-model-delta-snapshot/v1";
 
     internal static JsonObject ModelDelta(string projectRun, string? baseline)
@@ -58,30 +58,30 @@ internal static partial class ReviewBundles
                     return row;
                 }))
         };
-        head["snapshot_id"] = ModelDeltaId(head);
+        head["snapshot_id"] = DeltaSnapshotId(ModelDeltaKind, head);
         if (prior != null) return CompareModelDelta(prior, head);
-        Require(JsonSerializer.SerializeToUtf8Bytes(head, OutputContext.Default.JsonObject).Length < MaxModelDeltaBytes,
+        Require(JsonSerializer.SerializeToUtf8Bytes(head, OutputContext.Default.JsonObject).Length < MaxDeltaSnapshotBytes,
             "Model delta snapshot exceeds the baseline size limit");
         return head;
     }
 
-    private static string ModelDeltaId(JsonObject snapshot)
+    private static string DeltaSnapshotId(string kind, JsonObject snapshot)
     {
         var content = snapshot.DeepClone().AsObject();
         content.Remove("snapshot_id");
-        return MemoryHash(ModelDeltaKind, content);
+        return MemoryHash(kind, content);
     }
 
     private static JsonObject ReadModelDeltaBaseline(string root, string path)
     {
         path = Path.GetFullPath(path);
         ProjectReceipt.Outside(root, path);
-        using var doc = ParseIntake(ReadIntakeBytes(path, "Model delta baseline", MaxModelDeltaBytes));
+        using var doc = ParseIntake(ReadIntakeBytes(path, "Model delta baseline", MaxDeltaSnapshotBytes));
         var raw = doc.RootElement;
         ContractFields(raw, "kind", "repository", "stream", "deployment", "source_fingerprint", "inventory_fingerprint",
             "catalog_revision", "checks", "snapshot_id");
         var result = JsonObject.Create(raw.Clone())!;
-        Require(Text(raw, "kind") == ModelDeltaKind && Text(raw, "snapshot_id") == ModelDeltaId(result),
+        Require(Text(raw, "kind") == ModelDeltaKind && Text(raw, "snapshot_id") == DeltaSnapshotId(ModelDeltaKind, result),
             "Invalid model delta snapshot or digest");
         Require(HasHashPrefix(Text(raw, "source_fingerprint"), "review-sources-v1-") &&
             ValidPublishedHash(Text(raw, "inventory_fingerprint")) && ValidPublishedHash(Text(raw, "catalog_revision")), "Invalid model delta baseline binding");

@@ -61,6 +61,7 @@ internal static partial class Program
         mehscan memory model-import --source-root ROOT --inventory DIR --input FILE [--store FILE]
         mehscan memory model-work --project-run FILE [--model ID] [--history true]
         mehscan memory model-delta --project-run FILE [--baseline FILE]
+        mehscan memory review-delta (--close-receipt FILE | --project-run FILE --baseline FILE)
         mehscan memory model-decide --project-run FILE --input FILE
         mehscan memory case-export --project-run FILE --output ARCHIVE
         mehscan memory case-restore --project-run FILE --input ARCHIVE

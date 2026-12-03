@@ -88,6 +88,7 @@ internal static partial class Program
         "memory-model-list" => ["--source-root", "--inventory", "--model", "--revision", "--store"],
         "memory-model-work" => ["--project-run", "--model", "--history"],
         "memory-model-delta" => ["--project-run", "--baseline"],
+        "memory-review-delta" => ["--close-receipt", "--project-run", "--baseline"],
         "memory-model-decide" => ["--project-run", "--input"],
         "memory-case-export" or "memory-case-open" => ["--project-run", "--output"],
         "memory-case-restore" => ["--project-run", "--input"],

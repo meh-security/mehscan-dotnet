@@ -282,6 +282,15 @@ Use `memory knowledge-put --source-root ROOT --inventory DIR --input FILE` to re
 
 Use `memory assessments --source-root ROOT --inventory DIR --stream STREAM` to read the latest retained generation for that exact snapshot and stream. It includes each decision, open question and cited source range. To check a prior batch against a fresh inventory, use `memory compare --source-root ROOT --inventory DIR --stream STREAM --batch ID`. It reports changed files, source excerpts and sets of files referencing each tracked identifier. Both commands accept `--store FILE`.
 
+Use `memory review-delta` to preview native reviews that need another look. Capture the baseline from a finished retained close receipt before editing the baseline checkout. Bind the head inventory to the same repository, stream, deployment, and memory store containing the retained batch.
+
+```sh
+mehscan memory review-delta --close-receipt ../base/close.json > ../review-baseline.json
+mehscan memory review-delta --project-run ../head/project-run.json --baseline ../review-baseline.json
+```
+
+The report pairs unique review subjects and lists `review_ids_to_recheck` with the observed changes in scanner evidence, dependent files, cited ranges, identifier references, or review premises. Pending judgments and ambiguous bindings require review. Prior reviews with no verified counterpart remain visible in `unmatched_baseline_reviews`. A `dependencies_unchanged` result describes the recorded observations. Decision admission and exact memory reuse continue through the regular review workflow.
+
 Use `investigate review-ledger --inventory DIR --history RUN_ROOT[,RUN_ROOT] --output ledger.json` to consolidate completed decisions from earlier runs. Each history root supplies its inventory overview and bound review requests. Conflicting decisions stay open.
 
 Inventory queries support filters for capability, CWE, path prefix, operand kind and contract. Group by `contract` to find shared evidence questions or by `implementation` to plan source reads. A ledger must match both inventory fingerprints and the entry count. The value queue omits completed entries and reopens deferred questions when their dependencies or related observations warrant another look.

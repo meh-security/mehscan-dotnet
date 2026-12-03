@@ -86,6 +86,13 @@ public sealed class ReviewWorkflowTests
         string value = Close(owner, "value", [ids[0]]);
         var exported = ReviewBundles.ExportClosedMemory(value);
         Assert.Equal(deployment, (string?)exported["deployment"]);
+        var deltaBaseline = ReviewBundles.NativeDeltaBaseline(value);
+        Assert.Equal((string?)exported["batch"], (string?)deltaBaseline["batch"]);
+        Assert.Equal(deployment, (string?)deltaBaseline["deployment"]);
+        Assert.Equal(ids.Order(StringComparer.Ordinal), deltaBaseline["reviews"]!.AsArray().Select(r => (string)r!["review_id"]!));
+        string deltaPath = artifacts.Write("native-delta.json", deltaBaseline.ToJsonString());
+        Assert.Equal(ids.Order(StringComparer.Ordinal), ReviewBundles.NativeDelta(project, deltaPath)["reviews"]!.AsArray()
+            .Select(r => (string)r!["review_id"]!));
         Assert.True(JsonNode.DeepEquals(exported,
             ReviewBundles.ExportClosedMemory(value, Path.Combine(source.Root, "."))));
         var wrongCheckout = Assert.Throws<InvalidDataException>(() => ReviewBundles.ExportClosedMemory(value, artifacts.Root));

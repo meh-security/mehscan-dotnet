@@ -47,6 +47,16 @@ internal static partial class Program
                 Write(ReviewBundles.ModelDelta(RequireOption(options, "--project-run"), options.GetValueOrDefault("--baseline")), OutputContext.Default.JsonObject);
                 return;
 
+            case "memory-review-delta":
+                if (root != ".") throw new ArgumentException("Review delta accepts named options only");
+                if (options.TryGetValue("--close-receipt", out var baselineClose))
+                {
+                    if (options.Count != 1) throw new ArgumentException("Use a finished close receipt to capture a native delta baseline");
+                    Write(ReviewBundles.NativeDeltaBaseline(baselineClose), OutputContext.Default.JsonObject);
+                }
+                else Write(ReviewBundles.NativeDelta(RequireOption(options, "--project-run"), RequireOption(options, "--baseline")), OutputContext.Default.JsonObject);
+                return;
+
             case "memory-case-export" or "memory-case-restore" or "memory-case-history" or "memory-case-open":
                 if (root != ".") throw new ArgumentException("Portable cases accept named options only");
                 Write(ReviewBundles.PortableCase(command, RequireOption(options, "--project-run"), command switch

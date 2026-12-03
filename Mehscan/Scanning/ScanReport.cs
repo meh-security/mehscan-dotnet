@@ -6,13 +6,14 @@ namespace Mehscan;
 
 internal static class ScanReport
 {
-    public static JsonObject Read(Repository repo, bool includeTests, int jobs, ChangeRequest? changes, ScanProfile? profile = null, bool includeReviewQuestions = false)
+    public static JsonObject Read(Repository repo, bool includeTests, int jobs, ChangeRequest? changes, ScanProfile? profile = null,
+        bool includeReviewQuestions = false, CsharpSyntaxCache? csharpSyntax = null)
     {
         using var timer = profile?.Measure("scan");
         List<string> excluded = [];
         List<SourceFile> files;
         using (profile?.Measure("discovery")) files = repo.Discover(includeTests: includeTests, listLinks: true, ignoredSubtrees: excluded);
-        var result = Scanner.Evidence(files.Where(f => !f.IsLink).ToList(), includeTests, jobs, changes, true, profile, includeReviewQuestions);
+        var result = Scanner.Evidence(files.Where(f => !f.IsLink).ToList(), includeTests, jobs, changes, true, profile, includeReviewQuestions, csharpSyntax);
         using var finalization = profile?.Measure("finalization");
         JsonArray evidence, paths;
         using (profile?.Measure("report_materialization"))

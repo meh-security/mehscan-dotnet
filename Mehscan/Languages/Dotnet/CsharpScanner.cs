@@ -224,7 +224,7 @@ internal static class CsharpScanner
             using var time = context.Profile?.Measure("analysis");
             using var parseTime = context.Profile?.Measure("parse_context");
             SyntaxTree tree;
-            try { tree = new SyntaxTree(Language.Csharp, snapshot.Bytes); }
+            try { tree = context.CsharpSyntax?.Parse(snapshot.Bytes) ?? new SyntaxTree(Language.Csharp, snapshot.Bytes); }
             catch (InvalidDataException e)
             {
                 results[i] = new(new(files[i].Relative, "csharp", "unreadable", 0, e.Message), [], []);

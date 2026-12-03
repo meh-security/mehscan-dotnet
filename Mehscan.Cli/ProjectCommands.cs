@@ -8,7 +8,8 @@ internal static partial class Program
         {
             case "project-prepare":
                 Write(ReviewBundles.PrepareProject(root, RequireOption(options, "--config"), RequireOption(options, "--output"), options.GetValueOrDefault("--stream"),
-                    options.GetValueOrDefault("--base"), options.GetValueOrDefault("--artifact"), options.GetValueOrDefault("--memory-mode"), ReadReviewFlag(options, "--pull"), options.GetValueOrDefault("--base-inventory"), options.GetValueOrDefault("--deployment")), OutputContext.Default.JsonObject);
+                    options.GetValueOrDefault("--base"), options.GetValueOrDefault("--artifact"), options.GetValueOrDefault("--memory-mode"), ReadReviewFlag(options, "--pull"),
+                    options.GetValueOrDefault("--base-inventory"), options.GetValueOrDefault("--deployment"), options.GetValueOrDefault("--syntax-cache")), OutputContext.Default.JsonObject);
                 return;
 
             case "project-resolve":

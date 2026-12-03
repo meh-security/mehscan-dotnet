@@ -54,7 +54,8 @@ internal static partial class ReviewBundles
         return cache;
     }
 
-    public static JsonObject PrepareProject(string root, string configPath, string output, string? stream, string? baseline, string? artifact, string? mode, bool pull, string? baseInventory, string? deployment = null)
+    public static JsonObject PrepareProject(string root, string configPath, string output, string? stream, string? baseline, string? artifact,
+        string? mode, bool pull, string? baseInventory, string? deployment = null, string? syntaxCachePath = null)
     {
         root = BoundRoot(root);
         Require(Directory.Exists(root), "Project preparation requires a source directory");
@@ -84,6 +85,7 @@ internal static partial class ReviewBundles
         output = Path.GetFullPath(output);
         ProjectReceipt.Outside(root, output);
         Require(ChangedPaths.Kind(output) == PathKind.Missing, "Project output must be a new directory");
+        var syntax = CsharpSyntaxCache.Open(root, syntaxCachePath, output);
         string parent = Path.GetDirectoryName(output) ?? throw new InvalidDataException("Project output requires a parent directory");
         Directory.CreateDirectory(parent);
         ProjectReceipt.Outside(root, parent);
@@ -91,7 +93,7 @@ internal static partial class ReviewBundles
         PrivateDirectory(staged);
         try
         {
-            var cache = InitialInventory(root, false, null, key, null, out _);
+            var cache = InitialInventory(root, false, null, key, null, out _, syntax: syntax);
             string input = InventoryFingerprint(cache);
             var snapshot = CaptureSources(root, cache, input);
             string folder = StateFolder(snapshot.Repository);
@@ -117,6 +119,7 @@ internal static partial class ReviewBundles
             if (deployment != null) project["deployment"] = deployment;
             var receipt = (JsonObject)project.DeepClone();
             receipt["memory"] = memory;
+            if (syntax != null) receipt["syntax_cache"] = syntax.Summary();
             receipt["project_run"] = Path.Combine(output, "project-run.json");
             receipt["artifact"] = artifact;
             receipt["snapshot"] = snapshot.Id;

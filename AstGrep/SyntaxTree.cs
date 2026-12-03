@@ -82,7 +82,11 @@ public sealed class SyntaxTree
 
     internal static void InitializeJavaGrammar() => _ = JavaGrammar.Language;
 
-    public SyntaxTree(Language language, byte[] utf8)
+    public SyntaxTree(Language language, byte[] utf8) : this(language, utf8, null) { }
+
+    internal ReadOnlySpan<SyntaxNode> Rows => nodes;
+
+    internal SyntaxTree(Language language, byte[] utf8, SyntaxNode[]? parsedRows)
     {
         Language = language;
         source = utf8;
@@ -104,6 +108,11 @@ public sealed class SyntaxTree
             Language.Ruby => RubyGrammar.Language,
             _ => throw new ArgumentOutOfRangeException(nameof(language))
         };
+        if (parsedRows != null)
+        {
+            nodes = parsedRows;
+            return;
+        }
         var pool = parsers ??= new TreeSitter.Parser?[LanguageCount];
         var worker = pool[(int)language] ??= new TreeSitter.Parser(grammar);
         nodes = worker.ParseRows(utf8);

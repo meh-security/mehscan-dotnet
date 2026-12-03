@@ -78,7 +78,7 @@ internal static partial class Program
         mehscan memory sync init|pull|push|status|checkpoint --replica FILE --remote URL --repository-key KEY --source-root ROOT
         mehscan memory sync context --replica FILE --remote URL --repository-key KEY --source-root ROOT --inventory DIR --stream NAME
         mehscan memory snapshot --source-root ROOT --inventory DIR [--store FILE] [--base SNAPSHOT]
-        mehscan project prepare ROOT --config FILE --output NEW_DIR [--stream NAME] [--base SNAPSHOT [--base-inventory FINGERPRINT]] [--pull true|false] [--artifact LABEL] [--memory-mode persistent|temporary]
+        mehscan project prepare ROOT --config FILE --output NEW_DIR [--stream NAME] [--base SNAPSHOT [--base-inventory FINGERPRINT]] [--pull true|false] [--artifact LABEL] [--memory-mode persistent|temporary] [--syntax-cache DIR]
         mehscan project bind --source-root ROOT --inventory DIR --stream NAME [--store DIR] [--memory-store FILE | --memory-mode temporary]
         mehscan project resolve --project-run FILE
         mehscan investigate funnel [ROOT]
@@ -104,7 +104,7 @@ internal static partial class Program
         mehscan investigate source-review-plan --close-receipt FILE [--include-supporting-source true|false]
         mehscan investigate source-review-plan [ROOT] --inventory DIR [--review-ids ID,ID] [--include-supporting-source true|false]
         mehscan investigate review-facts [ROOT] --inventory DIR (--notes INPUT --output FILE | --runtime INPUT --output FILE | --facts FILE) [--contract KEY]
-        mehscan investigate review-inventory [ROOT] --output DIR [--changed-from REF | --files-from FILE] [--diff-mode files|impact|full]
+        mehscan investigate review-inventory [ROOT] --output DIR [--changed-from REF | --files-from FILE] [--diff-mode files|impact|full] [--syntax-cache DIR]
         mehscan investigate review-inventory [ROOT] --continue-from DIR --marker-page N --output DIR
         mehscan investigate review-bundles [ROOT] --output DIR [--max-bytes N] [--max-reviews N] [--max-total-reviews N]
         mehscan investigate review-jobs|review-tasks [ROOT] [--context-lines N] [--limit N] [--offset N]

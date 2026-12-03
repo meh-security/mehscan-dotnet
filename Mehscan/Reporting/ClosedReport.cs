@@ -10,6 +10,7 @@ internal static partial class ClosedReport
     internal static void ApplyPresentation(JsonObject report, string? category, string? runId,
         string? scopeLabel, string? project, string? revision)
     {
+        report["verification_complete"] = Completion(report, IndependentSourceChecks(report)).VerificationComplete;
         var scan = report["scan"]!.AsObject();
         if (scan["sarif_automation"] is JsonObject recorded) ValidateAutomation(S(recorded, "category"), (string?)recorded["run_id"]);
         category ??= scan["impact_scope"] == null ? "mehscan/triaged" : "mehscan/triaged/changed";
@@ -117,6 +118,18 @@ internal static partial class ClosedReport
     }
 
     private static bool SourceCheckPending(JsonNode check) => S(check, "status") is "unresolved" or "not_checked";
+
+    private static (bool WorkComplete, bool VerificationComplete) Completion(JsonNode report, IEnumerable<JsonNode> namedChecks)
+    {
+        var work = report["triage"]!["work"]!;
+        var model = report["modeled_review"];
+        bool accounted = (bool)work["complete"]! && N(work, "completed_review_count") == N(work, "scheduled_review_count") &&
+            N(work, "completed_bundle_count") == N(work, "scheduled_bundle_count") &&
+            !Items(work, "missing_review_ids").Any() && !Items(work, "invalid_review_ids").Any() && !Items(work, "deferred_review_ids").Any() &&
+            !namedChecks.Any(SourceCheckPending) &&
+            (model == null || S(model, "state") == "finished" && !Items(model, "checks").Any(ModelCheckPending));
+        return (accounted, accounted && N(report["summary"]!, "needs_review_decisions") == 0);
+    }
 
     private static IEnumerable<JsonNode> Flows(JsonNode finding)
     {

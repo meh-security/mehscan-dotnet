@@ -111,7 +111,10 @@ public sealed class ReviewModeledReportTests
         Assert.Equal("A drill result for production-v1.", (string?)pending["historical_missing_fact"]);
 
         var report = ReviewBundles.ClosedFindingReport(Save("close.json", receipt), true);
-        Assert.Null(ReviewBundles.ClosedFindingReport(valueClose, true)["modeled_review"]);
+        var valueReport = ReviewBundles.ClosedFindingReport(valueClose, true);
+        Assert.Null(valueReport["modeled_review"]);
+        ClosedReport.ApplyPresentation(valueReport, null, null, null, null, null);
+        Assert.True((bool)valueReport["verification_complete"]!);
         var modeled = report["modeled_review"]!;
         Assert.Equal("m2", (string?)modeled["revision"]);
         Assert.Equal(1, (int?)modeled["summary"]!["violated"]);
@@ -119,12 +122,15 @@ public sealed class ReviewModeledReportTests
         Assert.NotNull(FindingContract.Read(JsonSerializer.SerializeToElement(report, OutputContext.Default.JsonObject), true)["modeled_review"]);
         Assert.Contains("A drill result for production-v1.", ClosedReport.Markdown(report));
         ClosedReport.ApplyPresentation(report, null, null, null, null, null);
+        Assert.False((bool)report["verification_complete"]!);
         var sarif = ClosedReport.Sarif(report)["runs"]![0]!;
         Assert.Empty(sarif["results"]!.AsArray());
         Assert.NotNull(sarif["properties"]!["modeledReview"]);
         Assert.False((bool)sarif["properties"]!["publication"]!["review_work_complete"]!);
+        Assert.False((bool)sarif["properties"]!["publication"]!["verification_complete"]!);
         var completion = Command("state-status", project)["completion"]!;
         Assert.True((bool)completion["review_work_complete"]!);
+        Assert.False((bool)completion["verification_complete"]!);
         Assert.False((bool)completion["modeled_review_complete"]!);
         Assert.False((bool)completion["overall_review_work_complete"]!);
         Assert.Equal("incomplete", (string?)completion["overall_status"]);

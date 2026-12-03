@@ -98,10 +98,21 @@ def create_package(publish, reviewer, output, rid, catalog=None):
     runtime = [binary, filesystem, sqlite, "THIRD-PARTY-NOTICES.txt"]
     reviewer_files = [path for path in json.loads((reviewer / "scripts/release-files.json").read_text(encoding="utf-8-sig"))
                       if path != "README.md"]
-    local_docs = ["docs/dotnet-preview.md"]
+    local_docs = [
+        "README.md",
+        "docs/README.md",
+        "docs/development.md",
+        "docs/dotnet-coverage.md",
+        "docs/dotnet-preview.md",
+        "docs/review-cli.md",
+        "docs/review-memory.md",
+        "docs/review-sharing-dotnet.md",
+        "docs/review.md",
+        "docs/scanning.md",
+    ]
     contracts = ["threat-model.schema.json", "model-decision.schema.json"]
     manifest = "release-manifest.json"
-    files = checked_files([manifest, "README.md", *runtime, *reviewer_files, *local_docs, *(f"schemas/{name}" for name in contracts)])
+    files = checked_files([manifest, *runtime, *reviewer_files, *local_docs, *(f"schemas/{name}" for name in contracts)])
 
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="mehscan-package-") as temporary:
@@ -111,10 +122,6 @@ def create_package(publish, reviewer, output, rid, catalog=None):
         copy_payload(reviewer, stage, reviewer_files)
         copy_payload(ROOT, stage, local_docs)
         copy_payload(ROOT / "Mehscan" / "Contracts", stage / "schemas", contracts)
-        (stage / "README.md").write_text(
-            "# Mehscan .NET preview\n\n"
-            "[Install this archive](docs/dotnet-preview.md) · [Language coverage](docs/coverage.md) · "
-            "[Security review skill](skills/mehscan-security/SKILL.md)\n", encoding="utf-8")
         (stage / manifest).write_text(json.dumps({"schema_version": "1.0", "product": "mehscan",
             "version": version, "platform": system, "architecture": architecture, "files": files}, indent=2) + "\n", encoding="utf-8")
         archive_path = root / name

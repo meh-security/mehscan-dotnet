@@ -117,6 +117,85 @@ A Razor raw-output review can trace its model property through an observed assig
 
 ## Working with saved reviews
 
+Use `memory lead-import` to retain a SARIF 2.1.0 artifact as external leads under the repository identity of a saved inventory. The receipt carries the artifact SHA-256, original results and stable origin IDs. Mehscan verifies source locations when the run identifies one applicable revision and the path and line range match the current inventory. Each verified binding carries the file SHA-256. Locations with unresolved URI bases or stale evidence stay open as unbound leads. Reimporting identical bytes preserves origin IDs, and inspection rechecks bindings against the supplied inventory.
+
+```sh
+mehscan memory lead-import --source-root . --inventory ../inventory --sarif ../results.sarif
+mehscan memory lead-list --source-root . --inventory ../inventory
+mehscan memory lead-list --source-root . --inventory ../inventory --artifact SHA256
+```
+
+`memory lead-match` inspects candidate review IDs at each verified source location. For a native path it checks both the producer scope and the operation. Submit an attributed request to link a claim to a uniquely scoped review, open a source question, request reassessment, or retain an unresolved question. Use `investigate source-review-plan` for the assignment ID and citations in an open proposal. [Lead match request schema](Mehscan/Contracts/lead-match.schema.json)
+
+```sh
+mehscan memory lead-match --project-run ../inventory/project-run.json --artifact SHA256
+mehscan memory lead-match --project-run ../inventory/project-run.json --artifact SHA256 \
+  --input ../matches.json --output ../matched-inventory
+```
+
+Use `--output` when the request opens a source question. The receipt gives the derived project run and the review IDs that need work. A link can reference an applicable decision already in the stream. Subsequent work exposes stored matches under `payload.knowledge.lead_matches`, and a reassessment becomes a premise for the affected review. Record the answer and any supersession through `state record`.
+
+Use `memory lead-propose` to prepare one claim for assisted review. The packet contains the original message, verified scopes, bounded source excerpts and candidate review IDs. `--threat-model` also includes matching flow and check revisions for the project's deployment. Packets contain source text. Keep the packet, reviewer response and receipt together to reproduce a proposal.
+
+```sh
+mehscan memory lead-propose --project-run ../inventory/project-run.json --artifact SHA256 \
+  --origin ORIGIN_ID --threat-model MODEL_ID > ../proposal-packet.json
+mehscan memory lead-propose --project-run ../inventory/project-run.json --artifact SHA256 \
+  --origin ORIGIN_ID --threat-model MODEL_ID --packet ../proposal-packet.json \
+  --input ../proposal-response.json --model MODEL_VERSION > ../proposal-receipt.json
+```
+
+Supply the reviewer with the packet and [lead match request schema](Mehscan/Contracts/lead-match.schema.json). The response envelope contains `packet_id` and `match_request`. An optional `model_links` array contains `claim_id`, `model_candidate_id` and `reason` for each proposed link. Validation checks the current packet and returns a `proposal_only` receipt with the input and output SHA-256 hashes, reviewer contract version and dispositions. After reviewing a draft, set your attribution on the extracted `match_request` and submit it through `memory lead-match`. Model links in the receipt are suggestions for the reviewer who maintains the threat model.
+
+Use `memory model-import` to retain a structured threat model with its flows, checks, exclusions and evidence. Source evidence paths are relative to the scan root. Put deployment evidence beside the model and refer to it by a relative path and its SHA-256. The import verifies citations and deployment scopes and retains the original model and deployment artifact bytes. New revisions name the current head as parent. An exact retry returns the stored revision. [Threat model schema](Mehscan/Contracts/threat-model.schema.json)
+
+```sh
+mehscan memory model-import --source-root . --inventory ../inventory --input ../model.json
+mehscan memory model-list --source-root . --inventory ../inventory --model MODEL_ID
+mehscan memory model-list --source-root . --inventory ../inventory --model MODEL_ID --revision REV
+```
+
+For either input, the declared revision can be the `source_fingerprint` from `memory snapshot`, an exact Git HEAD commit, or a `sha256:` digest of the inventory's UTF-8 path-and-hash manifest. The manifest uses source-relative paths ordered by Unicode scalar value, with each row encoded as path, tab, lowercase file SHA-256 and newline. Git-bound citations also have to match the commit's file bytes. Intake preserves source and deployment provenance for later review. Native review decisions are recorded through the review workflow.
+
+Bind a deployment with `project bind --deployment ID` or the `deployment` field in `project prepare` configuration. Use the model's exact deployment ID. Work packages include source-only obligations and obligations for the bound deployment. When the project has no deployment, work packages include source-only obligations. A named model check stays visible even with zero selected native review IDs.
+
+Use `memory model-work` to get a check's revision, evidence, pending reason and `basis_id`. To record an attributed answer, send the `basis_id` and `last_decision_id` as `parent_decision_id` in `memory model-decide`. A named deployment requires its own current deployment evidence. New requirement revisions, replaced or withdrawn evidence and changes to deciding source ranges reopen dependent answers. `--history true` returns earlier model decisions and their original evidence. [Model decision schema](Mehscan/Contracts/model-decision.schema.json)
+
+When evidence for a deferred check changes, the work package asks the reviewer to revalidate its scope and exposes the earlier request as `historical_missing_fact`.
+
+Work packets prioritize open model checks within the context size limit. `omitted_model_checks` counts additional applicable checks available through `memory model-work`.
+
+```sh
+mehscan memory model-work --project-run ../inventory/project-run.json --model MODEL_ID
+mehscan memory model-decide --project-run ../inventory/project-run.json --input ../decision.json
+```
+
+Use `memory model-delta` to compare modeled obligations between a saved baseline and a new inventory in the same repository, stream, and deployment. Capture the baseline before changing source, models, evidence, or catalogs.
+
+```sh
+mehscan memory model-delta --project-run ../base/project-run.json > ../model-baseline.json
+mehscan memory model-delta --project-run ../head/project-run.json --baseline ../model-baseline.json
+```
+
+The comparison reports each check's previous and current evidence, decision, and disposition. `checks_to_review` includes new and pending obligations, changes in their deciding evidence or linked reviews, and checks missing from the current model. Review missing checks to confirm their scope was intentionally retired. A catalog revision change calls for another look at checks that depend on linked reviews. The command reads review memory and leaves assessment and scan execution to the existing workflow.
+
+Native state and retained review reuse use the same deployment binding. Deployment-bound batches can be inspected through local export. The publication format currently accepts source-only reviews.
+
+### Move a review case
+
+Use `memory case-export` to save review memory, versioned models, detector feedback and native review history in one local JSON archive. The archive includes the original SARIF and deployment artifacts along with their digests. Restore it into a fresh persistent project with the same repository identity, repository-relative scope, stream and deployment. Checkout directories may differ. An exact restore retry returns the same archive ID. [Record detector feedback](docs/rule-catalog.md#retain-detection-feedback-from-a-reviewed-case)
+
+```sh
+mehscan memory case-export --project-run ../inventory/project-run.json --output ../case.json
+mehscan memory case-restore --project-run ../fresh/project-run.json --input ../case.json
+mehscan memory case-history --project-run ../fresh/project-run.json
+mehscan memory case-open --project-run ../fresh/project-run.json --output ../restored-questions
+```
+
+`case-open` builds an inventory from archived source questions on the matching snapshot. Use its project receipt to claim and prepare the next review. Model checks and historical context are available in ordinary work after restore. On a changed checkout, the review identifies stale references for reassessment and retains their history. A new native decision still goes through ordinary review admission.
+
+Restore validates the archive and its required references before committing the case in a single local memory transaction. The archive holds the source hashes and relative citations needed to check the destination and can contain private source excerpts and deployment evidence.
+
 The CLI can open inventories, ledgers and review requests produced by v0.19.0.
 
 ```sh
@@ -142,6 +221,8 @@ Use `--runtime observations.json` in place of `--notes` to record a supplied Kot
 For a large ASP.NET review, `investigate review-inventory ROOT --continue-from DIR --marker-page N --output NEXT_DIR` opens the next page of mutation-handler questions. The inventory overview records how many markers were recognized, admitted and deferred.
 
 Start a local project review with `mehscan project prepare ROOT --config FILE --output NEW_DIR`. Place the config and output outside the source directory. The JSON config needs a stable `repository_key` and can set a default `stream`. Preparation writes an inventory and a project receipt, and captures a local source snapshot. Pass `--memory-mode temporary` for a run without persistent review memory.
+
+Pass `--syntax-cache DIR` to `project prepare` or `investigate review-inventory` and reuse that directory across scans. Choose a local directory you control outside the source tree and the project output. Mehscan reuses C# parse results for identical source bytes and the same parser build. Each scan rebuilds project context, applies the current rules, and assembles a fresh inventory and review queue. The command receipt reports cache hits and parser calls. Missing, incompatible, or damaged entries trigger a fresh parse. You can delete the cache directory to reclaim its disk space.
 
 With a `remote` in the config, add `--pull true` to read published assessments, file dependencies and resolutions. To compare published reviews for a known baseline, also pass `--base SNAPSHOT --base-inventory FINGERPRINT`. HTTPS and `turso://` endpoints accept a bearer token from `MEHSCAN_TURSO_AUTH_TOKEN`. Local Turso servers can use HTTP on localhost.
 
@@ -191,6 +272,10 @@ Use `mehscan memory shared-facts --source-root ROOT --inventory DIR --store FILE
 
 A follow-up review can inherit the plan from a sealed close. Run `mehscan state claim --close-receipt FILE --attempt-id ID --operation-key KEY`. The claim checks the report, source snapshot and journal sequence. Add `--policy comprehensive` to extend a full-repository Value plan that was created with `--skill-root`. Use the same scanner build for the continuation.
 
+For a named Comprehensive continuation, pass `--threat-model MODEL.json` to the packaged reviewer with the expanded `--work-plan`. Match each investigated flow and check to the same work-plan ID and question. Include source citations for exclusions and the missing facts for deferrals. The reviewer checkpoints validated answers in persistent review memory and exposes the model in its ledger. A finished close with `result.threat_model` pins an exact model revision, including when the batch has zero native assessments. Use that ID and revision with `memory model-list`. [Threat model schema](Mehscan/Contracts/threat-model.schema.json)
+
+Every Comprehensive checkpoint carries forward its earlier flows and checks. Use an exclusion or deferral to account for scope changes. Checkpoint answers require active cited evidence and a matching deployment artifact for deployment-bound checks. With a model checkpoint, `state status` gives the combined result in `completion.overall_status` and `completion.overall_review_work_complete`. `report --close-receipt` reads the exact archived model pinned to the journal close. Model outcomes appear in Markdown, in the JSON `modeled_review` field, and in SARIF run properties. Keep the journal and review memory alongside the close receipt to render modeled outcomes later.
+
 Use `mehscan memory prepare` with the active generation, owner, source, inventory, state store, stream and skill root to get the remaining work package. Eligible settled decisions can carry forward from an earlier finished generation with the same source, plan, runtime and applicable knowledge. The receipt lists reused and remaining review IDs. Use `memory reuse` with an explicit batch and work package to select a retained batch yourself.
 
 To retain decisions when closing a generation, supply `--source-root ROOT --inventory DIR` to `state end`. Add `--memory-store FILE` to choose the database. If retention fails after the journal closes, the receipt reports `pending`. Retrying the same close uses the original generation, even after another attempt starts. To retain an already closed current generation, run `mehscan memory retain --source-root ROOT --inventory DIR --state-store DIR --stream STREAM --generation N`. Retention stores the admitted decisions, cited source, open questions and tracked file and identifier dependencies in one database transaction.
@@ -202,6 +287,17 @@ Use `mehscan memory import-legacy --legacy ARCHIVE --store FILE --origin NAME` t
 Use `memory knowledge-put --source-root ROOT --inventory DIR --input FILE` to record a contributor assertion, inference or source observation. A draft contains `key`, `author`, `origin` and `statement`. For a source observation, include the inventory paths in `source_paths`. The receipt identifies the affected reviews and the new revision. To update an item, send its current revision ID in `parent_revision`. Use `memory knowledge-list --history true` to inspect revisions and `memory knowledge-withdraw --item ID --author NAME --expected-revision ID` to withdraw one. Both commands take the same source root and inventory. All three accept `--store FILE`.
 
 Use `memory assessments --source-root ROOT --inventory DIR --stream STREAM` to read the latest retained generation for that exact snapshot and stream. It includes each decision, open question and cited source range. To check a prior batch against a fresh inventory, use `memory compare --source-root ROOT --inventory DIR --stream STREAM --batch ID`. It reports changed files, source excerpts and sets of files referencing each tracked identifier. Both commands accept `--store FILE`.
+
+Use `memory review-delta` to preview native reviews that need another look. Capture the baseline from a finished retained close receipt before editing the baseline checkout. Bind the head inventory to the same repository, stream, deployment, and memory store containing the retained batch.
+
+```sh
+mehscan memory review-delta --close-receipt ../base/close.json > ../review-baseline.json
+mehscan memory review-delta --project-run ../head/project-run.json --baseline ../review-baseline.json
+```
+
+The report pairs unique review subjects and lists `review_ids_to_recheck` with the observed changes in scanner evidence, dependent files, cited ranges, identifier references, or review premises. Pending judgments and ambiguous bindings require review. Prior reviews with no verified counterpart remain visible in `unmatched_baseline_reviews`. A `dependencies_unchanged` result describes the recorded observations. Decision admission and exact memory reuse continue through the regular review workflow.
+
+For JavaScript, TypeScript and TSX paths where the source is a direct argument of a uniquely identified call, the argument position helps identify the source use. Identical duplicate calls still require review. Bundle preparation uses the identity recorded in a saved inventory. If an older baseline captured a different subject key, the comparison schedules a recheck under the new binding.
 
 Use `investigate review-ledger --inventory DIR --history RUN_ROOT[,RUN_ROOT] --output ledger.json` to consolidate completed decisions from earlier runs. Each history root supplies its inventory overview and bound review requests. Conflicting decisions stay open.
 
@@ -358,6 +454,8 @@ The reference is [meh-security/mehscan v0.19.0](https://github.com/meh-security/
 ## Output and performance
 
 The default `scan` output lists observations and file coverage. Use `--format matches-text` for the earlier raw pattern listing. `scan --format json` writes the v2.1 raw scan artifact with evidence, security paths, file coverage, CWE coverage and diagnostics. `--format candidates` joins each bounded path to its source, sink and protections. Use `--format sarif-candidates` (or `sarif`) to export the same review candidates to SARIF. Changed-line scans preserve the coverage of the files analyzed and return the evidence needed to interpret the retained paths.
+
+Use `scan --format json --include-provenance` to record the engine version and digest, active catalog revision and ZIP SHA-256, and test-inclusion setting. The engine digest uses the same build identity as `state runtime-template`. Git and file-list scans record their scope and changed-content fingerprint in `impact_scope`. Retain the full source revision or snapshot alongside the report so a rerun can use the same surrounding files.
 
 `scan --format matches` emits one entry per selected source file. Each raw match contains the rule ID, repository-relative location, and declared captures. Files with syntax or read failures carry an explicit status. Ruby receives `no_declarative_rules` in raw matches mode because its detectors are procedural. Use `--format evidence` for Ruby operations and Rails paths. A broad pattern such as a two-argument C call can match ordinary application functions. The C# evidence pass checks the callee and arity before emitting buffer-write observations. Use `report --run` for triaged findings from a saved bundle run.
 

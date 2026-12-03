@@ -81,6 +81,21 @@ Follow the sink when ownership crosses families. Streamed content that reaches u
 | Change what the reviewer asks for one operation | The rule's `ai` guidance or the capability's entry in `Mehscan/Contracts/review-questions.json` | Inspect the rendered review at its original evidence anchor. Share a question definition when the complete wording is identical. |
 | Change review methodology or a detailed investigation guide | The trusted reviewer's `skills/mehscan-security/references/` and its existing guidance index in the reviewer repo | Exercise the applicable route, an unrelated task and a continuation. The offline adapter harness compares the actual launcher prompts and static response schema. |
 
+## Retain detection feedback from a reviewed case
+
+Use `memory detection-feedback` after finishing the review of an imported lead. It links an exact lead match and native decision to the first missed stage and a tested change. The record travels with the portable case for that stream and deployment.
+
+```sh
+mehscan memory detection-feedback --project-run ../inventory/project-run.json --input ../feedback.json
+mehscan memory detection-feedback --project-run ../inventory/project-run.json
+```
+
+The JSON request supplies `schema_version` (1), `match_id`, `decision_id`, `reviewer`, `stage`, `target_id`, `proposal_revision`, `reason` and `verification`. Set `stage` to `operation`, `relationship` or `selection`. Give the associated rule, relationship or selected evidence or path ID as `target_id`. [Detection feedback schema](../Mehscan/Contracts/detection-feedback.schema.json)
+
+Under `verification`, give `scanner_sha256`, `before_catalog_revision`, `after_catalog_revision` and `cases`. Use the baseline catalog to record feedback. Each case supplies an `id`, `role`, `source_fingerprint` and two observations under `before` and `after`. Each observation records `native_sha256`, `review_membership_sha256` and `signal_ids`. Retain the full scanner output, selected review IDs and exact source spans with the test run so the digest comparisons can be reproduced.
+
+For an operation or relationship change, use one scanner binary and two catalog revisions. Include the reviewed `original`, a `fixed` case, a `near_miss` and an `unseen` equivalent. The original and unseen cases gain target signals while the controls preserve their native output and review membership. For a selection change, use the same scanner and catalog for the original case. Preserve the native output and signal IDs while changing the selected review membership.
+
 ## Express a matcher once
 
 Use `typed_call` for a Kotlin instance method when the existing resolver can establish the receiver type. The model owns the receiver, permitted argument counts and captured roles. Argument positions start at zero. The compiler expands the methods in declaration order and validates that every captured position exists for every admitted count.

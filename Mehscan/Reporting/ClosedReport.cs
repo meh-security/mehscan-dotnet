@@ -103,6 +103,21 @@ internal static partial class ClosedReport
     private static IEnumerable<JsonNode> Items(JsonNode node, string key) =>
         node[key] is JsonArray a ? a.Select(x => x!) : [];
     private static IEnumerable<string> Strings(JsonNode node, string key) => Items(node, key).Select(x => x.GetValue<string>());
+
+    private static bool ModelCheckPending(JsonNode check) => S(check, "status") is "deferred" or "unstarted";
+
+    private static (string Id, string Question) CheckIdentity(JsonNode check) => (S(check, "id"), S(check, "question"));
+
+    private static IEnumerable<JsonNode> IndependentSourceChecks(JsonNode report)
+    {
+        var modeled = report["modeled_review"] is {} model ?
+            Items(model, "checks").Select(CheckIdentity).ToHashSet() : null;
+        return Items(report, "source_review_cases").Where(c => S(c, "status") != "excluded")
+            .SelectMany(c => Items(c, "checks")).Where(c => modeled?.Contains(CheckIdentity(c)) != true);
+    }
+
+    private static bool SourceCheckPending(JsonNode check) => S(check, "status") is "unresolved" or "not_checked";
+
     private static IEnumerable<JsonNode> Flows(JsonNode finding)
     {
         if (finding["flow"] is {} flow) yield return flow;

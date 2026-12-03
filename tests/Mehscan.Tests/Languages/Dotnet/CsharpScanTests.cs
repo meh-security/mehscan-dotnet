@@ -241,6 +241,30 @@ public sealed class CsharpScanTests
         Assert.Equal("catalog", parameter.Captures["value"].Text);
     }
 
+    [Theory]
+    [InlineData("Microsoft.Data.SqlClient.SqlCommand", "", true)]
+    [InlineData("global::Microsoft.Data.SqlClient.SqlCommand", ", connection", true)]
+    [InlineData("System.Data.SqlClient.SqlCommand", ", connection", true)]
+    [InlineData("global::System.Data.SqlClient.SqlCommand", "", true)]
+    [InlineData("OtherLibrary.SqlCommand", "", false)]
+    public void QualifiedSqlServerConstructorsKeepTheQueryOperandAndExcludeLookalikes(string type, string extra, bool recognized)
+    {
+        using var repo = new TestRepository();
+        repo.Write("Query.cs", $$"""
+            class Query {
+                object Create(object connection) => new {{type}}("SELECT 1"{{extra}});
+            }
+            """);
+        var hits = repo.Evidence().Evidence.OfType<DotnetEvidence>().Where(e => e.RuleId == "csharp-database-query");
+        if (recognized)
+        {
+            var hit = Assert.Single(hits);
+            Assert.Equal(2, hit.Location.Start.Line);
+            Assert.Equal("\"SELECT 1\"", hit.Captures!["query"].Text);
+        }
+        else Assert.Empty(hits);
+    }
+
     [Fact]
     public void CsharpScanRetainsRelatedPathEvidenceWhenOnlyTheSinkLineChanges()
     {

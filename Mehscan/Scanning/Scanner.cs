@@ -57,12 +57,13 @@ internal static class Scanner
         return Evidence(files, includeTests, jobs, request, deferLocationFilter, profile);
     }
 
-    internal static EvidenceReport Evidence(List<SourceFile> discovered, bool includeTests, int jobs, ChangeRequest? request, bool deferLocationFilter, ScanProfile? profile = null, bool includeReviewQuestions = false)
+    internal static EvidenceReport Evidence(List<SourceFile> discovered, bool includeTests, int jobs, ChangeRequest? request, bool deferLocationFilter,
+        ScanProfile? profile = null, bool includeReviewQuestions = false, CsharpSyntaxCache? csharpSyntax = null)
     {
         var (selected, scope) = Select(discovered, includeTests, request);
         profile?.SelectWorkers(jobs, selected);
         var analysisScope = deferLocationFilter && scope?.ResultPolicy == "changed_locations" ? null : scope;
-        return LanguageScan.Run(selected, new(discovered, analysisScope, jobs, includeTests, profile, includeReviewQuestions), scope);
+        return LanguageScan.Run(selected, new(discovered, analysisScope, jobs, includeTests, profile, includeReviewQuestions, csharpSyntax), scope);
     }
 
     private static (SourceFile[], ImpactScope?) Select(List<SourceFile> discovered, bool includeTests, ChangeRequest? request)

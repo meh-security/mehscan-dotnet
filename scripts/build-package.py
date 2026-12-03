@@ -99,8 +99,9 @@ def create_package(publish, reviewer, output, rid, catalog=None):
     reviewer_files = [path for path in json.loads((reviewer / "scripts/release-files.json").read_text(encoding="utf-8-sig"))
                       if path != "README.md"]
     local_docs = ["docs/dotnet-preview.md"]
+    contracts = ["threat-model.schema.json", "model-decision.schema.json"]
     manifest = "release-manifest.json"
-    files = checked_files([manifest, "README.md", *runtime, *reviewer_files, *local_docs])
+    files = checked_files([manifest, "README.md", *runtime, *reviewer_files, *local_docs, *(f"schemas/{name}" for name in contracts)])
 
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="mehscan-package-") as temporary:
@@ -109,6 +110,7 @@ def create_package(publish, reviewer, output, rid, catalog=None):
         copy_payload(publish, stage, runtime)
         copy_payload(reviewer, stage, reviewer_files)
         copy_payload(ROOT, stage, local_docs)
+        copy_payload(ROOT / "Mehscan" / "Contracts", stage / "schemas", contracts)
         (stage / "README.md").write_text(
             "# Mehscan .NET preview\n\n"
             "[Install this archive](docs/dotnet-preview.md) · [Language coverage](docs/coverage.md) · "

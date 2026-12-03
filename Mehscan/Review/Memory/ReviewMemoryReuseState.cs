@@ -33,7 +33,7 @@ internal static partial class ReviewBundles
             var remaining = Words(payload, "review_ids").Where(id => blocked.Contains(id) || !MatchingHead(stream, payload, id, true)).ToArray();
             if (remaining.Length == payload["review_ids"]!.AsArray().Count) return package;
             var work = WorkPayload(stream, remaining, false);
-            if (selection.Context(work, stream.Current.Binding) is {} context) work["knowledge"] = context;
+            if (ForCurrentModel(key, selection).Context(work, stream.Current.Binding) is {} context) work["knowledge"] = context;
             return Package(work);
         }
 

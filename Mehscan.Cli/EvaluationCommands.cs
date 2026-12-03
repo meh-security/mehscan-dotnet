@@ -6,12 +6,14 @@ internal static partial class Program
     {
         if (args.Contains("--help") || args.Contains("-h"))
         {
-            Console.WriteLine("mehscan evaluate prepare|score|review-prepare|review-score [ROOT] [--manifest PATH] [--responses PATH]");
+            Console.WriteLine("mehscan evaluate prepare|score|review-prepare|review-score|memory-prepare|memory-score [ROOT] [--manifest PATH] [--responses PATH]");
             return;
         }
-        RequireEvaluation(!args.IsEmpty && args[0] is "prepare" or "score" or "review-prepare" or "review-score", "Expected an evaluation operation");
+        RequireEvaluation(!args.IsEmpty && args[0] is "prepare" or "score" or "review-prepare" or "review-score" or "memory-prepare" or "memory-score",
+            "Expected an evaluation operation");
         bool score = args[0].EndsWith("score", StringComparison.Ordinal);
         bool review = args[0].StartsWith("review-", StringComparison.Ordinal);
+        bool memory = args[0].StartsWith("memory-", StringComparison.Ordinal);
         string? root = null, manifest = null, responsePath = null;
         for (int i = 1; i < args.Length; i++)
         {
@@ -29,6 +31,12 @@ internal static partial class Program
             }
         }
         RequireEvaluation(score == (responsePath != null), "Scoring requires --responses PATH and preparation accepts only a manifest");
+        if (memory)
+        {
+            RequireEvaluation(manifest != null, "Memory evaluation requires --manifest PATH");
+            Write(Evaluation.RunMemory(root ?? ".", manifest!, responsePath), OutputContext.Default.JsonObject);
+            return;
+        }
         Write(Evaluation.Run(root ?? ".", manifest, responsePath, review), OutputContext.Default.JsonObject);
     }
 

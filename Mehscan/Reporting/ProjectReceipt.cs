@@ -43,6 +43,12 @@ internal sealed record ProjectReceipt(string SourceRoot, string Inventory, strin
             ["repository_key"] = key, ["state_store"] = Field("state_store"), ["memory_store"] = Field("memory_store"), ["stream"] = stream,
             ["memory"] = new JsonObject { ["reason"] = memory["reason"]?.DeepClone() } };
         if (json["report_manifest_sha256"] != null) result["report_manifest_sha256"] = json["report_manifest_sha256"]!.DeepClone();
+        if (json["deployment"] != null)
+        {
+            string deployment = Field("deployment");
+            ValidateLabel(deployment, "deployment");
+            result["deployment"] = deployment;
+        }
         if (json["routed_source_generation"] != null) result["routed_source_generation"] = json["routed_source_generation"]!.DeepClone();
         if (admitted != null) result["admitted_report"] = new JsonObject { ["generation"] = admitted["generation"]!.DeepClone(), ["findings_sha256"] = admitted["findings_sha256"]!.DeepClone() };
         return result;

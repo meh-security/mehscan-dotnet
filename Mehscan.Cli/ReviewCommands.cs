@@ -107,17 +107,19 @@ internal static partial class Program
         TimeSpan scanTime = TimeSpan.Zero;
         string output = RequireOption(options, "--output");
         string? key = options.GetValueOrDefault("--repository-key"), sourceKey = options.GetValueOrDefault("--source-repository-key");
+        string? syntaxCache = options.GetValueOrDefault("--syntax-cache");
         var changes = ReadChanges(new Repository(root), options, "files");
         JsonObject result;
         if (options.TryGetValue("--continue-from", out var previous))
         {
             if (changes != null) throw new ArgumentException("Continuation reuses the cached change scope");
+            if (syntaxCache != null) throw new ArgumentException("--syntax-cache requires a new scan");
             result = ReviewBundles.ContinueMarkers(root, previous, ReadPositiveNumber(options, "--marker-page"), output, material, key, sourceKey);
         }
         else
         {
             if (options.ContainsKey("--marker-page")) throw new ArgumentException("--marker-page requires --continue-from");
-            result = ReviewBundles.CreateInventory(root, output, material ?? false, changes, key, sourceKey, out scanTime, timing);
+            result = ReviewBundles.CreateInventory(root, output, material ?? false, changes, key, sourceKey, out scanTime, timing, syntaxCache);
         }
         if (timing != null)
             WriteTimings(new() { ["scan"] = timing.Result(), ["native_milliseconds"] = 0,

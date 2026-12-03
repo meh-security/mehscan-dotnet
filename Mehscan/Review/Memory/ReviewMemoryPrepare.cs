@@ -13,18 +13,21 @@ internal static partial class ReviewBundles
             ["owner"] = owner, ["batch"] = Batch, ["previous_generation"] = Generation, ["previous_attempt"] = Attempt, ["decision_ids"] = Copy(Ids), ["work_package"] = Copy(package) };
     }
 
-    private static RetainedDecisions? RetainedForWork(SqliteCommand cmd, LocalSnapshot snapshot, string stream, string? batch)
+    private static RetainedDecisions? RetainedForWork(SqliteCommand cmd, LocalSnapshot snapshot, string stream, string? batch, string? deployment)
     {
         if (SchemaVersion(cmd) < 2)
         {
             Require(batch == null, "Memory store has no retained assessments");
             return null;
         }
-        Bind(cmd, """
-            SELECT id,attempt_status,generation,native_attempt FROM assessment_batches WHERE snapshot_id=$p0 AND inventory_fingerprint=$p1 AND stream=$p2
-            AND (($p3 IS NULL AND generation=(SELECT MAX(generation) FROM assessment_batches WHERE snapshot_id=$p0 AND inventory_fingerprint=$p1 AND stream=$p2))
-            OR (id=$p3 AND attempt_status='finished')) ORDER BY id LIMIT 2
-            """, snapshot.Id, snapshot.Inventory, stream, batch);
+        bool scoped = HasMemoryTable(cmd, "review_batch_deployments");
+        string join = scoped ? " LEFT JOIN review_batch_deployments d ON b.id=d.batch_id" : "";
+        string scope = scoped ? "COALESCE(d.deployment,'')" : "''";
+        Bind(cmd, $"""
+            SELECT b.id,b.attempt_status,b.generation,b.native_attempt FROM assessment_batches b{join}
+            WHERE b.snapshot_id=$p0 AND b.inventory_fingerprint=$p1 AND b.stream=$p2 AND {scope}=$p4
+                AND ($p3 IS NULL OR (b.id=$p3 AND b.attempt_status='finished')) ORDER BY b.generation DESC,b.id LIMIT 2
+            """, snapshot.Id, snapshot.Inventory, stream, batch, deployment ?? "");
         ulong generation;
         string attempt;
         using (var rows = cmd.ExecuteReader())
@@ -38,7 +41,7 @@ internal static partial class ReviewBundles
             bool finished = rows.GetString(1) == "finished";
             generation = checked((ulong)rows.GetInt64(2));
             attempt = rows.GetString(3);
-            Require(!rows.Read(), "multiple retained batches match the latest generation");
+            Require(!rows.Read() || checked((ulong)rows.GetInt64(2)) != generation, "multiple retained batches match the latest generation");
             if (!finished) return null;
         }
         Bind(cmd, "SELECT a.decision_id FROM batch_assessments b JOIN assessments a ON a.id=b.assessment_id WHERE b.batch_id=$p0 ORDER BY a.decision_id", batch);
@@ -94,6 +97,8 @@ internal static partial class ReviewBundles
         var cache = BoundProjectInventory(root, Need("--inventory"), out string input);
         var snapshot = CaptureSources(root, cache, input, retainSource: prepare);
         string stream = Need("--stream"), owner = Need("--owner");
+        string? deployment = options.GetValueOrDefault("--deployment");
+        if (deployment != null) ProjectReceipt.ValidateLabel(deployment, "deployment");
         string key = StateStreamKey(Str(snapshot.Repository["repository_key"])!, stream);
         string? store = options.GetValueOrDefault("--store");
         bool temporary = TemporaryMemory(options.GetValueOrDefault("--memory-mode"), store);
@@ -109,8 +114,8 @@ internal static partial class ReviewBundles
                 if (File.Exists(store))
                 {
                     resources.Open(store!);
-                    selection = WorkKnowledge.Select(resources.Command!, snapshot);
-                    batch = RetainedForWork(resources.Command!, snapshot, stream, prepare ? null : Need("--batch"));
+                    selection = WorkKnowledge.Select(resources.Command!, root, snapshot, stream, deployment, cache["identity_catalog"]!["subjects"]!);
+                    batch = RetainedForWork(resources.Command!, snapshot, stream, prepare ? null : Need("--batch"), deployment);
                 }
                 else Require(prepare, "Memory reuse requires an existing local database");
             }
@@ -119,19 +124,20 @@ internal static partial class ReviewBundles
         catch (SqliteException e) { throw new InvalidDataException(e.Message, e); }
 
         var binding = new JsonObject { ["inventory_input_fingerprint"] = input, ["subjects"] = Copy(cache["identity_catalog"]!["subjects"]) };
+        if (deployment != null) binding["deployment"] = deployment;
         if (!prepare)
         {
             string path = Path.GetFullPath(Need("--work-package"));
             ProjectReceipt.Outside(root, path);
             var work = ReadWorkPackage(path);
             var payload = work["payload"]!.AsObject();
-            Require(Str(payload["inventory_input_fingerprint"]) == input && JsonNode.DeepEquals(payload["repository"], snapshot.Repository) && payload["runtime"] != null,
+            Require(Str(payload["inventory_input_fingerprint"]) == input && JsonNode.DeepEquals(payload["repository"], snapshot.Repository) && payload["runtime"] != null && Str(payload["deployment"]) == deployment,
                 "Memory reuse requires a runtime-bound work package for this repository and inventory");
             ValidateLiveRuntime(payload["runtime"], root, options);
             var action = batch!.Command(key, owner, work);
-            return Journal(journal, key, false, Need("--operation-key"), action, _ =>
+            return Journal(journal, key, false, Need("--operation-key"), action, state =>
             {
-                var context = selection.Context(payload, binding);
+                var context = state.ForCurrentModel(key, selection).Context(payload, binding);
                 Require(JsonNode.DeepEquals(context, payload["knowledge"]), "Applicable knowledge changed. Request fresh work.");
                 if (context != null) action["work_package"]!["payload"]!["knowledge"] = context;
             });

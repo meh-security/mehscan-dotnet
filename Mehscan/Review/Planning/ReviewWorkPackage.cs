@@ -12,7 +12,7 @@ internal static partial class ReviewBundles
         var input = Typed(file, "payload", JsonValueKind.Object);
         ContractFields(input, "schema_version", "generation", "snapshot_id", "plan_id", "inventory_input_fingerprint", "repository", "assessment_context", "impact_scope",
             "review_ids", "policy", "runtime", "planned_review_ids", "deferred_review_ids", "excluded_review_ids", "expected_parents", "parent_decisions", "pending_questions",
-            "evidence_updates", "change_pass", "knowledge");
+            "evidence_updates", "change_pass", "knowledge", "deployment");
         var payload = JsonObject.Create(input)!;
         foreach (string field in new[] { "schema_version", "snapshot_id", "plan_id", "inventory_input_fingerprint", "policy" }) Text(input, field);
         Number(input, "generation");
@@ -29,10 +29,14 @@ internal static partial class ReviewBundles
         else payload["runtime"] = PlanRuntime(Typed(input, "runtime", JsonValueKind.Object), Text(input, "policy"));
         if (input.TryGetProperty("knowledge", out var knowledge))
         {
-            ContractFields(knowledge, "items", "by_review", "omitted_source_links", "sharing");
+            ContractFields(knowledge, "items", "by_review", "omitted_source_links", "sharing", "lead_matches", "threat_model_checks", "omitted_model_checks", "restored_review_history");
             var items = Typed(knowledge, "items", JsonValueKind.Array);
             var reviews = Typed(knowledge, "by_review", JsonValueKind.Object);
-            if (items.GetArrayLength() == 0 && !reviews.EnumerateObject().Any() && payload["knowledge"]!["sharing"] == null) payload.Remove("knowledge");
+            bool leads = knowledge.TryGetProperty("lead_matches", out _) && Typed(knowledge, "lead_matches", JsonValueKind.Array).GetArrayLength() > 0;
+            bool models = (knowledge.TryGetProperty("threat_model_checks", out _) && Typed(knowledge, "threat_model_checks", JsonValueKind.Array).GetArrayLength() > 0) ||
+                (knowledge.TryGetProperty("omitted_model_checks", out _) && Number(knowledge, "omitted_model_checks") > 0);
+            if (items.GetArrayLength() == 0 && !reviews.EnumerateObject().Any() && payload["knowledge"]!["sharing"] == null && !leads && !models &&
+                !knowledge.TryGetProperty("restored_review_history", out _)) payload.Remove("knowledge");
         }
         return new() { ["package_id"] = Text(file, "package_id"), ["payload"] = payload };
     }
@@ -53,6 +57,7 @@ internal static partial class ReviewBundles
                 return;
             }
             CheckSharing(stream, selection.Sharing);
+            selection = ForCurrentModel(key, selection);
             foreach (var record in Objects(CurrentRecords(key, false)))
                 Require(selection.Premises(record["identity"]!).SequenceEqual(attempt.Premises.GetValueOrDefault(String(record, "decision_id")) ?? []),
                     "Applicable knowledge changed after admission. Refresh affected work before finishing.");
@@ -64,10 +69,11 @@ internal static partial class ReviewBundles
             if (!streams.TryGetValue(key, out var stream)) throw new InvalidDataException("Unknown state stream");
             var attempt = stream.Current;
             Require(attempt.Status == "running" && attempt.Generation == generation && attempt.Owner == owner &&
-                JsonNode.DeepEquals(attempt.Binding["inventory_input_fingerprint"], binding["inventory_input_fingerprint"]), "Work requires the current inventory and owned generation");
+                JsonNode.DeepEquals(attempt.Binding["inventory_input_fingerprint"], binding["inventory_input_fingerprint"]) &&
+                JsonNode.DeepEquals(attempt.Binding["deployment"], binding["deployment"]), "Work requires the current inventory, deployment and owned generation");
             requested = AvailableReviews(stream, requested, assignment, readCompleted);
             var payload = WorkPayload(stream, requested, resume);
-            var context = selection.Context(payload, binding);
+            var context = ForCurrentModel(key, selection).Context(payload, binding);
             CheckSharing(stream, selection.Sharing);
             if (context != null) payload["knowledge"] = context;
             return Package(payload);
@@ -90,7 +96,7 @@ internal static partial class ReviewBundles
             var parents = new SortedSet<string>(StringComparer.Ordinal);
             foreach (string id in ids)
             {
-                var subject = Subject(binding["subjects"]![id]!, binding["assessment_context"]);
+                var subject = Subject(binding["subjects"]![id]!, binding["assessment_context"], binding["deployment"]);
                 var current = stream.Heads.GetValueOrDefault(subject);
                 heads[id] = current == null ? new JsonArray() : JsonStrings(current);
                 if (current != null) parents.UnionWith(current);
@@ -99,6 +105,7 @@ internal static partial class ReviewBundles
                 ["plan_id"] = Copy(saved["plan_id"]), ["inventory_input_fingerprint"] = Copy(binding["inventory_input_fingerprint"]),
                 ["repository"] = Copy(binding["repository"]), ["assessment_context"] = Copy(binding["assessment_context"]), ["impact_scope"] = Copy(binding["impact_scope"]),
                 ["review_ids"] = JsonStrings(ids), ["policy"] = Copy(plan["policy"]) };
+            if (binding["deployment"] != null) payload["deployment"] = Copy(binding["deployment"]);
             if (plan["runtime"] != null) payload["runtime"] = Copy(plan["runtime"]);
             payload["planned_review_ids"] = Copy(plan["selected_review_ids"]);
             payload["deferred_review_ids"] = Copy(plan["deferred_review_ids"]);

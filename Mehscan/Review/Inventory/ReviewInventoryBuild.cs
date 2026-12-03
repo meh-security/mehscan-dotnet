@@ -9,15 +9,20 @@ internal static partial class ReviewBundles
 {
     private static readonly string[] AdmissionDispositions = ["path_owned", "observation_admitted", "safely_suppressed", "duplicate_superseded", "inventory_only", "context_only", "excluded_review_material", "unclassified"];
 
-    public static JsonObject CreateInventory(string root, string output, bool material, ChangeRequest? changes, string? key, string? sourceKey, out TimeSpan scanTime, ScanProfile? timing = null)
+    public static JsonObject CreateInventory(string root, string output, bool material, ChangeRequest? changes, string? key, string? sourceKey,
+        out TimeSpan scanTime, ScanProfile? timing = null, string? syntaxCachePath = null)
     {
         root = BoundRoot(root);
-        var cache = InitialInventory(root, material, changes, key, sourceKey, out scanTime, timing: timing);
+        var syntax = CsharpSyntaxCache.Open(root, syntaxCachePath);
+        var cache = InitialInventory(root, material, changes, key, sourceKey, out scanTime, timing: timing, syntax: syntax);
         WriteNewInventory(output, root, cache, InventoryFingerprint(cache), allowExisting: true);
-        return new() { ["overview"] = Path.Combine(output, "overview.json"), ["inventory"] = Path.Combine(output, "inventory.json"), ["review_count"] = cache["entries"]!.AsArray().Count };
+        var receipt = new JsonObject { ["overview"] = Path.Combine(output, "overview.json"), ["inventory"] = Path.Combine(output, "inventory.json"), ["review_count"] = cache["entries"]!.AsArray().Count };
+        if (syntax != null) receipt["syntax_cache"] = syntax.Summary();
+        return receipt;
     }
 
-    private static JsonObject InitialInventory(string root, bool material, ChangeRequest? changes, string? key, string? sourceKey, out TimeSpan scanTime, ReviewJobInputs? job = null, ScanProfile? timing = null)
+    private static JsonObject InitialInventory(string root, bool material, ChangeRequest? changes, string? key, string? sourceKey,
+        out TimeSpan scanTime, ReviewJobInputs? job = null, ScanProfile? timing = null, CsharpSyntaxCache? syntax = null)
     {
         var repository = new Repository(root);
         if (job == null && key == null && sourceKey == null && changes == null && Directory.Exists(root))
@@ -28,7 +33,7 @@ internal static partial class ReviewBundles
             if (!git) key = "mehscan-local-folder:v1:" + Digest(root);
         }
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        var scan = ScanReport.Read(repository, false, Math.Min(32, Environment.ProcessorCount), changes, timing, includeReviewQuestions: true);
+        var scan = ScanReport.Read(repository, false, Math.Min(32, Environment.ProcessorCount), changes, timing, includeReviewQuestions: true, csharpSyntax: syntax);
         scanTime = System.Diagnostics.Stopwatch.GetElapsedTime(started);
         job?.Profile?.Finish("scan");
         scan["root"] = root;
@@ -55,7 +60,8 @@ internal static partial class ReviewBundles
     private static bool ReviewBoundary(JsonObject e) => Str(e["kind"]) is "sink" or "sensitive_operation" or "security_configuration" &&
         Words(e,"cwe_candidates").Any() && !Tagged(e, PythonDocument.MutationTag);
 
-    private static void BuildReviewEntries(Dictionary<string, SourceFile> files, JsonObject scan, JsonObject catalog, JsonObject inventory, bool material, ReviewJobInputs? job = null, int markerPage = 0)
+    private static void BuildReviewEntries(Dictionary<string, SourceFile> files, JsonObject scan, JsonObject catalog, JsonObject inventory,
+        bool material, ReviewJobInputs? job = null, int markerPage = 0, JsonObject? savedSubjects = null)
     {
         var order = ChangedSnapshot.PathOrder;
         var observations = Objects(scan["evidence"]).ToArray();
@@ -144,7 +150,9 @@ internal static partial class ReviewBundles
             pathOwned.UnionWith(used);
             string id = "review-" + Str(candidate["id"])![5..];
             if (job != null) job.Paths.Add(id, candidate);
-            subjects[id] = PathSubject(catalog, candidate, Index);
+            // Selected bundles reproduce the identity strategy of their saved
+            // inventory before comparing the recomputed subject with it.
+            subjects[id] = PathSubject(catalog, candidate, Index, savedSubjects == null || HasCallArgumentIdentity(savedSubjects[id]));
             var entry = InventoryEntry(anchor, id, "path", Str(candidate["state"])!, Str(anchor["enclosing_symbol"]));
             entry["cwe_candidates"] = Copy(candidate["cwe_candidates"]);
             if (Str(candidate["state"]) == "protected" && files[EvidencePath(anchor)].Language == AstGrep.Language.Python)

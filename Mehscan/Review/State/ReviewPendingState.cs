@@ -36,7 +36,7 @@ internal static partial class ReviewBundles
             if (Str(origin["decision_id"]) is not { } decision)
                 return attempt.Plans.Count > 0 && JsonNode.DeepEquals(attempt.Plans[^1]!["plan_id"], origin["plan_id"]);
             var record = stream.Decisions[decision];
-            return record != null && attempt.Admissions.Contains(decision) && stream.Heads.GetValueOrDefault(Subject(record["identity"]!, record["assessment_context"]))?.Contains(decision) == true;
+            return record != null && attempt.Admissions.Contains(decision) && stream.Heads.GetValueOrDefault(Subject(record["identity"]!, record["assessment_context"], attempt.Binding["deployment"]))?.Contains(decision) == true;
         }
 
         private static JsonObject AddPending(StreamState stream, JsonObject cmd)

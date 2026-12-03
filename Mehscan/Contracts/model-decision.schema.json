@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Mehscan model decision version 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "model_id", "check_id", "basis_id", "parent_decision_id", "author", "status", "answer"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "model_id": {"type": "string", "minLength": 1},
+    "check_id": {"type": "string", "minLength": 1},
+    "basis_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "parent_decision_id": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+    "author": {"type": "string", "minLength": 1},
+    "status": {"enum": ["satisfied", "violated", "excluded"]},
+    "answer": {"type": "string", "minLength": 1}
+  }
+}

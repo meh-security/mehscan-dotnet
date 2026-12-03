@@ -40,9 +40,13 @@ internal static partial class ClosedReport
         var work = triage["work"]!;
         var automation = scan["sarif_automation"]!;
         var summary = report["summary"]!;
+        var model = report["modeled_review"];
+        var namedChecks = IndependentSourceChecks(report).ToArray();
         bool complete = (bool)work["complete"]! && N(work, "completed_review_count") == N(work, "scheduled_review_count") &&
             N(work, "completed_bundle_count") == N(work, "scheduled_bundle_count") &&
-            !Items(work, "missing_review_ids").Any() && !Items(work, "invalid_review_ids").Any() && !Items(work, "deferred_review_ids").Any();
+            !Items(work, "missing_review_ids").Any() && !Items(work, "invalid_review_ids").Any() && !Items(work, "deferred_review_ids").Any() &&
+            !namedChecks.Any(SourceCheckPending) &&
+            (model == null || S(model, "state") == "finished" && !Items(model, "checks").Any(ModelCheckPending));
         var properties = new JsonObject
         {
             ["publication"] = new JsonObject { ["automation"] = automation.DeepClone(),
@@ -58,6 +62,8 @@ internal static partial class ClosedReport
         if (scan["impact_scope"] is {} impact) properties["impactScope"] = impact.DeepClone();
         if (scan["scope"] is {} scope) properties["scope"] = scope.DeepClone();
         if (report["quality_warnings"] is {} warnings) properties["qualityWarnings"] = warnings.DeepClone();
+        if (model != null) properties["modeledReview"] = model.DeepClone();
+        if (namedChecks.Length > 0) properties["namedSourceChecks"] = Rows(namedChecks.Select(c => c.DeepClone()));
         var driver = new JsonObject { ["name"] = S(report["tool"]!, "name"), ["semanticVersion"] = S(report["tool"]!, "version"), ["rules"] = rules };
         var run = new JsonObject
         {

@@ -17,6 +17,14 @@ internal static partial class ReviewBundles
             Require(!raw.ContainsKey("plan"), "Supply an embedded plan or --source-plan");
             raw["plan"] = JsonObject.Create(Read(planPath));
         }
+        var (inspected, proposals, evidence) = ValidateSourceAdmission(root, cache, fingerprint, raw);
+        if (output != null) return AdmitSourceQuestions(root, output, cache, fingerprint, inspected, proposals, evidence);
+        return new() { ["source_validated_questions"] = evidence.Count, ["native_admission"] = false };
+    }
+
+    private static (JsonObject[] Inspected, JsonObject[] Proposals, List<JsonObject> Evidence) ValidateSourceAdmission(
+        string root, JsonObject cache, string fingerprint, JsonObject raw)
+    {
         var admission = FindingContract.ReadInventory(JsonSerializer.SerializeToElement(raw, OutputContext.Default.JsonObject), "Admission");
         var plan = admission["plan"]!;
         var expected = BuildSourcePlan(root, cache, fingerprint, Words(plan, "selected_review_ids").ToArray(), Flag(plan["include_supporting_source"]));
@@ -38,9 +46,7 @@ internal static partial class ReviewBundles
             foreach (var cite in evidence) CheckVisible(cite, windows.Concat(inspected));
             Require(keys.Add((assignment, Str(proposal["key"])!)), "Duplicate source proposal key");
         }
-        var questionEvidence = QuestionEvidence(root, inspected, proposals);
-        if (output != null) return AdmitSourceQuestions(root, output, cache, fingerprint, inspected, proposals, questionEvidence);
-        return new() { ["source_validated_questions"] = questionEvidence.Count, ["native_admission"] = false };
+        return (inspected, proposals, QuestionEvidence(root, inspected, proposals));
     }
 
     private static void CheckVisible(JsonNode citation, IEnumerable<JsonObject> windows)

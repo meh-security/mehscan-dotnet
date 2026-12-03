@@ -34,7 +34,7 @@ internal static partial class ReviewBundles
             var pendingChanges = new JsonArray();
             foreach (string id in Words(plan, "selected_review_ids"))
             {
-                var state = subjects[Subject(binding["subjects"]![id]!, binding["assessment_context"])];
+                var state = subjects[Subject(binding["subjects"]![id]!, binding["assessment_context"], binding["deployment"])];
                 if (Str(state["state"]) != "recorded") missing.Add(id);
                 else if (Str(state["decision"]) == "needs_review") pending.Add(id);
                 else if (Str(state["decision"]) == "issue") issues.Add(id);

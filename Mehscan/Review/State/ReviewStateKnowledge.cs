@@ -71,11 +71,14 @@ internal static partial class ReviewBundles
         return local;
     }
 
-    private sealed record WorkKnowledge(JsonObject[] Items, JsonObject? Sharing)
+    private sealed record WorkKnowledge(JsonObject[] Items, JsonObject? Sharing, JsonObject[] LeadMatches, JsonObject[] ModelChecks, JsonObject? Restored)
     {
-        internal static readonly WorkKnowledge Empty = new([], null);
+        internal static readonly WorkKnowledge Empty = new([], null, [], [], null);
 
-        internal static WorkKnowledge Load(string root, string? store, JsonObject cache, string input)
+        internal WorkKnowledge WithoutModel(string model) => new(Items.Where(i => Str(i["model_id"]) != model).ToArray(), Sharing, LeadMatches,
+            ModelChecks.Where(c => Str(c["model_id"]) != model).ToArray(), Restored);
+
+        internal static WorkKnowledge Load(string root, string? store, JsonObject cache, string input, string stream, string? deployment)
         {
             if (store == null || !File.Exists(store)) return Empty;
             CheckStore(root, store);
@@ -84,16 +87,41 @@ internal static partial class ReviewBundles
             using var tx = db.BeginTransaction(deferred: true);
             using var cmd = db.CreateCommand();
             cmd.Transaction = tx;
-            if (!HasMemoryTable(cmd, "review_knowledge") && !HasMemoryTable(cmd, "review_sharing")) return Empty;
-            return Select(cmd, CaptureSources(root, cache, input));
+            if (!HasMemoryTable(cmd, "review_knowledge") && !HasMemoryTable(cmd, "review_sharing") && !HasMemoryTable(cmd, LeadMatchTable) && !HasMemoryTable(cmd, ModelTable) && !HasMemoryTable(cmd, PortableCaseTable)) return Empty;
+            return Select(cmd, root, CaptureSources(root, cache, input), stream, deployment, cache["identity_catalog"]!["subjects"]!);
         }
 
-        internal static WorkKnowledge Select(SqliteCommand cmd, LocalSnapshot snapshot)
+        internal static WorkKnowledge Select(SqliteCommand cmd, string root, LocalSnapshot snapshot, string stream, string? deployment, JsonNode subjects)
         {
             var sharing = SharingBinding(cmd, snapshot.Repository);
             var listed = ListKnowledge(cmd, snapshot, null, false, sharing);
-            return new(Objects(listed["items"]).Where(i => Flag(i["applicable_to_current_source"])).Select(i => i["sharing"] == null ?
-                i["revision"]!.AsObject() : LocalizeKnowledge(i["revision"]!.AsObject(), Str(snapshot.Repository["path_prefix"]))!).ToArray(), sharing);
+            var leads = ReadLeadReceipts(cmd, snapshot, stream, deployment).SelectMany(r => Objects(r["matches"])).ToArray();
+            var facts = Objects(listed["items"]).Where(i => Flag(i["applicable_to_current_source"])).Select(i => i["sharing"] == null ?
+                i["revision"]!.AsObject() : LocalizeKnowledge(i["revision"]!.AsObject(), Str(snapshot.Repository["path_prefix"]))!)
+                .Where(i => Str(i["scope"]?["environment"]) is not { } environment || environment == deployment);
+            var checks = ReadModelWork(cmd, root, snapshot, deployment);
+            var premises = checks.SelectMany(row => Words(row, "review_ids").Select(id => Str(subjects[id]?["subject_key"]))
+                .OfType<string>().Distinct(StringComparer.Ordinal).Select(subject => ModelPremise(row, subject)));
+            return new([.. facts, .. leads.Where(row => Str(row["disposition"]) == "reassess").Select(ReassessmentPremise), .. premises], sharing, leads, checks,
+                RestoredReviewContext(cmd, snapshot, stream, deployment));
+        }
+
+        private static JsonObject ModelPremise(JsonObject row, string subject)
+        {
+            string item = MemoryHash("model-review-premise/v1", Copy(row["model_id"]), Copy(row["check_id"]), subject);
+            string version = MemoryHash(item, Copy(row["basis_id"]), Copy(row["status"]), Copy(row["last_decision_id"]),
+                MapObjects(Objects(row["evidence"]).Select(e => Pick(e, "id", "sha256", "availability", "current_sha256"))));
+            var proof = Objects(row["evidence"]).ToArray();
+            var source = new JsonObject(proof.Where(e => Str(e["artifact"]) == "source" && Str(e["availability"]) == "current")
+                .GroupBy(e => Str(e["path"])!, StringComparer.Ordinal).Select(g => KeyValuePair.Create(g.Key, Copy(g.First()["sha256"]))));
+            return new()
+            {
+                ["item_id"] = item, ["revision_id"] = version, ["key"] = Copy(row["check_id"]), ["parent_revision"] = null, ["model_id"] = Copy(row["model_id"]),
+                ["author"] = "mehscan:threat-model", ["origin"] = "inference", ["scope"] = new JsonObject { ["subject_key"] = subject },
+                ["statement"] = Str(row["question"]) + " " + (Str(row["answer"]) ?? Str(row["reason"])), ["source_sha256"] = source,
+                ["evidence"] = JsonStrings(proof.Select(e => Str(e["path"]) + "#" + Str(e["sha256"]))),
+                ["expires_at"] = null, ["withdrawn"] = false
+            };
         }
 
         internal IEnumerable<string> Premises(JsonNode identity) => Items.Where(i => Str(i["author"]) != "mehscan:review" && KnowledgeApplies(i["scope"]!.AsObject(), identity))
@@ -119,11 +147,40 @@ internal static partial class ReviewBundles
                     list.Add(Copy(item["revision_id"]));
                 }
             }
-            if (items.Count == 0 && Sharing == null) return null;
+            var matched = LeadMatches.Where(row => Str(row["review_id"]) is { } review
+                ? ids.Contains(review, StringComparer.Ordinal) && Str(binding["subjects"]?[review]?["subject_key"]) == Str(row["subject_key"])
+                : full).ToArray();
+            var checks = ModelChecks.Where(row => full || Words(row, "review_ids").Intersect(ids, StringComparer.Ordinal).Any()).ToArray();
+            if (items.Count == 0 && Sharing == null && matched.Length == 0 && checks.Length == 0 && Restored == null) return null;
             var context = new JsonObject { ["items"] = items, ["by_review"] = new JsonObject(links.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)p.Value))) };
+            if (matched.Length > 0) context["lead_matches"] = MapObjects(matched.Select(row => (JsonObject)row.DeepClone()));
             if (omitted > 0) context["omitted_source_links"] = omitted;
             if (Sharing != null) context["sharing"] = Copy(Sharing);
-            Require(System.Text.Encoding.UTF8.GetByteCount(WireJson(context)) <= 256 * 1024, "Applicable knowledge exceeds 256 KiB");
+            const int limit = 256 * 1024;
+            if (Restored != null)
+            {
+                var supplemental = Pick(Restored, "archive_id", "open_review_ids", "pending_questions");
+                supplemental["decisions"] = MapObjects(Objects(Restored["decisions"]).Where(row => full || ids.Contains(Str(row["review_id"]), StringComparer.Ordinal))
+                    .Take(32).Select(row => row.DeepClone().AsObject()));
+                int budget = Math.Min(64 * 1024, limit - System.Text.Encoding.UTF8.GetByteCount(WireJson(context)) - 128);
+                context["restored_review_history"] = System.Text.Encoding.UTF8.GetByteCount(WireJson(supplemental)) <= budget
+                    ? supplemental : Pick(Restored, "archive_id");
+            }
+            if (checks.Length > 0)
+            {
+                var projected = new JsonArray();
+                int remaining = limit - System.Text.Encoding.UTF8.GetByteCount(WireJson(context)) - 128;
+                foreach (var check in checks.OrderBy(row => SettledModelStatus(Str(row["status"])!)))
+                {
+                    int bytes = System.Text.Encoding.UTF8.GetByteCount(WireJson(check)) + 1;
+                    if (bytes > remaining) continue;
+                    projected.Add(Copy(check));
+                    remaining -= bytes;
+                }
+                if (projected.Count > 0) context["threat_model_checks"] = projected;
+                if (projected.Count < checks.Length) context["omitted_model_checks"] = checks.Length - projected.Count;
+            }
+            Require(System.Text.Encoding.UTF8.GetByteCount(WireJson(context)) <= limit, "Applicable knowledge exceeds 256 KiB");
             return context;
         }
     }

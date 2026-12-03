@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -22,9 +23,7 @@ internal sealed class CsharpSyntaxCache
         string cacheRoot = ChangedPaths.Resolve(Path.GetFullPath(path));
         ProjectReceipt.Outside(root, cacheRoot);
         if (newOutput != null) ProjectReceipt.Outside(newOutput, cacheRoot);
-        // Managed parsing and its grammar tables live in AstGrep. Native AOT links both into the executable.
-        string? engine = RuntimeFeature.IsDynamicCodeSupported ?
-            Path.Combine(AppContext.BaseDirectory, "AstGrep.dll") : Environment.ProcessPath;
+        string? engine = ParserBinaryPath();
         string revision;
         try
         {
@@ -45,6 +44,14 @@ internal sealed class CsharpSyntaxCache
             return new(directory);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return new(null); }
+    }
+
+    [UnconditionalSuppressMessage("SingleFile", "IL3000:Avoid accessing Assembly file path when publishing as a single file",
+        Justification = "An empty assembly location selects the executable containing the bundled parser.")]
+    private static string? ParserBinaryPath()
+    {
+        string location = typeof(SyntaxTree).Assembly.Location;
+        return location.Length == 0 ? Environment.ProcessPath : location;
     }
 
     internal SyntaxTree Parse(byte[] source)

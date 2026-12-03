@@ -58,6 +58,11 @@ internal static partial class Program
                     options.GetValueOrDefault("--input"), options.GetValueOrDefault("--output")), OutputContext.Default.JsonObject);
                 return;
 
+            case "memory-detection-feedback":
+                if (root != ".") throw new ArgumentException("Detection feedback accepts named options only");
+                Write(ReviewBundles.DetectionFeedback(RequireOption(options, "--project-run"), options.GetValueOrDefault("--input")), OutputContext.Default.JsonObject);
+                return;
+
             case "memory-lead-propose":
                 if (root != ".") throw new ArgumentException("Lead proposals accept named options only");
                 Write(ReviewBundles.LeadMatch(RequireOption(options, "--project-run"), RequireOption(options, "--artifact"), null, null,

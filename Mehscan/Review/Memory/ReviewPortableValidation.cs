@@ -6,12 +6,15 @@ namespace Mehscan;
 
 internal static partial class ReviewBundles
 {
-    private static void ValidateCaseRecords(string root, LocalSnapshot snapshot, JsonObject records, JsonNode history)
+    private static void ValidateCaseRecords(string root, LocalSnapshot snapshot, JsonObject records, JsonArray history, string stream, string? deployment)
     {
-        Require(records.Count == CaseTables.Length && CaseTables.All(t => records[t.Section] is JsonArray), "Invalid case record families");
+        Require(records.All(p => CaseTables.Any(t => t.Section == p.Key)) &&
+            CaseTables.All(t => records[t.Section] is JsonArray || t.Scoped && !records.ContainsKey(t.Section)), "Invalid case record families");
         foreach (var table in CaseTables)
         {
-            foreach (var row in records[table.Section]!.AsArray())
+            if (records[table.Section] is not JsonArray entries) continue;
+            Require(!table.Scoped || entries.Count > 0, "An optional case record family must contain records");
+            foreach (var row in entries)
             {
                 Require(row is JsonObject fields && fields.Count == table.Fields.Length && table.Fields.All(f => fields.ContainsKey(f.Name)), "Invalid case record fields");
                 foreach (var field in table.Fields)
@@ -46,6 +49,7 @@ internal static partial class ReviewBundles
                 match["matches"] is JsonArray children && children.Count > 0 && children.All(c => c is JsonObject && known.Contains(Str(c["origin_id"]) ?? "")),
                 "Lead match refers to missing or different origins");
         }
+        ValidateArchivedFeedback(snapshot.RepositoryId, records, history, stream, deployment);
 
         var artifacts = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var row in Objects(records["deployment_artifacts"]))

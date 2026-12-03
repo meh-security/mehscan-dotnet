@@ -8,7 +8,7 @@ internal static partial class ReviewBundles
 {
     private enum CaseValue { Text, NullableText, Count, Json, Artifact }
     private sealed record CaseField(string Name, CaseValue Format = CaseValue.Text);
-    private sealed record CaseTable(string Section, string Table, string Script, string Order, CaseField[] Fields);
+    private sealed record CaseTable(string Section, string Table, string Script, string Order, CaseField[] Fields, bool Scoped = false);
 
     // These are the record families of the exchange format. Database names and SQL fragments never come from the archive.
     private static readonly CaseTable[] CaseTables =
@@ -25,18 +25,25 @@ internal static partial class ReviewBundles
         new("source_ranges", "review_threat_model_source_ranges", "models", "file_sha256,first_line,last_line",
             [new("file_sha256"), new("first_line", CaseValue.Count), new("last_line", CaseValue.Count), new("range_sha256")]),
         new("knowledge", "review_knowledge", "knowledge", "item_id,revision_id",
-            [new("item_id"), new("revision_id"), new("revision_json", CaseValue.Json), new("is_head", CaseValue.Count)])
+            [new("item_id"), new("revision_id"), new("revision_json", CaseValue.Json), new("is_head", CaseValue.Count)]),
+        new("detection_feedback", FeedbackTable, "feedback", "feedback_id",
+            [new("stream"), new("deployment"), new("feedback_id"), new("receipt_json", CaseValue.Json)], Scoped: true)
     ];
 
-    private static JsonObject ReadCaseRecords(SqliteCommand cmd, string repository)
+    private static JsonObject EmptyCaseRecords() => new(CaseTables.Where(t => !t.Scoped)
+        .Select(t => KeyValuePair.Create(t.Section, (JsonNode?)new JsonArray())));
+
+    private static JsonObject ReadCaseRecords(SqliteCommand cmd, string repository, string stream, string? deployment)
     {
-        var records = new JsonObject();
+        var records = EmptyCaseRecords();
         foreach (var table in CaseTables)
         {
             var data = new JsonArray();
-            records[table.Section] = data;
             if (!HasMemoryTable(cmd, table.Table)) continue;
-            Bind(cmd, $"SELECT {string.Join(',', table.Fields.Select(f => f.Name))} FROM {table.Table} WHERE repository_id=$p0 ORDER BY {table.Order}", repository);
+            string columns = string.Join(',', table.Fields.Select(f => f.Name));
+            string select = $"SELECT {columns} FROM {table.Table} WHERE repository_id=$p0";
+            if (table.Scoped) Bind(cmd, $"{select} AND stream=$p1 AND deployment=$p2 ORDER BY {table.Order}", repository, stream, deployment ?? "");
+            else Bind(cmd, $"{select} ORDER BY {table.Order}", repository);
             using var rows = cmd.ExecuteReader();
             while (rows.Read())
             {
@@ -54,15 +61,17 @@ internal static partial class ReviewBundles
                 }
                 data.Add((JsonNode)row);
             }
+            if (!table.Scoped || data.Count > 0) records[table.Section] = data;
         }
         return records;
     }
 
     private static void RestoreCaseRecords(SqliteCommand cmd, string repository, JsonObject records)
     {
-        foreach (string script in CaseTables.Select(t => t.Script).Distinct(StringComparer.Ordinal)) InstallMemorySql(cmd, script);
+        foreach (string script in CaseTables.Where(t => records.ContainsKey(t.Section)).Select(t => t.Script).Distinct(StringComparer.Ordinal)) InstallMemorySql(cmd, script);
         foreach (var table in CaseTables)
         {
+            if (!records.ContainsKey(table.Section)) continue;
             string columns = string.Join(',', table.Fields.Select(f => f.Name));
             string placeholders = string.Join(',', Enumerable.Range(0, table.Fields.Length + 1).Select(i => "$c" + i.ToString(CultureInfo.InvariantCulture)));
             using var insert = cmd.Connection!.CreateCommand();

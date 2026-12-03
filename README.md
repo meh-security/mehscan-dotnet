@@ -172,7 +172,7 @@ Native state and retained review reuse use the same deployment binding. Deployme
 
 ### Move a review case
 
-Use `memory case-export` to save review memory, versioned models and native review history in one local JSON archive. The archive includes the original SARIF and deployment artifacts along with their digests. Restore it into a fresh persistent project with the same repository identity, repository-relative scope, stream and deployment. Checkout directories may differ. An exact restore retry returns the same archive ID.
+Use `memory case-export` to save review memory, versioned models, detector feedback and native review history in one local JSON archive. The archive includes the original SARIF and deployment artifacts along with their digests. Restore it into a fresh persistent project with the same repository identity, repository-relative scope, stream and deployment. Checkout directories may differ. An exact restore retry returns the same archive ID. [Record detector feedback](docs/rule-catalog.md#retain-detection-feedback-from-a-reviewed-case)
 
 ```sh
 mehscan memory case-export --project-run ../inventory/project-run.json --output ../case.json

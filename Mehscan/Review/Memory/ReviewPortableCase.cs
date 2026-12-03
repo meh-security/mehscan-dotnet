@@ -59,7 +59,7 @@ internal static partial class ReviewBundles
                     Require(cmd!.ExecuteScalar() == null, "Case restore requires empty review records for the destination repository");
                 }
                 Require(!File.Exists(Path.Combine(journal, "transactions.jsonl")), "Case restore requires a destination without a native review journal");
-                ValidateCaseRecords(root, snapshot, archive["records"]!.AsObject(), archive["review_history"]!);
+                ValidateCaseRecords(root, snapshot, archive["records"]!.AsObject(), archive["review_history"]!.AsArray(), stream, deployment);
                 if (archive["source_inputs"] is JsonObject sourceInputs && Str(archive["source"]?["fingerprint"]) == snapshot.Source)
                     PrepareCaseQuestions(root, cache, fingerprint, sourceInputs);
                 InstallSchema(cmd!);
@@ -98,7 +98,7 @@ internal static partial class ReviewBundles
 
             var source = new JsonObject { ["fingerprint"] = snapshot.Source, ["files"] = Copy(snapshot.Files) };
             var inputs = cache["source_inputs"] ?? (Str(saved?["source"]?["fingerprint"]) == snapshot.Source ? saved?["source_inputs"] : null);
-            var records = cmd == null ? new JsonObject(CaseTables.Select(t => KeyValuePair.Create(t.Section, (JsonNode?)new JsonArray()))) : ReadCaseRecords(cmd, snapshot.RepositoryId);
+            var records = cmd == null ? EmptyCaseRecords() : ReadCaseRecords(cmd, snapshot.RepositoryId, stream, deployment);
             var data = new JsonObject
             {
                 ["schema_version"] = 1, ["repository"] = Copy(snapshot.Repository), ["stream"] = stream, ["deployment"] = deployment,

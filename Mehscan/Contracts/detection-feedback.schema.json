@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Mehscan detection feedback request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "match_id", "decision_id", "reviewer", "stage", "target_id", "proposal_revision", "reason", "verification"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "match_id": {"$ref": "#/$defs/sha256"},
+    "decision_id": {"type": "string", "pattern": "^mehscanDecision/v1:[0-9a-fA-F]{64}$"},
+    "reviewer": {"type": "string", "minLength": 1},
+    "stage": {"enum": ["operation", "relationship", "selection"]},
+    "target_id": {"type": "string", "minLength": 1},
+    "proposal_revision": {"type": "string", "minLength": 1},
+    "reason": {"type": "string", "minLength": 1},
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scanner_sha256", "before_catalog_revision", "after_catalog_revision", "cases"],
+      "properties": {
+        "scanner_sha256": {"$ref": "#/$defs/sha256"},
+        "before_catalog_revision": {"$ref": "#/$defs/sha256"},
+        "after_catalog_revision": {"$ref": "#/$defs/sha256"},
+        "cases": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "role", "source_fingerprint", "before", "after"],
+            "properties": {
+              "id": {"type": "string", "minLength": 1},
+              "role": {"enum": ["original", "fixed", "near_miss", "unseen"]},
+              "source_fingerprint": {"type": "string", "pattern": "^review-sources-v1-[0-9a-fA-F]{64}$"},
+              "before": {"$ref": "#/$defs/observation"},
+              "after": {"$ref": "#/$defs/observation"}
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"},
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["native_sha256", "review_membership_sha256", "signal_ids"],
+      "properties": {
+        "native_sha256": {"$ref": "#/$defs/sha256"},
+        "review_membership_sha256": {"$ref": "#/$defs/sha256"},
+        "signal_ids": {
+          "type": "array",
+          "maxItems": 1000,
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^(ev-|path-)"}
+        }
+      }
+    }
+  }
+}

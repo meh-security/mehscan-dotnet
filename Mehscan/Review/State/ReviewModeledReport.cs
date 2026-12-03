@@ -58,7 +58,7 @@ internal static partial class ReviewBundles
                 var row = Pick(check, "id", "revision", "question", "status", "answer", "missing_fact", "review_ids");
                 if (target != null) row["deployment"] = target;
                 row["evidence"] = MapObjects(Words(check, "evidence_ids").Select(id => evidence[id].DeepClone().AsObject()));
-                checks.Add(row);
+                checks.Add((JsonNode)row);
             }
             report["modeled_review"] = new JsonObject
             {

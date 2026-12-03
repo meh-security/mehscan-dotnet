@@ -17,6 +17,8 @@ internal static partial class ReviewBundles
         string? projectPath = close?.Project ?? options.GetValueOrDefault("--project-run");
         var project = projectPath == null ? null : SupplyProjectOptions(command, options, projectPath);
         string? memory = options.GetValueOrDefault("--memory-store"), mode = options.GetValueOrDefault("--memory-mode");
+        string? deployment = options.GetValueOrDefault("--deployment");
+        if (deployment != null) ProjectReceipt.ValidateLabel(deployment, "deployment");
         bool temporary = TemporaryMemory(mode, memory);
         string name = Need("--stream"), store = Path.GetFullPath(Need("--store"));
         string? inventory = options.GetValueOrDefault("--inventory"), root = options.GetValueOrDefault("--source-root"), repository = options.GetValueOrDefault("--repository-key");
@@ -27,7 +29,7 @@ internal static partial class ReviewBundles
             throw new ArgumentException("Persistent retention requires a source root and inventory");
         if (root != null) { root = BoundRoot(root); ProjectReceipt.Outside(root, store); }
         JsonObject? cache = null, binding = null;
-        if (command is "state-claim" or "state-record" or "state-plan" or "state-work" or "state-allocate" or "state-pending" or "state-pending-batch" or "state-fact")
+        if (command is "state-claim" or "state-record" or "state-plan" or "state-work" or "state-allocate" or "state-pending" or "state-pending-batch" or "state-fact" or "state-model-checkpoint")
         {
             inventory = Need("--inventory");
             root ??= BoundRoot(Need("--source-root"));
@@ -36,6 +38,7 @@ internal static partial class ReviewBundles
             repository = Str(catalog["repository"]!["repository_key"]);
             binding = new() { ["repository"] = Copy(catalog["repository"]), ["assessment_context"] = Copy(catalog["assessment_context"]),
                 ["source_fingerprint"] = Copy(catalog["source_fingerprint"]), ["inventory_input_fingerprint"] = input, ["impact_scope"] = Copy(cache["scan"]!["impact_scope"]) };
+            if (deployment != null) binding["deployment"] = deployment;
             if (options.TryGetValue("--coordination-key", out var coordinator)) binding["coordination_key"] = coordinator;
             binding["subjects"] = Copy(catalog["subjects"]);
             var excluded = new SortedDictionary<string, string>(ChangedSnapshot.PathOrder);
@@ -65,13 +68,19 @@ internal static partial class ReviewBundles
             options.Add("--generation", Number(receipt, "generation").ToString(CultureInfo.InvariantCulture));
             options.Add("--owner", Text(receipt, "owner"));
         }
+        if (command == "state-model-checkpoint")
+        {
+            Require(!temporary, "A model checkpoint requires persistent review memory");
+            return RecordThreatModelCheckpoint(root!, cache!, binding!, memory, store, key, Count("--generation"), Need("--owner"),
+                Need("--input"), Need("--operation-key"), options.GetValueOrDefault("--evidence-directory"));
+        }
         if (command == "state-work")
         {
             string[]? ids = options.TryGetValue("--review-ids", out var list) ? list.Length == 0 ? [] : list.Split(',') : null;
             using var guard = temporary ? null : LockKnowledgeStore(root!, binding!["repository"]!, ref memory);
             var work = Journal(store, key, false, project: state => state.Work(key, Count("--generation"), Need("--owner"), binding!, ids,
                 Switch("--resume-only"), options.GetValueOrDefault("--assignment"), Switch("--read-completed-assignment"),
-                WorkKnowledge.Load(root!, memory, cache!, Str(binding!["inventory_input_fingerprint"])!)));
+                WorkKnowledge.Load(root!, memory, cache!, Str(binding!["inventory_input_fingerprint"])!, name, deployment)));
             ValidateLiveRuntime(work["payload"]!["runtime"], root!, options);
             return work;
         }
@@ -89,6 +98,15 @@ internal static partial class ReviewBundles
         {
             action = new() { ["kind"] = "claim", ["repository_key"] = repository, ["stream"] = name, ["binding"] = binding, ["attempt_id"] = Need("--attempt-id"),
                 ["expected_generation"] = close?.Generation ?? Count("--expected-generation"), ["retry"] = close != null || Switch("--retry") };
+            if (options.TryGetValue("--parent-model-claim", out var parentClaim))
+            {
+                Require(close == null && Flag(action["retry"]), "Model handoff requires an active claim retry");
+                ProjectReceipt.Outside(root!, Path.GetFullPath(parentClaim));
+                var receipt = Typed(Read(parentClaim), "result", JsonValueKind.Object);
+                Require(Text(receipt, "status") == "claimed" && Text(receipt, "stream_key") == key &&
+                    Number(receipt, "generation") == Count("--expected-generation"), "Model handoff must own the current review generation");
+                action["parent_model_owner"] = Text(receipt, "owner");
+            }
             if (close != null)
             {
                 action["audit_parent"] = Copy(close.Parent);
@@ -185,6 +203,7 @@ internal static partial class ReviewBundles
         }
         else
             action = new() { ["kind"] = "end", ["key"] = key, ["generation"] = Count("--generation"), ["owner"] = Need("--owner"), ["status"] = Need("--status") };
+        if (deployment != null && command is "state-plan" or "state-record" or "state-allocate" or "state-end") action["deployment"] = deployment;
         if (package != null) action["work_package"] = package;
         if (command == "state-record" && options.TryGetValue("--assignment", out var assignment)) action["assignment"] = assignment;
         var admitted = project?["admitted_report"];
@@ -221,17 +240,18 @@ internal static partial class ReviewBundles
                 if (close != null) state.CheckAuditBuild(key, close.Generation, close.Parent, auditBuild!);
                 else if (command == "state-end" && Str(action["status"]) == "finished")
                 {
+                    state.CheckCloseModel(key, knowledgeLock == null ? null : memory, cache);
                     WorkKnowledge? selection = null;
                     if (knowledgeLock != null)
                     {
-                        try { selection = WorkKnowledge.Load(root!, memory, cache!, InventoryFingerprint(cache!)); }
+                        try { selection = WorkKnowledge.Load(root!, memory, cache!, InventoryFingerprint(cache!), name, deployment); }
                         catch (Exception e) when (MemoryUnavailable(e)) { /* The state determines whether a memory binding is required. */ }
                     }
                     state.CheckCloseKnowledge(key, selection);
                 }
                 else if (command == "state-record" || package != null)
                 {
-                    var selection = WorkKnowledge.Load(root!, memory, cache!, Str(binding!["inventory_input_fingerprint"])!);
+                    var selection = state.ForCurrentModel(key, WorkKnowledge.Load(root!, memory, cache!, Str(binding!["inventory_input_fingerprint"])!, name, deployment));
                     if (package != null)
                     {
                         var payload = package["payload"]!.AsObject();

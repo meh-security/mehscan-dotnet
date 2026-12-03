@@ -117,6 +117,47 @@ A Razor raw-output review can trace its model property through an observed assig
 
 ## Working with saved reviews
 
+Use `memory lead-import` to retain a SARIF 2.1.0 artifact as external leads under the repository identity of a saved inventory. The receipt carries the artifact SHA-256, original results and stable origin IDs. Mehscan verifies source locations when the run identifies one applicable revision and the path and line range match the current inventory. Each verified binding carries the file SHA-256. Locations with unresolved URI bases or stale evidence stay open as unbound leads. Reimporting identical bytes preserves origin IDs, and inspection rechecks bindings against the supplied inventory.
+
+```sh
+mehscan memory lead-import --source-root . --inventory ../inventory --sarif ../results.sarif
+mehscan memory lead-list --source-root . --inventory ../inventory
+mehscan memory lead-list --source-root . --inventory ../inventory --artifact SHA256
+```
+
+`memory lead-match` inspects candidate review IDs at each verified source location. For a native path it checks both the producer scope and the operation. Submit an attributed request to link a claim to a uniquely scoped review, open a source question, request reassessment, or retain an unresolved question. Use `investigate source-review-plan` for the assignment ID and citations in an open proposal. [Lead match request schema](Mehscan/Contracts/lead-match.schema.json)
+
+```sh
+mehscan memory lead-match --project-run ../inventory/project-run.json --artifact SHA256
+mehscan memory lead-match --project-run ../inventory/project-run.json --artifact SHA256 \
+  --input ../matches.json --output ../matched-inventory
+```
+
+Use `--output` when the request opens a source question. The receipt gives the derived project run and the review IDs that need work. A link can reference an applicable decision already in the stream. Subsequent work exposes stored matches under `payload.knowledge.lead_matches`, and a reassessment becomes a premise for the affected review. Record the answer and any supersession through `state record`.
+
+Use `memory model-import` to retain a structured threat model with its flows, checks, exclusions and evidence. Source evidence paths are relative to the scan root. Put deployment evidence beside the model and refer to it by a relative path and its SHA-256. The import verifies citations and deployment scopes and retains the original model and deployment artifact bytes. New revisions name the current head as parent. An exact retry returns the stored revision. [Threat model schema](Mehscan/Contracts/threat-model.schema.json)
+
+```sh
+mehscan memory model-import --source-root . --inventory ../inventory --input ../model.json
+mehscan memory model-list --source-root . --inventory ../inventory --model MODEL_ID
+mehscan memory model-list --source-root . --inventory ../inventory --model MODEL_ID --revision REV
+```
+
+For either input, the declared revision can be the `source_fingerprint` from `memory snapshot`, an exact Git HEAD commit, or a `sha256:` digest of the inventory's UTF-8 path-and-hash manifest. The manifest uses source-relative paths ordered by Unicode scalar value, with each row encoded as path, tab, lowercase file SHA-256 and newline. Git-bound citations also have to match the commit's file bytes. Intake preserves source and deployment provenance for later review. Native review decisions are recorded through the review workflow.
+
+Bind a deployment with `project bind --deployment ID` or the `deployment` field in `project prepare` configuration. Use the model's exact deployment ID. Work packages include source-only obligations and obligations for the bound deployment. When the project has no deployment, work packages include source-only obligations. A named model check stays visible even with zero selected native review IDs.
+
+Use `memory model-work` to get a check's revision, evidence, pending reason and `basis_id`. To record an attributed answer, send the `basis_id` and `last_decision_id` as `parent_decision_id` in `memory model-decide`. A named deployment requires its own current deployment evidence. New requirement revisions, replaced or withdrawn evidence and changes to deciding source ranges reopen dependent answers. `--history true` returns earlier model decisions and their original evidence. [Model decision schema](Mehscan/Contracts/model-decision.schema.json)
+
+Work packets prioritize open model checks within the context size limit. `omitted_model_checks` counts additional applicable checks available through `memory model-work`.
+
+```sh
+mehscan memory model-work --project-run ../inventory/project-run.json --model MODEL_ID
+mehscan memory model-decide --project-run ../inventory/project-run.json --input ../decision.json
+```
+
+Native state and retained review reuse use the same deployment binding. Deployment-bound batches can be inspected through local export. The publication format currently accepts source-only reviews.
+
 The CLI can open inventories, ledgers and review requests produced by v0.19.0.
 
 ```sh
@@ -190,6 +231,8 @@ Retry an interrupted operation with its original key and arguments to recover it
 Use `mehscan memory shared-facts --source-root ROOT --inventory DIR --store FILE` to read the audience and import cursor for a local shared-fact cache. Add `--input PAGE` to apply a page of attributed revisions. Review work includes applicable revisions from the enrolled audience and checks them again at admission and close.
 
 A follow-up review can inherit the plan from a sealed close. Run `mehscan state claim --close-receipt FILE --attempt-id ID --operation-key KEY`. The claim checks the report, source snapshot and journal sequence. Add `--policy comprehensive` to extend a full-repository Value plan that was created with `--skill-root`. Use the same scanner build for the continuation.
+
+For a named Comprehensive continuation, pass `--threat-model MODEL.json` to the packaged reviewer with the expanded `--work-plan`. Match each investigated flow and check to the same work-plan ID and question. Include source citations for exclusions and the missing facts for deferrals. The reviewer checkpoints validated answers in persistent review memory and exposes the model in its ledger. A finished close with `result.threat_model` pins an exact model revision, including when the batch has zero native assessments. Use that ID and revision with `memory model-list`. [Threat model schema](Mehscan/Contracts/threat-model.schema.json)
 
 Use `mehscan memory prepare` with the active generation, owner, source, inventory, state store, stream and skill root to get the remaining work package. Eligible settled decisions can carry forward from an earlier finished generation with the same source, plan, runtime and applicable knowledge. The receipt lists reused and remaining review IDs. Use `memory reuse` with an explicit batch and work package to select a retained batch yourself.
 
@@ -358,6 +401,8 @@ The reference is [meh-security/mehscan v0.19.0](https://github.com/meh-security/
 ## Output and performance
 
 The default `scan` output lists observations and file coverage. Use `--format matches-text` for the earlier raw pattern listing. `scan --format json` writes the v2.1 raw scan artifact with evidence, security paths, file coverage, CWE coverage and diagnostics. `--format candidates` joins each bounded path to its source, sink and protections. Use `--format sarif-candidates` (or `sarif`) to export the same review candidates to SARIF. Changed-line scans preserve the coverage of the files analyzed and return the evidence needed to interpret the retained paths.
+
+Use `scan --format json --include-provenance` to record the engine version and digest, active catalog revision and ZIP SHA-256, and test-inclusion setting. The engine digest uses the same build identity as `state runtime-template`. Git and file-list scans record their scope and changed-content fingerprint in `impact_scope`. Retain the full source revision or snapshot alongside the report so a rerun can use the same surrounding files.
 
 `scan --format matches` emits one entry per selected source file. Each raw match contains the rule ID, repository-relative location, and declared captures. Files with syntax or read failures carry an explicit status. Ruby receives `no_declarative_rules` in raw matches mode because its detectors are procedural. Use `--format evidence` for Ruby operations and Rails paths. A broad pattern such as a two-argument C call can match ordinary application functions. The C# evidence pass checks the callee and arity before emitting buffer-write observations. Use `report --run` for triaged findings from a saved bundle run.
 

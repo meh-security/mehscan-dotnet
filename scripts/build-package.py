@@ -98,7 +98,7 @@ def create_package(publish, reviewer, output, rid, catalog=None):
     runtime = [binary, filesystem, sqlite, "THIRD-PARTY-NOTICES.txt"]
     reviewer_files = [path for path in json.loads((reviewer / "scripts/release-files.json").read_text(encoding="utf-8-sig"))
                       if path != "README.md"]
-    local_docs = ["docs/dotnet-preview.md"]
+    local_docs = ["docs/dotnet-preview.md", "Mehscan/Contracts/threat-model.schema.json", "Mehscan/Contracts/model-decision.schema.json"]
     manifest = "release-manifest.json"
     files = checked_files([manifest, "README.md", *runtime, *reviewer_files, *local_docs])
 

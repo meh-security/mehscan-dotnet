@@ -11,8 +11,9 @@ internal static partial class ReviewBundles
 
     private static string RetainedBatchId(LocalSnapshot snapshot, string stream, JsonObject admission)
     {
-        return MemoryHash(snapshot.Id, snapshot.Inventory, stream, Copy(admission["generation"]), Copy(admission["attempt"]),
+        string id = MemoryHash(snapshot.Id, snapshot.Inventory, stream, Copy(admission["generation"]), Copy(admission["attempt"]),
             Copy(admission["status"]), ScanReport.Strings(Objects(admission["records"]).Select(r => Str(r["decision_id"])!)));
+        return Str(admission["deployment"]) is {} deployment ? MemoryHash("review-deployment-batch/v1", id, deployment) : id;
     }
 
     private static JsonObject RetainDecisions(SqliteCommand cmd, LocalSnapshot snapshot, string stream, JsonObject admission)
@@ -22,6 +23,11 @@ internal static partial class ReviewBundles
         string batch = RetainedBatchId(snapshot, stream, admission);
         bool created = Execute(cmd, "INSERT INTO assessment_batches VALUES ($p0,$p1,$p2,$p3,$p4,$p5,$p6) ON CONFLICT(id) DO NOTHING",
             batch, snapshot.Id, snapshot.Inventory, stream, IntegerText(admission["generation"]), Str(admission["attempt"]), Str(admission["status"])) > 0;
+        if (Str(admission["deployment"]) is {} deployment)
+        {
+            InstallMemorySql(cmd, "deployments");
+            Execute(cmd, "INSERT INTO review_batch_deployments VALUES ($p0,$p1) ON CONFLICT DO NOTHING", batch, deployment);
+        }
         if (SchemaVersion(cmd) < 4) InstallMemorySql(cmd, "v4");
         bool dependencies = Execute(cmd, "INSERT INTO dependency_batches VALUES ($p0) ON CONFLICT DO NOTHING", batch) != 0;
         var references = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);

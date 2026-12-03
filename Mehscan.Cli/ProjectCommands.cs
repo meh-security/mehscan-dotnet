@@ -8,7 +8,7 @@ internal static partial class Program
         {
             case "project-prepare":
                 Write(ReviewBundles.PrepareProject(root, RequireOption(options, "--config"), RequireOption(options, "--output"), options.GetValueOrDefault("--stream"),
-                    options.GetValueOrDefault("--base"), options.GetValueOrDefault("--artifact"), options.GetValueOrDefault("--memory-mode"), ReadReviewFlag(options, "--pull"), options.GetValueOrDefault("--base-inventory")), OutputContext.Default.JsonObject);
+                    options.GetValueOrDefault("--base"), options.GetValueOrDefault("--artifact"), options.GetValueOrDefault("--memory-mode"), ReadReviewFlag(options, "--pull"), options.GetValueOrDefault("--base-inventory"), options.GetValueOrDefault("--deployment")), OutputContext.Default.JsonObject);
                 return;
 
             case "project-resolve":
@@ -17,7 +17,7 @@ internal static partial class Program
 
             case "project-bind":
                 Write(ReviewBundles.BindProject(RequireOption(options, "--source-root"), RequireOption(options, "--inventory"), RequireOption(options, "--stream"), options.GetValueOrDefault("--store"),
-                    options.GetValueOrDefault("--memory-store"), options.GetValueOrDefault("--memory-mode")), OutputContext.Default.JsonObject);
+                    options.GetValueOrDefault("--memory-store"), options.GetValueOrDefault("--memory-mode"), options.GetValueOrDefault("--deployment")), OutputContext.Default.JsonObject);
                 return;
 
             default:

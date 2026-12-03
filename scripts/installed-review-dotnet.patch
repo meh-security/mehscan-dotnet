@@ -29,3 +29,472 @@ index 652eb89..63044b7 100644
      else:
          raise AssertionError("export accepted another generation's batch")
      manual_inventory = base / "manual-inventory"
+diff --git a/docs/review-worker.md b/docs/review-worker.md
+index 4b9b61b5c4bde7614933905d9ad1c858da2d1824..fd123654ae5a5e0144b275796cfcfd5c896f9c34 100644
+--- a/docs/review-worker.md
++++ b/docs/review-worker.md
+@@ -425,6 +425,28 @@ The `continuation` report includes the prior reserved calls, carried work and
+ new source call receipts. Use a fresh plan for changed source or changed review
+ premises.
+
++When follow-up planning produces a scoped threat model, supply its planned
++revision with `--threat-model model.json` alongside `--work-plan`. Give each
++investigate flow the same ID as its named work item and use the same check IDs
++and questions. Include cited exclusions and deferred checks in the model, with
++the deciding evidence or missing fact. Keep the model file and any referenced
++deployment evidence outside the source checkout.
++
++The .NET worker archives the planned model before dispatch and checkpoints
++validated answers as cases complete. Resume with the original model file and
++work plan. The ledger includes the dispositions, and the close receipt pins
++the final model ID and revision even when the native assessment batch is empty.
++Read that revision with `mehscan memory model-list --model ID --revision REV`
++using the same source, inventory and memory store. Model capture uses persistent
++memory and runs with the separate audit pass off.
++
++For deployment-specific checks, bind the project and review attempt to the
++model's exact deployment ID. Prepared work exposes the applicable model checks
++and their evidence, including named checks with zero native candidates. A
++source-only project receives source-only checks. Read or record independent
++model judgments with the .NET `memory model-work` and `memory model-decide`
++commands. They retain the recorded answer and its evidence when a check reopens.
++
+ Continuation inherits the parent's call, token, cost and time limits and its
+ usage to date. The original limits govern the extension. Recover an interrupted
+ continuation with `--resume-from` and its exact expanded plan and original
+diff --git a/scripts/release-files.json b/scripts/release-files.json
+index 5187360987cb7b81823e3110f936fd0d2f12b439..92828ebf53eea438b94e6980241b40b9d51498b9 100644
+--- a/scripts/release-files.json
++++ b/scripts/release-files.json
+@@ -40,6 +40,7 @@
+   "scripts/review_context.py",
+   "scripts/skill-runtime-v2.json",
+   "scripts/review_source.py",
++  "scripts/review_threat_model.py",
+   "scripts/review_source_recovery.py",
+   "scripts/review_domains.py",
+   "scripts/review_work.py",
+diff --git a/scripts/review_context.py b/scripts/review_context.py
+index 2e31e8464c6077842e9a69320a3deaf7d26afceb..bd89f1197415ea353a6fea9dc087de23445576d7 100644
+--- a/scripts/review_context.py
++++ b/scripts/review_context.py
+@@ -402,6 +402,12 @@ def compact_work(payload, ids, *, include_active_gaps=False, source_paths=()):
+             carried.append(item)
+     if carried:
+         work["knowledge"] = carried
++    if payload.get("deployment"):
++        work["deployment"] = payload["deployment"]
++    model_checks = [row for row in knowledge.get("threat_model_checks", ()) if set(row["review_ids"]).intersection(ids)
++                    or any(item["artifact"] == "source" and item["path"] in source_paths for item in row["evidence"])]
++    if model_checks:
++        work["threat_model_checks"] = model_checks
+     if include_active_gaps:
+         current = {(row["origin"].get("decision_id"), row["question"]): row["question_id"] for row in questions}
+         gaps = [
+diff --git a/scripts/review_source.py b/scripts/review_source.py
+index d6f26eb390fb4ba09a4e6489d61f1e84e090b3c0..e46d4a2d2eac47b07f4e4d0b4c8c662d9f47a742 100644
+--- a/scripts/review_source.py
++++ b/scripts/review_source.py
+@@ -20,6 +20,7 @@ import review_work
+ import review_questions
+ import review_fact_audit as fact_audits
+ import review_source_recovery as source_recovery
++from review_threat_model import FollowUpModel
+ from review_case_state import CaseState
+ import review_orchestration
+
+@@ -28,11 +29,13 @@ def source_recovery_binding(args, package, plan, commands, scanner_sha, worker):
+     """Resume only the same source, target, policy and trusted controller."""
+     modules = ("review_source.py", "review_source_recovery.py", "review_worker.py", "review_work.py", "review_fact_audit.py",
+         "review_questions.py", "review_case_state.py", "review_evidence.py", "review_budget.py",
+-        "review_orchestration.py", "review_context.py", "skill-runtime-v2.json", "review_domains.py", "review_scheduler.py")
++        "review_orchestration.py", "review_context.py", "skill-runtime-v2.json", "review_domains.py", "review_scheduler.py",
++        "review_threat_model.py")
+     return {**({"continuation_receipt":args._continuation_receipt} if getattr(args, "_continuation_receipt", None) else {}),
+         "package_id":package["package_id"], "package_digest":context.digest(package), "plan_id":plan["plan_id"],
+         "store":str(Path(args.store).resolve()), "stream":args.stream,
+         "manifest_sha256":worker.digest_file(args.work_plan), "commands":commands, "scanner_sha256":scanner_sha,
++        **({"threat_model_sha256":args._threat_model_sha256} if getattr(args, "_threat_model_sha256", None) else {}),
+         "controller":{name:worker.digest_file(Path(__file__).with_name(name)) for name in modules},
+         "options":{name:getattr(args, name, None) for name in (
+             "review_goal", "coverage_target", "max_calls", "input_token_budget", "call_only_budget", "admission_seconds", "cost_budget",
+@@ -377,6 +380,8 @@ def finish_recovered(previous, data, output, worker, result):
+         report_comprehensive(result, prior, data.get("unplanned_source_assignments", []))
+     if data.get("continuation"):
+         result["continuation"] = data["continuation"]
++    if data.get("threat_model"):
++        result["threat_model"] = data["threat_model"]
+     worker.write(output / "worker.json", result)
+     return result
+
+@@ -432,7 +437,8 @@ def claim_source_handoff(args, stage, root, augmented, claim, package, *, contin
+     binding = ["--store", args.store, "--stream", args.stream, "--inventory", augmented, "--source-root", root]
+     receipt = native(["state", "claim", *binding, "--expected-generation", claim["generation"],
+         "--attempt-id", "source-" + output_id[:24], "--operation-key", "source-claim:" + output_id,
+-        *(["--retry", "true"] if continuation else [])])
++        *(["--retry", "true"] if continuation or getattr(args, "threat_model", None) else []),
++        *(["--parent-model-claim", args.claim] if getattr(args, "threat_model", None) else [])])
+     claim_path = private / "claim.json"
+     worker.write(claim_path, receipt)
+     # The host needs this pointer to close the derived claim if plan preparation fails.
+@@ -476,6 +482,9 @@ def select_handoff_reviews(draft, payload, ids, results, priorities, entries, ex
+ def prepare(args, worker):
+     root = Path(args.source_root).resolve(strict=True)
+     output = worker.outside(args.output, root, False)
++    model_path = worker.outside(args.threat_model, root) if getattr(args, "threat_model", None) else None
++    if model_path:
++        args._threat_model_sha256 = worker.digest_file(model_path)
+     domain_path = getattr(args, "domain_plan", None)
+     if domain_path and (args.phase != "all" or getattr(args, "source_selection", None)
+             or getattr(args, "reuse_source_results", None) or getattr(args, "resume_from", None)
+@@ -503,6 +512,9 @@ def prepare(args, worker):
+     if getattr(args, "resume_from", None):
+         attempt = worker.outside(args.resume_from, root)
+         previous = recovery_summary(attempt, root, worker)
++        model_binding = previous.with_name("source-recovery.json")
++        if model_binding.is_file() and worker.read(model_binding)["binding"].get("threat_model_sha256") != getattr(args, "_threat_model_sha256", None):
++            raise ValueError("resuming modeled work requires the original planned threat model")
+         if getattr(args, "_continuation_receipt", None):
+             recovery = worker.read(previous.with_name("source-recovery.json"))
+             if recovery["binding"].get("continuation_receipt") != args._continuation_receipt:
+@@ -567,6 +579,8 @@ def prepare(args, worker):
+             raise ValueError("trusted scanner changed during source review")
+         if arguments[:2] == ["state", "work"]:
+             arguments = [*arguments, *worker.memory_arguments(args, root)]
++        if arguments[:2] in (["state", "work"], ["state", "plan"], ["state", "claim"], ["state", "model-checkpoint"]):
++            arguments = [*arguments, *worker.deployment_arguments(args)]
+         try:
+             return worker.execute(
+                 [str(scanner), *map(str, arguments)], stage, env, timeout,
+@@ -699,6 +713,7 @@ def prepare(args, worker):
+     queues = None
+     domain_registry = None
+     work_registry = None
++    threat_model = None
+     audit_plan = None
+     audit_slots = {}
+     case_by_assignment = {}
+@@ -793,6 +808,12 @@ def prepare(args, worker):
+                 source_recovery_binding(args, package, plan, command_bindings, scanner_sha, worker),
+                 budget_path, lineage_output, worker)
+             report = review_work.ledger(work_registry, budget=review_budget.snapshot(budget_path))
++            if model_path:
++                if not continuation:
++                    raise ValueError("the model requires a source-bound Value continuation")
++                threat_model = FollowUpModel(model_path, stage, root, work_registry, package, common,
++                                             native, worker, args, continuation["cases"])
++                threat_model.project(report)
+             worker.write(stage / "work-ledger.json", report)
+             worker.write_text(stage / "remaining-work.md", review_work.markdown(report))
+             if not domain_registry["cases"] and not continuation:
+@@ -1857,6 +1878,9 @@ def prepare(args, worker):
+             def save_work():
+                 report = review_work.ledger(work_registry, case_store.results(),
+                     budget=review_budget.snapshot(budget_path), metrics=list(source_metrics))
++                if threat_model:
++                    threat_model.update(report)
++                    threat_model.project(report)
+                 worker.write(stage / "work-ledger.json", report)
+                 worker.write_text(stage / "remaining-work.md", review_work.markdown(report))
+
+@@ -2202,6 +2226,12 @@ def prepare(args, worker):
+             question_assignments.setdefault(identity, []).append(
+                 result["assignment_id"]
+             )
++    if threat_model:
++        modeled = review_work.ledger(work_registry, case_store.results(), budget=review_budget.snapshot(budget_path), metrics=source_metrics)
++        threat_model.update(modeled, final=True)
++        threat_model.project(modeled)
++        worker.write(stage / "work-ledger.json", modeled)
++        worker.write_text(stage / "remaining-work.md", review_work.markdown(modeled))
+     private, effective = claim_source_handoff(args, stage, root, augmented, claim, package,
+         continuation=continuation, native=native, worker=worker)
+     final_runtime = runtime
+@@ -2360,6 +2390,8 @@ def prepare(args, worker):
+             reviewer_command=args.expert_command if question_routing else args.reviewer_command,
+             provider_contract=str(private / "provider.json") if question_routing else args.provider_contract,
+         )
++    if threat_model:
++        summary["threat_model"] = threat_model.receipt
+     if continuation:
+         summary["continuation"] = {"from":continuation["parent"], "carried_cases":len(carried_cases),
+             "carried_native_ids":sorted(carried_heads), "prior_reserved_calls":continuation["spent_calls"],
+@@ -2380,11 +2412,11 @@ def prepare(args, worker):
+     if work_registry:
+         review_work.freeze_handoff(stage, worker.digest_file(work_path), case_store.binding, worker)
+     finish = partial(finish_source, stage, summary, work_registry, case_store if work_registry else None,
+-                     work_path, results, budget_path, source_metrics, worker)
++                     work_path, results, budget_path, source_metrics, worker, threat_model)
+     return native_stage(args, stage / "summary.json", summary, finish)
+
+
+-def finish_source(stage, summary, work_registry, case_store, work_path, results, budget_path, source_metrics, worker, result):
++def finish_source(stage, summary, work_registry, case_store, work_path, results, budget_path, source_metrics, worker, threat_model, result):
+     output = stage.parent
+     comprehensive = summary.get("comprehensive")
+     if summary.get("continuation"):
+@@ -2401,6 +2433,9 @@ def finish_source(stage, summary, work_registry, case_store, work_path, results,
+             review_work.freeze_handoff(stage, worker.digest_file(work_path), case_store.binding, worker)
+         report = review_work.ledger(work_registry, results, budget=review_budget.snapshot(budget_path), metrics=source_metrics)
+         report["native_admission_status"] = result["status"]
++        if threat_model:
++            threat_model.project(report)
++            result["threat_model"] = threat_model.receipt
+         failures = [row for row in results if row["status"] == "incomplete" and row.get("error") != "BudgetExhausted"]
+         report["stop_reason"] = ("investigation_failure" if failures else "allowance_reached" if any(
+             row["status"] in ("deferred", "incomplete") and row.get("error") == "BudgetExhausted" for row in results
+diff --git a/scripts/review_work.py b/scripts/review_work.py
+index acd540d95eb71d9af49892a4c897d4cc0517e073..611fdc82600f9a884a6d5f480c48b896dae00858 100644
+--- a/scripts/review_work.py
++++ b/scripts/review_work.py
+@@ -562,6 +562,16 @@ def markdown(report):
+     for row in report["items"]:
+         lines.append("| " + " | ".join(clean(value) for value in (row["id"], row["priority"]["impact"], row["status"],
+             "; ".join(row["next_deciding_facts"]))) + " |")
++    if "threat_model" in report:
++        model = report["threat_model"]
++        lines += ["", "## Scoped threat model", "", "Stored revision `" + clean(model["receipt"]["revision"]) + "`.", "",
++                  "| Flow | Disposition | Check | State | Answer or missing fact |",
++                  "| --- | --- | --- | --- | --- |"]
++        for flow in model["flows"]:
++            for check in flow["checks"]:
++                values = (flow["id"], flow["disposition"], check["question"], check["status"],
++                          check["answer"] or check["missing_fact"] or flow["reason"])
++                lines.append("| " + " | ".join(clean(value) for value in values) + " |")
+     for kind, totals in report["summary"].get("by_case_kind", {}).items():
+         lines += ["", kind.capitalize() + " items: " + str(totals["closed"]) + " settled / " + str(totals["items"]) + " declared."]
+     unknown = len(report["summary"]["unclassified_native_ids"])
+diff --git a/scripts/review_worker.py b/scripts/review_worker.py
+index 602b28fc3f706ed7520a96ac97aff557e49faee4..f5e0bc149526b4b2142a0d65ac5f940420486df4 100644
+--- a/scripts/review_worker.py
++++ b/scripts/review_worker.py
+@@ -599,6 +599,11 @@ def memory_arguments(args, root):
+     return ["--memory-mode", "temporary"] if mode == "temporary" else []
+
+
++def deployment_arguments(args):
++    deployment = getattr(args, "deployment", None)
++    return ["--deployment", deployment] if deployment else []
++
++
+ def review_child_environment():
+     return {key: value for key, value in os.environ.items()
+             if not key.upper().startswith(("ACTIONS_ID_TOKEN_", "MEHSCAN_SHARE_", "MEHSCAN_TURSO_", "MEHSCAN_GITHUB_"))}
+@@ -967,6 +972,11 @@ def run(args):
+     if getattr(args, "question_routing", False) and (args.phase != "all" or not getattr(args, "work_plan", None)):
+         raise ValueError("question routing requires all-phase work goals")
+     work_path = getattr(args, "work_plan", None)
++    if getattr(args, "threat_model", None) and (not work_path or args.phase != "all" or
++            not (args.continue_comprehensive or getattr(args, "_continuation_receipt", None) or args.resume_from)
++            or getattr(args, "resolve_checks", None) or getattr(args, "second_pass", "off") != "off"
++            or getattr(args, "memory_mode", None) == "temporary"):
++        raise ValueError("model checkpointing requires a named Comprehensive continuation with persistent memory and no audit pass")
+     if getattr(args, "continue_comprehensive", None) and (not work_path or args.phase != "all"
+             or getattr(args, "resume_from", None) or getattr(args, "resolve_checks", None)):
+         raise ValueError("Comprehensive continuation requires an all-phase work plan and its own Value attempt")
+@@ -1307,7 +1317,7 @@ def run_locked(args, *, source_prepared=None):
+
+     def native(arguments, timeout=None):
+         if arguments[:2] in (["state", "work"], ["state", "plan"], ["state", "record"]):
+-            arguments = [*arguments, *memory_options]
++            arguments = [*arguments, *memory_options, *deployment_arguments(args)]
+         if arguments[:2] in (["state", "work"], ["state", "plan"], ["state", "record"]):
+             arguments = [*arguments, "--skill-root", str(skill_root)]
+             if provider_path:
+@@ -2978,8 +2988,8 @@ def bind_project_run(args):
+         if missing:
+             raise ValueError("supply --project-run or " + ", ".join("--" + name.replace("_", "-") for name in missing))
+         return
+-    if any(getattr(args, name) for name in ("source_root", "inventory", "store", "stream", "memory_store", "memory_mode")):
+-        raise ValueError("--project-run already supplies source, inventory, store, stream and memory settings")
++    if any(getattr(args, name, None) for name in ("source_root", "inventory", "store", "stream", "memory_store", "memory_mode", "deployment")):
++        raise ValueError("--project-run already supplies source, inventory, store, stream, deployment and memory settings")
+     receipt_path = Path(args.project_run).resolve(strict=True)
+     root = Path(read(receipt_path)["source_root"]).resolve(strict=True)
+     outside(receipt_path, root)
+@@ -3025,6 +3035,7 @@ def bind_project_run(args):
+     args._project_bindings = receipt
+     args.source_root, args.inventory = receipt["source_root"], receipt["inventory"]
+     args.store, args.stream = receipt["state_store"], receipt["stream"]
++    args.deployment = receipt.get("deployment")
+     if receipt["memory"].get("reason") == "temporary_mode":
+         args.memory_mode = "temporary"
+     else:
+@@ -3045,10 +3056,12 @@ def main():
+     parser.add_argument("--provider-contract")
+     parser.add_argument("--memory-store", help="use the same local memory database as state work")
+     parser.add_argument("--memory-mode", choices=("temporary",), help="match temporary state work")
++    parser.add_argument("--deployment", help="match the deployment declared in the native claim")
+     parser.add_argument("--source-profile", help="source-only JSON bound to this repository, inventory and native bundle membership")
+     parser.add_argument("--source-selection", help="source-bound coverage plan and zero to six additional AI operations; preserves the native Value queue")
+     parser.add_argument("--domain-plan", help="opt-in source-bound domain cases with verify/cover/context evidence roles")
+     parser.add_argument("--work-plan", help="source-bound ranked work items with required evidence-backed checks")
++    parser.add_argument("--threat-model", help="planned scoped model to archive and update during a named Comprehensive continuation")
+     parser.add_argument("--review-goal", choices=("budget", "coverage"), help="work plan stopping goal (default: budget)")
+     parser.add_argument("--coverage-target", help="comma-separated work item IDs to complete; coverage defaults to all declared items")
+     parser.add_argument("--cost-budget", help="configured-rate USD admission allowance for managed work; not an invoice cap")
+@@ -3122,6 +3135,8 @@ def main():
+         summary["work_goal"] = result["work_goal"]
+     if "continuation" in result:
+         summary["continuation"] = result["continuation"]
++    if "threat_model" in result:
++        summary["threat_model"] = result["threat_model"]
+     if "comprehensive_coverage" in result:
+         coverage = result["comprehensive_coverage"]
+         summary["comprehensive_coverage"] = {
+diff --git a/skills/mehscan-security/references/review-planning.md b/skills/mehscan-security/references/review-planning.md
+index c753f464d07eb5f042ff2528824aa366788f14ee..c631bf0dc7e86bbe3260d846b1c63cbf5ff179df 100644
+--- a/skills/mehscan-security/references/review-planning.md
++++ b/skills/mehscan-security/references/review-planning.md
+@@ -734,7 +734,9 @@ cover the next consequential question, not before an already requested follow-up
+
+ Stop when the sequence is supported, blocked by an applicable control or limited
+ by a named unavailable fact/budget. Keep that result with existing coverage and
+-lead records; no separate map or threat-model artifact is required. Preserve
++lead records. For a named Comprehensive continuation in the .NET worker, store
++the scoped model with the [continuation's model input](../../../docs/review-worker.md#continue-value-into-comprehensive).
++Record investigated, excluded and deferred flows with their evidence and check IDs. Preserve
+ exact-ID decisions and source-assignment anchor limits. Route a distinct new
+ mechanism through ordinary source proposals or lead follow-up; use explicitly
+ requested [Fast](second-pass-review.md) for automatically selected existing claim
+diff --git a/scripts/review_threat_model.py b/scripts/review_threat_model.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..a36412933160b04d9ee835a1a1f431c2c1074991
+--- /dev/null
++++ b/scripts/review_threat_model.py
+@@ -0,0 +1,135 @@
++"""Archive a scoped follow-up model from the plan and validated case ledger."""
++
++import copy
++from pathlib import Path
++
++import review_context as context
++
++
++class FollowUpModel:
++    def __init__(self, path, stage, root, work, package, common, native, worker, args, carried_cases):
++        self.path, self.stage, self.root = path, stage, root
++        self.common, self.native, self.worker = common, native, worker
++        self.memory = worker.memory_arguments(args, root)
++        supplied = worker.read(path)
++        if supplied["scope"]["state"] != "planned" or supplied["parent_revision"] is not None:
++            raise ValueError("the follow-up model input must be its planned first revision")
++        self.planned = supplied
++        self.check_cases = {}
++        items = {row["id"]: row for row in work["items"]}
++        checks = {row["id"]: row for row in supplied["checks"]}
++        for flow in supplied["flows"]:
++            if flow["disposition"] != "investigate":
++                if flow["id"] in items:
++                    raise ValueError("excluded or deferred model flows cannot be scheduled as named work")
++                continue
++            item = items[flow["id"]]
++            named = {row["id"]: row["question"] for row in item["checks"]}
++            if set(named) != set(flow["check_ids"]):
++                raise ValueError("investigated model flow must name its exact work-plan checks")
++            for key, question in named.items():
++                if key in self.check_cases or checks[key]["question"] != question or checks[key]["status"] != "unstarted":
++                    raise ValueError("planned model checks must match distinct unanswered work-plan checks")
++                self.check_cases[key] = flow["id"]
++        if set(items) - set(carried_cases) - set(self.check_cases.values()):
++            raise ValueError("the model must account for each new named work item")
++
++        history = native(["state", "history", "--store", args.store, "--stream", args.stream,
++                          "--inventory", args.inventory])
++        attempt = history["attempts"][-1]
++        parent = history["attempts"][-2] if getattr(args, "_continuation_receipt", None) else attempt
++        supplied["origin"].update(kind="comprehensive_follow_up", run_id=attempt["attempt_id"],
++                                   parent_attempt_id=parent["attempt_id"], plan_id=package["payload"]["plan_id"])
++        self.model = supplied
++        self.receipt = history.get("threat_model")
++        if self.receipt is None:
++            self.publish(supplied)
++        else:
++            if self.receipt["model_id"] != supplied["model_id"] or self.receipt["plan_id"] != supplied["origin"]["plan_id"]:
++                raise ValueError("the owned generation already has a different follow-up model")
++            memory = ["--store", self.memory[1]] if self.memory else []
++            saved = native(["memory", "model-list", "--source-root", root, "--inventory", args.inventory,
++                            *memory, "--model", self.receipt["model_id"], "--revision", self.receipt["revision"]])
++            if not saved["source_matches_current_inventory"] or saved["artifact_sha256"] != self.receipt["artifact_sha256"]:
++                raise ValueError("the saved model differs from the journal checkpoint")
++            self.model = saved["model"]
++            worker.write(stage / "threat-model.json", self.model)
++            worker.write(stage / "threat-model-receipt.json", self.receipt)
++
++    def publish(self, model):
++        identity = context.digest([model["origin"]["run_id"], model["model_id"], model["revision"]])
++        path = self.stage / ("threat-model-" + identity + ".json")
++        self.worker.write(path, model)
++        result = self.native(["state", "model-checkpoint", *self.common, *self.memory, "--input", path,
++                              "--evidence-directory", self.path.parent, "--operation-key", "model-" + identity])
++        self.receipt, self.model = result["result"]["threat_model"], model
++        self.worker.write(self.stage / "threat-model.json", model)
++        self.worker.write(self.stage / "threat-model-receipt.json", self.receipt)
++
++    def project(self, ledger):
++        checks = {check["id"]: check for check in self.model["checks"]}
++        ledger["threat_model"] = {"receipt": self.receipt, "flows": [
++            {"id": flow["id"], "disposition": flow["disposition"], "reason": flow["reason"],
++             "checks": [copy.deepcopy(checks[key]) for key in flow["check_ids"]]}
++            for flow in self.model["flows"]]}
++
++    def update(self, ledger, *, final=False):
++        """Only validated named-check answers can update planned conclusions."""
++        if self.model["scope"]["state"] == "finished":
++            return
++        items = {item["id"]: item for item in ledger["items"]}
++        saved = copy.deepcopy(self.model)
++        original = {row["id"]: row for row in self.planned["checks"]}
++        proofs = {(row["path"], row["first_line"], row["last_line"]): row["id"] for row in saved["evidence"]
++                  if row["artifact"] == "source"}
++        for row in saved["checks"]:
++            case = self.check_cases.get(row["id"])
++            if case is None:
++                continue
++            item = items[case]
++            answer = next((check for check in item["check_results"] if check["check_id"] == row["id"]), None)
++            amended = copy.deepcopy(original[row["id"]])
++            if answer is not None and answer["status"] in ("satisfied", "violated"):
++                if not answer["evidence"]:
++                    raise ValueError("a settled model answer needs validated deciding evidence")
++                amended.update(status=answer["status"], answer=answer["summary"], missing_fact=None)
++                for cite in answer["evidence"]:
++                    key = (cite["path"], cite["start_line"], cite["end_line"])
++                    if key not in proofs:
++                        path = (self.root / key[0]).resolve(strict=True)
++                        if path.relative_to(self.root).as_posix() != key[0]:
++                            raise ValueError("model answer has a noncanonical source citation")
++                        digest = self.worker.digest_file(path)
++                        proofs[key] = "source-" + context.digest([*key, digest])
++                        saved["evidence"].append(dict(id=proofs[key], statement="Deciding source for a named check.",
++                            artifact="source", path=key[0], first_line=key[1], last_line=key[2], sha256=digest, deployment=None))
++                    if proofs[key] not in amended["evidence_ids"]:
++                        amended["evidence_ids"].append(proofs[key])
++                for field in ("conditions", "limitations"):
++                    if answer.get(field):
++                        amended[field] = answer[field]
++            elif answer is not None or final:
++                missing = answer.get("next_deciding_fact") if answer else None
++                missed = item["next_deciding_facts"]
++                amended.update(status="deferred", answer=None, missing_fact=missing or (missed[0] if missed else item["reason"]))
++            amended.update(revision=row["revision"], parent_revision=row["parent_revision"])
++            if amended != row:
++                amended["parent_revision"] = row["revision"]
++                amended["revision"] = "check-" + context.digest(amended)
++                row.update(amended)
++                for field in row.keys() - amended.keys():
++                    del row[field]
++        if final:
++            budget = ledger["budget"]
++            all_answered = all(row["status"] in ("satisfied", "violated") for row in saved["checks"] if row["id"] in self.check_cases)
++            reason = ("Modeled source checks were accounted for; retain explicit exclusions and deferrals." if all_answered else
++                      f"Modeled checks remain open after {budget['reserved_calls']} of {budget['max_calls']} reserved calls.")
++            saved["scope"].update(state="finished" if all_answered else "interrupted", stop_reason=reason)
++        elif saved != self.model:
++            saved["scope"]["state"] = "in_progress"
++        if saved != self.model:
++            saved["parent_revision"] = self.model["revision"]
++            version = context.digest(saved)
++            saved["revision"] = "model-" + version
++            saved["origin"]["checkpoint_id"] = "checkpoint-" + version
++            self.publish(saved)

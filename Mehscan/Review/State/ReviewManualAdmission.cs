@@ -17,9 +17,11 @@ internal static partial class ReviewBundles
         if (command == "state-release") Supply("--repository-key", "repository_key");
         else Supply("--inventory", "inventory");
         if (command is not ("state-status" or "state-history" or "state-release")) Supply("--source-root", "source_root");
+        Require(!options.ContainsKey("--deployment"), "Project run already supplies the deployment scope");
+        if (project["deployment"] != null) Supply("--deployment", "deployment");
         if (command == "state-end" && options.TryGetValue("--repository-key", out var key))
             Require(key == Str(project["repository_key"]), "Repository key differs from project run");
-        if (command is "state-plan" or "state-record" or "state-end" or "state-work" or "state-allocate")
+        if (command is "state-plan" or "state-record" or "state-end" or "state-work" or "state-allocate" or "state-model-checkpoint")
         {
             if (Str(project["memory"]?["reason"]) == "temporary_mode")
                 Require(options.TryAdd("--memory-mode", "temporary"), "Project run already supplies the memory mode");
@@ -82,7 +84,7 @@ internal static partial class ReviewBundles
             project["admitted_report"] = new JsonObject { ["generation"] = generation, ["findings_sha256"] = FileHash(findings) };
             project["report_manifest_sha256"] = FileHash(Path.Combine(Run, "manifest.json"));
             var receipt = Pick(project, "schema_version", "source_root", "inventory", "inventory_fingerprint", "report_manifest_sha256",
-                "admitted_report", "repository_key", "state_store", "memory_store", "stream", "memory");
+                "admitted_report", "repository_key", "state_store", "memory_store", "stream", "memory", "deployment");
             File.WriteAllText(Path.Combine(directory, "project-run.json"), WireJson(receipt, pretty: true));
         }
 

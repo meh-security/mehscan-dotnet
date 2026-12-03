@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace Mehscan;
@@ -106,6 +107,22 @@ internal static class GitChanges
     {
         try { return Text(Directory.Exists(root) ? root : Path.GetDirectoryName(root)!, "rev-parse", "--show-prefix").TrimEnd('\r', '\n', '/'); }
         catch (IOException) { return ""; }
+    }
+
+    internal static string? HeadCommit(string root)
+    {
+        try { return Text(root, "rev-parse", "--verify", "HEAD^{commit}").Trim(); }
+        catch (IOException) { return null; }
+    }
+
+    internal static string? BlobSha256(string root, string revision, string path)
+    {
+        try
+        {
+            return Run(root, ["cat-file", "blob", revision + ":" + path],
+                stream => Convert.ToHexStringLower(SHA256.HashData(stream)));
+        }
+        catch (IOException) { return null; }
     }
 
     internal static string BaseText(string root, string revision, string path)

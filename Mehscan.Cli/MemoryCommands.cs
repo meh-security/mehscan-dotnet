@@ -22,6 +22,32 @@ internal static partial class Program
                     options.GetValueOrDefault("--assessment")), OutputContext.Default.JsonObject);
                 return;
 
+            case "memory-lead-import" or "memory-lead-list":
+                if (root != ".") throw new ArgumentException("Lead operations accept named options only");
+                Write(ReviewBundles.LeadOperation(RequireOption(options, "--source-root"), RequireOption(options, "--inventory"),
+                    options.GetValueOrDefault("--store"), command == "memory-lead-import" ? RequireOption(options, "--sarif") : null,
+                    options.GetValueOrDefault("--artifact")), OutputContext.Default.JsonObject);
+                return;
+
+            case "memory-model-import" or "memory-model-list":
+                if (root != ".") throw new ArgumentException("Threat model operations accept named options only");
+                Write(ReviewBundles.ThreatModelOperation(RequireOption(options, "--source-root"), RequireOption(options, "--inventory"),
+                    options.GetValueOrDefault("--store"), command == "memory-model-import" ? RequireOption(options, "--input") : null,
+                    options.GetValueOrDefault("--model"), options.GetValueOrDefault("--revision")), OutputContext.Default.JsonObject);
+                return;
+
+            case "memory-model-work" or "memory-model-decide":
+                if (root != ".") throw new ArgumentException("Model work accepts named options only");
+                Write(ReviewBundles.ModelWork(RequireOption(options, "--project-run"), options.GetValueOrDefault("--model"),
+                    command == "memory-model-decide" ? RequireOption(options, "--input") : null, ReadReviewFlag(options, "--history")), OutputContext.Default.JsonObject);
+                return;
+
+            case "memory-lead-match":
+                if (root != ".") throw new ArgumentException("Lead matching accepts named options only");
+                Write(ReviewBundles.LeadMatch(RequireOption(options, "--project-run"), RequireOption(options, "--artifact"),
+                    options.GetValueOrDefault("--input"), options.GetValueOrDefault("--output")), OutputContext.Default.JsonObject);
+                return;
+
             case "memory-shared-facts":
                 if (root != ".") throw new ArgumentException("Memory operations accept named options only");
                 Write(ReviewBundles.SharedFacts(RequireOption(options, "--source-root"), RequireOption(options, "--inventory"), options.GetValueOrDefault("--store"), options.GetValueOrDefault("--input")), OutputContext.Default.JsonObject);

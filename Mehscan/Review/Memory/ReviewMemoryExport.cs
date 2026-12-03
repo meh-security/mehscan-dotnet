@@ -35,8 +35,11 @@ internal static partial class ReviewBundles
         ulong sequence = Number(receipt, "sequence");
         var admission = Journal(Str(descriptor["state_store"])!, key, false, project: state => state.Admission(key, generation, snapshot), through: sequence);
         string batch = RetainedBatchId(snapshot, stream, admission);
+        var terminal = Typed(receipt, "result", JsonValueKind.Object);
+        string? closeDeployment = terminal.TryGetProperty("deployment", out _) ? ModelNullableText(terminal, "deployment") : null;
         Require(Num(admission["close_sequence"]) == sequence && Str(admission["findings_sha256"]) == digest &&
-            Str(admission["status"]) == Text(Typed(receipt, "result", JsonValueKind.Object), "status") &&
+            Str(admission["status"]) == Text(terminal, "status") && Str(admission["deployment"]) == Str(descriptor["deployment"]) &&
+            Str(admission["deployment"]) == closeDeployment &&
             batch == Text(memory, "batch") && snapshot.Id == Text(memory, "snapshot"), "Retained batch differs from the journal close");
         CheckStore(root, store);
         return new(root, snapshot, stream, batch, Str(cache["source_inputs"]?["prepared_inventory"]),
@@ -49,6 +52,13 @@ internal static partial class ReviewBundles
         Bind(cmd, "SELECT attempt_status FROM assessment_batches WHERE id=$p0 AND snapshot_id=$p1 AND inventory_fingerprint=$p2 AND stream=$p3",
             batch, snapshot.Id, snapshot.Inventory, stream);
         string status = cmd.ExecuteScalar() as string ?? throw new InvalidDataException("Retained batch does not match the current inventory and stream");
+        string? deployment = null;
+        if (HasMemoryTable(cmd, "review_batch_deployments"))
+        {
+            Bind(cmd, "SELECT deployment FROM review_batch_deployments WHERE batch_id=$p0", batch);
+            deployment = cmd.ExecuteScalar() as string;
+        }
+        Require(!withIds || deployment == null, "The publication format requires a source-only review. Export the deployment-bound batch locally.");
         var dependencies = new JsonArray();
         if (version >= 4)
         {
@@ -66,6 +76,7 @@ internal static partial class ReviewBundles
             ["snapshot_id"] = snapshot.Id, ["source_fingerprint"] = snapshot.Source, ["inventory_fingerprint"] = snapshot.Inventory, ["stream"] = stream,
             ["attempt_status"] = status, ["assessments"] = BatchAssessments(cmd, batch, withIds), ["file_dependencies"] = dependencies };
         if (SharingBinding(cmd, snapshot.Repository) is { } sharing) result["sharing"] = sharing;
+        if (deployment != null) result["deployment"] = deployment;
         if (comparison != null) result["comparison"] = Copy(comparison);
         return result;
     }

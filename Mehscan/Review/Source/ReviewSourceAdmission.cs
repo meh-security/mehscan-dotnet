@@ -9,7 +9,7 @@ namespace Mehscan;
 internal static partial class ReviewBundles
 {
     private static JsonObject AdmitSourceQuestions(string root, string output, JsonObject cache, string fingerprint, JsonObject[] inspected,
-        JsonObject[] proposals, List<JsonObject> evidence)
+        JsonObject[] proposals, List<JsonObject> evidence, bool replayOutput = false)
     {
         var files = new Repository(root).Discover().ToDictionary(f => f.Relative, StringComparer.Ordinal);
         var entries = Objects(cache["entries"]).ToList();
@@ -47,7 +47,7 @@ internal static partial class ReviewBundles
                 mapping[key] = Copy(admitted[Str(mapping[key])!].FirstOrDefault()?["review_id"]) ?? throw new InvalidDataException("Source question was not admitted to review");
             cache = FindingContract.ReadInventory(JsonSerializer.SerializeToElement(cache, OutputContext.Default.JsonObject));
             fingerprint = InventoryFingerprint(cache);
-            WriteNewInventory(output, root, cache, fingerprint);
+            WriteAdmittedInventory(output, root, cache, fingerprint, replayOutput);
             return new() { ["mapping"] = mapping, ["input_fingerprint"] = fingerprint, ["review_count"] = cache["entries"]!.AsArray().Count };
         }
         var indexes = new Dictionary<string, ReviewOperationIdentity>(StringComparer.Ordinal);
@@ -99,8 +99,19 @@ internal static partial class ReviewBundles
         cache["source_inputs"] = binding;
         cache = FindingContract.ReadInventory(JsonSerializer.SerializeToElement(cache, OutputContext.Default.JsonObject));
         fingerprint = InventoryFingerprint(cache);
-        WriteNewInventory(output, root, cache, fingerprint);
+        WriteAdmittedInventory(output, root, cache, fingerprint, replayOutput);
         return new() { ["mapping"] = mapping, ["input_fingerprint"] = fingerprint, ["review_count"] = entries.Count };
+    }
+
+    private static void WriteAdmittedInventory(string output, string root, JsonObject cache, string fingerprint, bool replayOutput)
+    {
+        if (replayOutput && Directory.Exists(output))
+        {
+            Reporting.ProjectReceipt.Outside(root, Path.GetFullPath(output));
+            BoundProjectInventory(root, output, out var existing);
+            Require(existing == fingerprint, "Existing inventory differs from this lead match");
+        }
+        else WriteNewInventory(output, root, cache, fingerprint);
     }
 
     private static JsonObject? MediumImpactHint(JsonObject e)

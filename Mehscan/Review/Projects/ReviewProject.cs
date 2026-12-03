@@ -6,12 +6,13 @@ namespace Mehscan;
 
 internal static partial class ReviewBundles
 {
-    public static JsonObject BindProject(string root, string directory, string stream, string? journal, string? memory, string? mode)
+    public static JsonObject BindProject(string root, string directory, string stream, string? journal, string? memory, string? mode, string? deployment = null)
     {
         root = BoundRoot(root);
         directory = BoundRoot(directory);
         bool temporary = TemporaryMemory(mode, memory);
         ProjectReceipt.ValidateLabel(stream, "review stream");
+        if (deployment != null) ProjectReceipt.ValidateLabel(deployment, "deployment");
         ProjectReceipt.Outside(root, directory);
         var cache = BoundProjectInventory(root, directory, out var fingerprint);
         var repository = cache["identity_catalog"]!["repository"]!;
@@ -30,6 +31,7 @@ internal static partial class ReviewBundles
         var receipt = new JsonObject { ["schema_version"] = 1, ["source_root"] = root, ["inventory"] = directory, ["inventory_fingerprint"] = fingerprint,
             ["repository_key"] = key, ["state_store"] = journal, ["memory_store"] = memory, ["stream"] = stream,
             ["memory"] = new JsonObject { ["reason"] = temporary ? "temporary_mode" : null } };
+        if (deployment != null) receipt["deployment"] = deployment;
         string output = Path.Combine(directory, "project-run.json");
         string staged = Path.Combine(directory, ".mehscan-project-" + Guid.NewGuid().ToString("N"));
         try
@@ -52,7 +54,7 @@ internal static partial class ReviewBundles
         return cache;
     }
 
-    public static JsonObject PrepareProject(string root, string configPath, string output, string? stream, string? baseline, string? artifact, string? mode, bool pull, string? baseInventory)
+    public static JsonObject PrepareProject(string root, string configPath, string output, string? stream, string? baseline, string? artifact, string? mode, bool pull, string? baseInventory, string? deployment = null)
     {
         root = BoundRoot(root);
         Require(Directory.Exists(root), "Project preparation requires a source directory");
@@ -64,7 +66,7 @@ internal static partial class ReviewBundles
         var configFile = new FileInfo(configPath);
         Require(configFile.Exists && configFile.Length <= 8192, "Project config requires a file of at most 8 KiB");
         var config = Read(configPath);
-        Require(config.ValueKind == JsonValueKind.Object && config.EnumerateObject().All(p => p.Name is "repository_key" or "stream" or "remote"), "Invalid project config");
+        Require(config.ValueKind == JsonValueKind.Object && config.EnumerateObject().All(p => p.Name is "repository_key" or "stream" or "remote" or "deployment"), "Invalid project config");
         string key = Text(config, "repository_key");
         string? ConfigString(string name) => !config.TryGetProperty(name, out var v) || v.ValueKind == JsonValueKind.Null ? null :
             v.ValueKind == JsonValueKind.String ? v.GetString() : throw new InvalidDataException("Invalid project config field " + name);
@@ -73,6 +75,8 @@ internal static partial class ReviewBundles
         Require(!IsLocalFolderKey(key), "Project config requires an explicit shared repository key");
         stream ??= configuredStream ?? "imported";
         ProjectReceipt.ValidateLabel(stream, "review stream");
+        deployment ??= ConfigString("deployment");
+        if (deployment != null) ProjectReceipt.ValidateLabel(deployment, "deployment");
         if (artifact != null) ProjectReceipt.ValidateLabel(artifact, "artifact label");
         if (remote != null) ValidateRemote(remote);
         Require(!pull || remote != null, "Pull requires a remote in the project config");
@@ -110,6 +114,7 @@ internal static partial class ReviewBundles
             }
             var project = new JsonObject { ["schema_version"] = 1, ["source_root"] = root, ["inventory"] = output, ["inventory_fingerprint"] = input,
                 ["repository_key"] = key, ["stream"] = stream, ["state_store"] = journal, ["memory_store"] = store, ["memory"] = new JsonObject { ["reason"] = Copy(memory["reason"]) } };
+            if (deployment != null) project["deployment"] = deployment;
             var receipt = (JsonObject)project.DeepClone();
             receipt["memory"] = memory;
             receipt["project_run"] = Path.Combine(output, "project-run.json");

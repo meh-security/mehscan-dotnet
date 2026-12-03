@@ -36,8 +36,10 @@ public sealed class ReviewWorkflowTests
         });
     }
 
-    [Fact]
-    public void ClosedManualValuePlanExtendsOnceAndKeepsItsOriginalReceipt()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("staging")]
+    public void ClosedManualValuePlanExtendsOnceAndKeepsItsOriginalReceipt(string? deployment)
     {
         using var source = new TestRepository();
         using var artifacts = new TestRepository();
@@ -47,7 +49,7 @@ public sealed class ReviewWorkflowTests
         string run = Path.Combine(artifacts.Root, "bundles");
         ReviewBundles.CreateInventory(source.Root, inventory, false, null, null, null, out _);
         string project = (string)ReviewBundles.BindProject(source.Root, inventory, "main",
-            Path.Combine(artifacts.Root, "journal"), Path.Combine(artifacts.Root, "memory.db"), null)["project_run"]!;
+            Path.Combine(artifacts.Root, "journal"), Path.Combine(artifacts.Root, "memory.db"), null, deployment)["project_run"]!;
         var plan = ReviewBundles.StateTemplate("state-plan-template", new() { ["--project-run"] = project, ["--policy"] = "value" });
         var ids = plan["selected_review_ids"]!.AsArray().Select(v => (string)v!).ToArray();
         Assert.Equal(2, ids.Length);
@@ -64,6 +66,7 @@ public sealed class ReviewWorkflowTests
             var work = ReviewBundles.StateCommand("state-work", new() { ["--project-run"] = project, ["--claim"] = claimFile });
             Assert.False(work["payload"]!.AsObject().ContainsKey("runtime"));
             Assert.Equal(stage, (string?)work["payload"]!["policy"]);
+            Assert.Equal(deployment, (string?)work["payload"]!["deployment"]);
             Assert.Equal(selected, work["payload"]!["planned_review_ids"]!.AsArray().Select(id => (string)id!));
             string directory = Path.Combine(run, stage);
             Directory.CreateDirectory(run);
@@ -73,6 +76,7 @@ public sealed class ReviewWorkflowTests
             project = (string)record["project_run"]!;
             var close = ReviewBundles.StateCommand("state-end", new() { ["--project-run"] = project, ["--claim"] = claimFile,
                 ["--status"] = "finished", ["--operation-key"] = "close-" + stage });
+            Assert.Equal(deployment, (string?)close["result"]!["deployment"]);
             return artifacts.Write(stage + "-close.json", close.ToJsonString());
         }
 
@@ -80,7 +84,9 @@ public sealed class ReviewWorkflowTests
             new() { ["--close-receipt"] = receipt, ["--policy"] = "comprehensive", ["--attempt-id"] = attempt, ["--operation-key"] = attempt });
 
         string value = Close(owner, "value", [ids[0]]);
-        Assert.True(JsonNode.DeepEquals(ReviewBundles.ExportClosedMemory(value),
+        var exported = ReviewBundles.ExportClosedMemory(value);
+        Assert.Equal(deployment, (string?)exported["deployment"]);
+        Assert.True(JsonNode.DeepEquals(exported,
             ReviewBundles.ExportClosedMemory(value, Path.Combine(source.Root, "."))));
         var wrongCheckout = Assert.Throws<InvalidDataException>(() => ReviewBundles.ExportClosedMemory(value, artifacts.Root));
         Assert.Equal("Publication checkout differs from the closed project", wrongCheckout.Message);

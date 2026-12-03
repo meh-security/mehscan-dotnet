@@ -35,7 +35,18 @@ internal static partial class ReviewBundles
         var subject = QuestionSubject(index(Str(sink["location"]!["path"])!), catalog, sink);
         var producer = candidate["source"]!;
         var loc = producer["location"]!.Deserialize(OutputContext.Default.Location)!;
-        var (operation, stable, ambiguous) = index(loc.Path).For(loc, Str(producer["enclosing_symbol"]), Str(catalog["repository"]!["path_prefix"])!);
+        var origin = index(loc.Path);
+        var (operation, stable, ambiguous) = origin.For(loc, Str(producer["enclosing_symbol"]), Str(catalog["repository"]!["path_prefix"])!);
+        if (stable && Str(subject["continuity"]) == "structural" && Str(sink["location"]!["path"]) == loc.Path &&
+            origin.CallArgumentPosition(loc, sink["location"]!.Deserialize(OutputContext.Default.Location)!) is int position)
+        {
+            // The argument slot of a structural call identifies this use, even
+            // when the same expression also occurs elsewhere in the scope.
+            string argument = IdentityHash("mehscanCallArgument/v1",
+                new JsonArray(Copy(subject["occurrence"]!["operation"]), (JsonNode)position));
+            operation["structural_context"]!.AsArray().Add((JsonNode)argument);
+            ambiguous = false;
+        }
         subject["source_anchor_id"] = Copy(producer["id"]);
         subject["relationship_scope"] = new JsonObject { ["kind"] = "source_to_operation", ["source"] = operation,
             ["source_rule"] = Copy(producer["rule_id"]), ["source_role"] = DebugLabel(Str(producer["capability"])!), ["source_snapshot"] = stable && !ambiguous ? null : Copy(producer["id"]) };

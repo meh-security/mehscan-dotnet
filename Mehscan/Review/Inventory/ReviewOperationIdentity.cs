@@ -46,6 +46,31 @@ internal sealed class ReviewOperationIdentity
 
     public string? LineFingerprint(int line) => lineHashes.Value.GetValueOrDefault(line);
 
+    internal int? CallArgumentPosition(Location argument, Location sink)
+    {
+        if (language is not (Language.Javascript or Language.Typescript or Language.Tsx) ||
+            syntax.Value is not {} tree || !nodes.TryGetValue((argument.Start.ByteOffset, argument.End.ByteOffset), out int node))
+            return null;
+
+        int arguments = tree[node].Parent;
+        if (arguments < 0 || tree.KindName(arguments) != "arguments") return null;
+        int call = tree[arguments].Parent;
+        if (call < 0 || tree.KindName(call) != "call_expression" ||
+            tree[call].Start != sink.Start.ByteOffset || tree[call].End != sink.End.ByteOffset)
+            return null;
+
+        // A call can share its byte range with an expression statement. Count
+        // arguments from the actual parent, skipping punctuation and comments.
+        int position = 0;
+        foreach (int child in tree.Children(arguments))
+        {
+            if (!tree[child].Named || tree[child].Extra) continue;
+            if (child == node) return position;
+            position++;
+        }
+        return null;
+    }
+
     public (JsonObject Operation, bool Stable, bool Ambiguous) For(Location loc, string? symbol, string prefix)
     {
         int lo = loc.Start.ByteOffset, hi = loc.End.ByteOffset;

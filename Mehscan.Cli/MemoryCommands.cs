@@ -42,6 +42,16 @@ internal static partial class Program
                     command == "memory-model-decide" ? RequireOption(options, "--input") : null, ReadReviewFlag(options, "--history")), OutputContext.Default.JsonObject);
                 return;
 
+            case "memory-case-export" or "memory-case-restore" or "memory-case-history" or "memory-case-open":
+                if (root != ".") throw new ArgumentException("Portable cases accept named options only");
+                Write(ReviewBundles.PortableCase(command, RequireOption(options, "--project-run"), command switch
+                {
+                    "memory-case-export" or "memory-case-open" => RequireOption(options, "--output"),
+                    "memory-case-restore" => RequireOption(options, "--input"),
+                    _ => null
+                }), OutputContext.Default.JsonObject);
+                return;
+
             case "memory-lead-match":
                 if (root != ".") throw new ArgumentException("Lead matching accepts named options only");
                 Write(ReviewBundles.LeadMatch(RequireOption(options, "--project-run"), RequireOption(options, "--artifact"),

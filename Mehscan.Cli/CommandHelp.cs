@@ -58,6 +58,10 @@ internal static partial class Program
         mehscan memory model-import --source-root ROOT --inventory DIR --input FILE [--store FILE]
         mehscan memory model-work --project-run FILE [--model ID] [--history true]
         mehscan memory model-decide --project-run FILE --input FILE
+        mehscan memory case-export --project-run FILE --output ARCHIVE
+        mehscan memory case-restore --project-run FILE --input ARCHIVE
+        mehscan memory case-history --project-run FILE
+        mehscan memory case-open --project-run FILE --output DIR
         mehscan memory model-list --source-root ROOT --inventory DIR [--model ID [--revision REV]] [--store FILE]
         mehscan memory prepare --source-root ROOT --inventory DIR --state-store STATE --stream NAME --generation N --owner TOKEN --skill-root DIR
         mehscan memory reuse --source-root ROOT --inventory DIR --state-store STATE --stream NAME --owner TOKEN --work-package FILE --skill-root DIR --batch ID --operation-key KEY

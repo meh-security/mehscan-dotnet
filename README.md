@@ -158,6 +158,21 @@ mehscan memory model-decide --project-run ../inventory/project-run.json --input 
 
 Native state and retained review reuse use the same deployment binding. Deployment-bound batches can be inspected through local export. The publication format currently accepts source-only reviews.
 
+### Move a review case
+
+Use `memory case-export` to save review memory, versioned models and native review history in one local JSON archive. The archive includes the original SARIF and deployment artifacts along with their digests. Restore it into a fresh persistent project with the same repository identity, repository-relative scope, stream and deployment. Checkout directories may differ. An exact restore retry returns the same archive ID.
+
+```sh
+mehscan memory case-export --project-run ../inventory/project-run.json --output ../case.json
+mehscan memory case-restore --project-run ../fresh/project-run.json --input ../case.json
+mehscan memory case-history --project-run ../fresh/project-run.json
+mehscan memory case-open --project-run ../fresh/project-run.json --output ../restored-questions
+```
+
+`case-open` builds an inventory from archived source questions on the matching snapshot. Use its project receipt to claim and prepare the next review. Model checks and historical context are available in ordinary work after restore. On a changed checkout, the review identifies stale references for reassessment and retains their history. A new native decision still goes through ordinary review admission.
+
+Restore validates the archive and its required references before committing the case in a single local memory transaction. The archive holds the source hashes and relative citations needed to check the destination and can contain private source excerpts and deployment evidence.
+
 The CLI can open inventories, ledgers and review requests produced by v0.19.0.
 
 ```sh

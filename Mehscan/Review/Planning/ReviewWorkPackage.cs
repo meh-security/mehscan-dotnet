@@ -29,13 +29,14 @@ internal static partial class ReviewBundles
         else payload["runtime"] = PlanRuntime(Typed(input, "runtime", JsonValueKind.Object), Text(input, "policy"));
         if (input.TryGetProperty("knowledge", out var knowledge))
         {
-            ContractFields(knowledge, "items", "by_review", "omitted_source_links", "sharing", "lead_matches", "threat_model_checks", "omitted_model_checks");
+            ContractFields(knowledge, "items", "by_review", "omitted_source_links", "sharing", "lead_matches", "threat_model_checks", "omitted_model_checks", "restored_review_history");
             var items = Typed(knowledge, "items", JsonValueKind.Array);
             var reviews = Typed(knowledge, "by_review", JsonValueKind.Object);
             bool leads = knowledge.TryGetProperty("lead_matches", out _) && Typed(knowledge, "lead_matches", JsonValueKind.Array).GetArrayLength() > 0;
             bool models = (knowledge.TryGetProperty("threat_model_checks", out _) && Typed(knowledge, "threat_model_checks", JsonValueKind.Array).GetArrayLength() > 0) ||
                 (knowledge.TryGetProperty("omitted_model_checks", out _) && Number(knowledge, "omitted_model_checks") > 0);
-            if (items.GetArrayLength() == 0 && !reviews.EnumerateObject().Any() && payload["knowledge"]!["sharing"] == null && !leads && !models) payload.Remove("knowledge");
+            if (items.GetArrayLength() == 0 && !reviews.EnumerateObject().Any() && payload["knowledge"]!["sharing"] == null && !leads && !models &&
+                !knowledge.TryGetProperty("restored_review_history", out _)) payload.Remove("knowledge");
         }
         return new() { ["package_id"] = Text(file, "package_id"), ["payload"] = payload };
     }

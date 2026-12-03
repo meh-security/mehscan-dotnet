@@ -75,10 +75,10 @@ index 5187360987cb7b81823e3110f936fd0d2f12b439..92828ebf53eea438b94e6980241b40b9
    "scripts/review_domains.py",
    "scripts/review_work.py",
 diff --git a/scripts/review_context.py b/scripts/review_context.py
-index 2e31e8464c6077842e9a69320a3deaf7d26afceb..bd89f1197415ea353a6fea9dc087de23445576d7 100644
+index 2e31e8464c6077842e9a69320a3deaf7d26afceb..de3c6a1b311caea2056fd5b426462e8899e85d51 100644
 --- a/scripts/review_context.py
 +++ b/scripts/review_context.py
-@@ -402,6 +402,12 @@ def compact_work(payload, ids, *, include_active_gaps=False, source_paths=()):
+@@ -402,6 +402,22 @@ def compact_work(payload, ids, *, include_active_gaps=False, source_paths=()):
              carried.append(item)
      if carried:
          work["knowledge"] = carried
@@ -88,6 +88,16 @@ index 2e31e8464c6077842e9a69320a3deaf7d26afceb..bd89f1197415ea353a6fea9dc087de23
 +                    or any(item["artifact"] == "source" and item["path"] in source_paths for item in row["evidence"])]
 +    if model_checks:
 +        work["threat_model_checks"] = model_checks
++    restored = knowledge.get("restored_review_history")
++    if restored:
++        historical = [row for row in restored.get("decisions", ()) if row["review_id"] in ids
++                      or any(ref["path"] in source_paths for ref in row["file_dependencies"])]
++        open_work = [review for review in restored.get("open_review_ids", ()) if review in ids]
++        pending = [row for row in restored.get("pending_questions", ()) if set(row.get("resume_review_ids", ())).intersection(ids)
++                   or row.get("origin", {}).get("path") in source_paths]
++        if historical or open_work or pending:
++            work["restored_review_history"] = {"archive_id": restored["archive_id"], "decisions": historical,
++                                               "open_review_ids": open_work, "pending_questions": pending}
      if include_active_gaps:
          current = {(row["origin"].get("decision_id"), row["question"]): row["question_id"] for row in questions}
          gaps = [

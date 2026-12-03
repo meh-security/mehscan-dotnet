@@ -71,12 +71,12 @@ internal static partial class ReviewBundles
         return local;
     }
 
-    private sealed record WorkKnowledge(JsonObject[] Items, JsonObject? Sharing, JsonObject[] LeadMatches, JsonObject[] ModelChecks)
+    private sealed record WorkKnowledge(JsonObject[] Items, JsonObject? Sharing, JsonObject[] LeadMatches, JsonObject[] ModelChecks, JsonObject? Restored)
     {
-        internal static readonly WorkKnowledge Empty = new([], null, [], []);
+        internal static readonly WorkKnowledge Empty = new([], null, [], [], null);
 
         internal WorkKnowledge WithoutModel(string model) => new(Items.Where(i => Str(i["model_id"]) != model).ToArray(), Sharing, LeadMatches,
-            ModelChecks.Where(c => Str(c["model_id"]) != model).ToArray());
+            ModelChecks.Where(c => Str(c["model_id"]) != model).ToArray(), Restored);
 
         internal static WorkKnowledge Load(string root, string? store, JsonObject cache, string input, string stream, string? deployment)
         {
@@ -87,7 +87,7 @@ internal static partial class ReviewBundles
             using var tx = db.BeginTransaction(deferred: true);
             using var cmd = db.CreateCommand();
             cmd.Transaction = tx;
-            if (!HasMemoryTable(cmd, "review_knowledge") && !HasMemoryTable(cmd, "review_sharing") && !HasMemoryTable(cmd, LeadMatchTable) && !HasMemoryTable(cmd, ModelTable)) return Empty;
+            if (!HasMemoryTable(cmd, "review_knowledge") && !HasMemoryTable(cmd, "review_sharing") && !HasMemoryTable(cmd, LeadMatchTable) && !HasMemoryTable(cmd, ModelTable) && !HasMemoryTable(cmd, PortableCaseTable)) return Empty;
             return Select(cmd, root, CaptureSources(root, cache, input), stream, deployment, cache["identity_catalog"]!["subjects"]!);
         }
 
@@ -102,7 +102,8 @@ internal static partial class ReviewBundles
             var checks = ReadModelWork(cmd, root, snapshot, deployment);
             var premises = checks.SelectMany(row => Words(row, "review_ids").Select(id => Str(subjects[id]?["subject_key"]))
                 .OfType<string>().Distinct(StringComparer.Ordinal).Select(subject => ModelPremise(row, subject)));
-            return new([.. facts, .. leads.Where(row => Str(row["disposition"]) == "reassess").Select(ReassessmentPremise), .. premises], sharing, leads, checks);
+            return new([.. facts, .. leads.Where(row => Str(row["disposition"]) == "reassess").Select(ReassessmentPremise), .. premises], sharing, leads, checks,
+                RestoredReviewContext(cmd, snapshot, stream, deployment));
         }
 
         private static JsonObject ModelPremise(JsonObject row, string subject)
@@ -150,12 +151,21 @@ internal static partial class ReviewBundles
                 ? ids.Contains(review, StringComparer.Ordinal) && Str(binding["subjects"]?[review]?["subject_key"]) == Str(row["subject_key"])
                 : full).ToArray();
             var checks = ModelChecks.Where(row => full || Words(row, "review_ids").Intersect(ids, StringComparer.Ordinal).Any()).ToArray();
-            if (items.Count == 0 && Sharing == null && matched.Length == 0 && checks.Length == 0) return null;
+            if (items.Count == 0 && Sharing == null && matched.Length == 0 && checks.Length == 0 && Restored == null) return null;
             var context = new JsonObject { ["items"] = items, ["by_review"] = new JsonObject(links.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)p.Value))) };
             if (matched.Length > 0) context["lead_matches"] = MapObjects(matched.Select(row => (JsonObject)row.DeepClone()));
             if (omitted > 0) context["omitted_source_links"] = omitted;
             if (Sharing != null) context["sharing"] = Copy(Sharing);
             const int limit = 256 * 1024;
+            if (Restored != null)
+            {
+                var supplemental = Pick(Restored, "archive_id", "open_review_ids", "pending_questions");
+                supplemental["decisions"] = MapObjects(Objects(Restored["decisions"]).Where(row => full || ids.Contains(Str(row["review_id"]), StringComparer.Ordinal))
+                    .Take(32).Select(row => row.DeepClone().AsObject()));
+                int budget = Math.Min(64 * 1024, limit - System.Text.Encoding.UTF8.GetByteCount(WireJson(context)) - 128);
+                context["restored_review_history"] = System.Text.Encoding.UTF8.GetByteCount(WireJson(supplemental)) <= budget
+                    ? supplemental : Pick(Restored, "archive_id");
+            }
             if (checks.Length > 0)
             {
                 var projected = new JsonArray();

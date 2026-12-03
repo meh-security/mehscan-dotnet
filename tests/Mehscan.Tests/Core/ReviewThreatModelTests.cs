@@ -73,7 +73,7 @@ public sealed class ReviewThreatModelTests
         Assert.Equal("r2", (string?)Assert.Single(List()["models"]!.AsArray())!["revision"]);
         Assert.True(JsonNode.DeepEquals(first, List("download", "r1")["model"]));
 
-        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = store, Mode = SqliteOpenMode.ReadOnly }.ToString());
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = store, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
         db.Open();
         using var cmd = db.CreateCommand();
         cmd.CommandText = "SELECT original FROM review_threat_model_artifacts";

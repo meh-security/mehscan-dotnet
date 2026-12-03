@@ -61,7 +61,7 @@ public sealed class ReviewLeadStoreTests
         Assert.Empty(List(other)["artifacts"]!.AsArray());
         Assert.Throws<InvalidDataException>(() => List(other, digest));
 
-        using var db = new SqliteConnection($"Data Source={store};Mode=ReadOnly");
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = store, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
         db.Open();
         using var cmd = db.CreateCommand();
         cmd.CommandText = "SELECT original FROM review_sarif_artifacts WHERE sha256=$digest";

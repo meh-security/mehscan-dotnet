@@ -123,7 +123,11 @@ public sealed class ReviewModeledReportTests
         Assert.Empty(sarif["results"]!.AsArray());
         Assert.NotNull(sarif["properties"]!["modeledReview"]);
         Assert.False((bool)sarif["properties"]!["publication"]!["review_work_complete"]!);
-        Assert.False((bool)Command("state-status", project)["completion"]!["modeled_review_complete"]!);
+        var completion = Command("state-status", project)["completion"]!;
+        Assert.True((bool)completion["review_work_complete"]!);
+        Assert.False((bool)completion["modeled_review_complete"]!);
+        Assert.False((bool)completion["overall_review_work_complete"]!);
+        Assert.Equal("incomplete", (string?)completion["overall_status"]);
 
         receipt["result"]!["threat_model"]!["revision"] = "m1";
         Assert.Throws<InvalidDataException>(() => ReviewBundles.ClosedFindingReport(Save("tampered.json", receipt), true));

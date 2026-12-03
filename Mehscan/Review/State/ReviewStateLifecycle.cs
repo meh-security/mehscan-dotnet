@@ -311,11 +311,9 @@ internal static partial class ReviewBundles
                 var completion = result["completion"]!;
                 bool nativeComplete = Flag(completion["review_work_complete"]);
                 bool modeledComplete = Str(checkpoint["state"]) == "finished" && !Words(checkpoint, "pending_check_ids").Any();
-                completion["native_status"] = Copy(completion["status"]);
-                completion["native_review_work_complete"] = nativeComplete;
                 completion["modeled_review_complete"] = modeledComplete;
-                completion["review_work_complete"] = nativeComplete && modeledComplete;
-                if (!modeledComplete) completion["status"] = "incomplete";
+                completion["overall_review_work_complete"] = nativeComplete && modeledComplete;
+                completion["overall_status"] = modeledComplete ? Copy(completion["status"]) : "incomplete";
             }
             if (current.Binding["deployment"] != null) result["deployment"] = Copy(current.Binding["deployment"]);
             if (stream.Assignments.Count > 0) result["assignments"] = AssignmentView(stream, history);

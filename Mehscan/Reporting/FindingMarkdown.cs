@@ -17,6 +17,7 @@ internal static partial class ClosedReport
         var pendingModel = modeledChecks.Where(ModelCheckPending).ToArray();
         var sourceChecks = IndependentSourceChecks(report).ToArray();
         var pendingSource = sourceChecks.Where(SourceCheckPending).ToArray();
+        bool verified = Completion(report, sourceChecks).VerificationComplete;
         void Line(string value = "") => text.Append(value).Append('\n');
 
         Line($"- Scanner: {Escape(S(report["tool"]!, "name"))} {Escape(S(report["tool"]!, "version"))}");
@@ -24,6 +25,9 @@ internal static partial class ClosedReport
         Line($"- Review fingerprint: {Code(S(scan, "job_fingerprint"))}");
         if (triage["reviewer"] is {} reviewer) Line($"- Reviewer: {Code(reviewer.GetValue<string>())}");
         Line("\n## Summary\n");
+        Line(verified
+            ? "Verification work is complete for the recorded scope.\n"
+            : "Verification work remains open. See **Review next** and the work counts below.\n");
         Line("| Outcome | Count | Meaning |\n| --- | ---: | --- |");
         Line($"| Confirmed finding instances | {summary["findings"]} | Supported by the supplied evidence; not a unique-vulnerability total |");
         Line($"| Review required | {summary["review_required"]} | A named missing fact can change the verdict |");
@@ -56,7 +60,9 @@ internal static partial class ClosedReport
         var outstanding = Items(report, "review_required").ToArray();
         bool modelOpen = model != null && S(model, "state") != "finished";
         if (outstanding.Length == 0 && pendingModel.Length == 0 && pendingSource.Length == 0 && !modelOpen)
-            Line(model == null && sourceChecks.Length == 0 ? "No findings require additional review." : "No checks require additional review.");
+            Line(verified
+                ? model == null && sourceChecks.Length == 0 ? "No findings require additional review." : "No checks require additional review."
+                : "Check the outstanding work counts and scope above.");
         if (modelOpen) Line($"Complete the modeled review checkpoint ({Label(model!, "state")}).");
         if (outstanding.Length > 0)
         {

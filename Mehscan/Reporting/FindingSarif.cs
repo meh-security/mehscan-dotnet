@@ -42,16 +42,13 @@ internal static partial class ClosedReport
         var summary = report["summary"]!;
         var model = report["modeled_review"];
         var namedChecks = IndependentSourceChecks(report).ToArray();
-        bool complete = (bool)work["complete"]! && N(work, "completed_review_count") == N(work, "scheduled_review_count") &&
-            N(work, "completed_bundle_count") == N(work, "scheduled_bundle_count") &&
-            !Items(work, "missing_review_ids").Any() && !Items(work, "invalid_review_ids").Any() && !Items(work, "deferred_review_ids").Any() &&
-            !namedChecks.Any(SourceCheckPending) &&
-            (model == null || S(model, "state") == "finished" && !Items(model, "checks").Any(ModelCheckPending));
+        var completion = Completion(report, namedChecks);
         var properties = new JsonObject
         {
             ["publication"] = new JsonObject { ["automation"] = automation.DeepClone(),
                 ["analysis_scope"] = scan["impact_scope"] == null ? "scan_root" : "change_comparison",
-                ["review_work_complete"] = complete, ["alert_disposition"] = "not_established" },
+                ["review_work_complete"] = completion.WorkComplete, ["verification_complete"] = completion.VerificationComplete,
+                ["alert_disposition"] = "not_established" },
             ["reportKind"] = S(report, "report_kind"), ["findingReportSchemaVersion"] = S(report, "schema_version"),
             ["scanRoot"] = S(scan, "root"), ["jobFingerprint"] = S(scan, "job_fingerprint"),
             ["responseSchemaVersion"] = S(triage, "response_schema_version"), ["responseFingerprint"] = S(triage, "response_fingerprint"),

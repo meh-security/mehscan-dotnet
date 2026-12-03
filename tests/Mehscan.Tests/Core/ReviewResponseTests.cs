@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Mehscan.Reporting;
 using Mehscan.Testing;
 
 namespace Mehscan.Core.Tests;
@@ -60,6 +61,16 @@ public sealed class ReviewResponseTests
             Assert.Equal(1, (int?)report["needs_review_count"]);
             Assert.Equal(0, (int?)report["issue_count"]);
             Assert.Equal((string?)review["id"], (string?)Assert.Single(report["review_ids"]!.AsArray()));
+
+            Directory.CreateDirectory(Path.Combine(output, "responses"));
+            File.Copy(responsePath, Path.Combine(output, "responses", Path.GetFileName(requestPath)));
+            var findings = ReviewBundles.FindingReport(output, null, source.Root, false, false, null);
+            ClosedReport.ApplyPresentation(findings, null, null, null, null, null);
+            Assert.False((bool)findings["verification_complete"]!);
+            Assert.Contains("Verification work remains open", ClosedReport.Markdown(findings));
+            var publication = ClosedReport.Sarif(findings)["runs"]![0]!["properties"]!["publication"]!;
+            Assert.True((bool)publication["review_work_complete"]!);
+            Assert.False((bool)publication["verification_complete"]!);
         }
     }
 }

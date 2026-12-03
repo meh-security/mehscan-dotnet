@@ -287,6 +287,7 @@
         "decision_records": {"type": "array", "items": {"$ref": "#/$defs/ReviewDecisionRecord"}, "default": [], "x-omit-default": true},
         "schema_version": {"type": "string"},
         "report_kind": {"type": "string"},
+        "verification_complete": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "default": null, "x-omit-default": true},
         "tool": {"$ref": "#/$defs/FindingReportTool"},
         "scan": {"$ref": "#/$defs/FindingReportScan"},
         "triage": {"$ref": "#/$defs/FindingReportTriage"},

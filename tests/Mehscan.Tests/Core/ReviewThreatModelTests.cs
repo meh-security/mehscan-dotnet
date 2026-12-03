@@ -50,6 +50,17 @@ public sealed class ReviewThreatModelTests
         Assert.Empty(List()["models"]!.AsArray());
         Assert.True((bool)Import("first.json", first)["changed"]!);
         Assert.False((bool)Import("retry.json", first)["changed"]!);
+        string project = (string)ReviewBundles.BindProject(source.Root, inventory, "review", Path.Combine(artifacts.Root, "journal"),
+            store, null, "staging")["project_run"]!;
+        var check = Assert.Single(ReviewBundles.ModelWork(project, "download", null, false)["checks"]!.AsArray())!;
+        ReviewBundles.ModelWork(project, "download", artifacts.Write("answer.json", new JsonObject
+        {
+            ["schema_version"] = 1, ["model_id"] = "download", ["check_id"] = "check", ["basis_id"] = check["basis_id"]!.DeepClone(),
+            ["parent_decision_id"] = null, ["author"] = "team", ["status"] = "satisfied", ["answer"] = "The cited policy establishes the cutoff."
+        }.ToJsonString()), false);
+        var baseline = ReviewBundles.ModelDelta(project, null);
+        string baselinePath = artifacts.Write("baseline.json", baseline.ToJsonString());
+        Assert.Empty(ReviewBundles.ModelDelta(project, baselinePath)["checks_to_review"]!.AsArray());
         var second = first.DeepClone();
         second["revision"] = "r2";
         second["parent_revision"] = "r1";
@@ -65,6 +76,11 @@ public sealed class ReviewThreatModelTests
         Assert.Throws<InvalidDataException>(() => Import("wrong-digest.json", badEvidence));
         Assert.Single(List("download")["models"]!.AsArray());
         Assert.True((bool)Import("second.json", second)["changed"]!);
+        var changed = Assert.Single(ReviewBundles.ModelDelta(project, baselinePath)["checks_to_review"]!.AsArray())!;
+        Assert.Equal("check", (string?)changed["check_id"]);
+        Assert.Contains(changed["reasons"]!.AsArray(), r => (string?)r == "requirement_changed");
+        baseline["stream"] = "altered";
+        Assert.Throws<InvalidDataException>(() => ReviewBundles.ModelDelta(project, artifacts.Write("altered.json", baseline.ToJsonString())));
 
         var stale = second.DeepClone();
         stale["revision"] = "r3";

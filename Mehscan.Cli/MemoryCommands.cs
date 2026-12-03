@@ -42,6 +42,11 @@ internal static partial class Program
                     command == "memory-model-decide" ? RequireOption(options, "--input") : null, ReadReviewFlag(options, "--history")), OutputContext.Default.JsonObject);
                 return;
 
+            case "memory-model-delta":
+                if (root != ".") throw new ArgumentException("Model delta accepts named options only");
+                Write(ReviewBundles.ModelDelta(RequireOption(options, "--project-run"), options.GetValueOrDefault("--baseline")), OutputContext.Default.JsonObject);
+                return;
+
             case "memory-case-export" or "memory-case-restore" or "memory-case-history" or "memory-case-open":
                 if (root != ".") throw new ArgumentException("Portable cases accept named options only");
                 Write(ReviewBundles.PortableCase(command, RequireOption(options, "--project-run"), command switch

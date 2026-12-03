@@ -168,6 +168,15 @@ mehscan memory model-work --project-run ../inventory/project-run.json --model MO
 mehscan memory model-decide --project-run ../inventory/project-run.json --input ../decision.json
 ```
 
+Use `memory model-delta` to compare modeled obligations between a saved baseline and a new inventory in the same repository, stream, and deployment. Capture the baseline before changing source, models, evidence, or catalogs.
+
+```sh
+mehscan memory model-delta --project-run ../base/project-run.json > ../model-baseline.json
+mehscan memory model-delta --project-run ../head/project-run.json --baseline ../model-baseline.json
+```
+
+The comparison reports each check's previous and current evidence, decision, and disposition. `checks_to_review` includes new and pending obligations, changes in their deciding evidence or linked reviews, and checks missing from the current model. Review missing checks to confirm their scope was intentionally retired. A catalog revision change calls for another look at checks that depend on linked reviews. The command reads review memory and leaves assessment and scan execution to the existing workflow.
+
 Native state and retained review reuse use the same deployment binding. Deployment-bound batches can be inspected through local export. The publication format currently accepts source-only reviews.
 
 ### Move a review case
